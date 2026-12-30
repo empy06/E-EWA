@@ -169,6 +169,9 @@ impl<'a> BinaryReader<'a> {
     }
 
     /// Like [`Self::array`], but LZSS-compressed when the plain size reaches the threshold.
+    ///
+    /// DIVERGENCE: at exactly 256 MiB, which passes the check, the engine's allocator returns
+    /// null and C++ writes to it. Here such an array is read like any other.
     pub fn compressed_array<T: Wire>(&mut self) -> Result<Vec<T>> {
         let count: u32 = self.read()?;
         let size = u64::from(count) * T::SIZE as u64;

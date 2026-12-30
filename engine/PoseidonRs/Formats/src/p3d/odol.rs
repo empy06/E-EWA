@@ -115,6 +115,9 @@ pub fn load(data: &[u8]) -> Result<Model> {
 }
 
 /// Each element takes at least one byte, so a larger count than bytes left is an error.
+///
+/// DIVERGENCE: C++ then reserves memory for all elements. The engine's allocator returns null
+/// from 256 MiB up, and C++ writes to it. Here only the elements that are read take memory.
 fn list_count(r: &mut Reader<'_>) -> Result<u32> {
     let count: u32 = r.read()?;
     if count as usize > r.remaining() {
