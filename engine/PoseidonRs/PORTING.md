@@ -132,4 +132,5 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
 | CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
 | Code pages | `UI/Locale/Stringtable/CodepageTranscode` | `Formats::codepage` | no |
+| String tables | `UI/Locale/Stringtable/Stringtable`, `LanguageRegistry`, `SupportedLanguages` | `Formats::stringtable` | no |
 | Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | no |

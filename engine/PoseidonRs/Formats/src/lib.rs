@@ -8,5 +8,6 @@ pub mod p3d;
 pub mod paa;
 pub mod pbo;
 pub mod rtm;
+pub mod stringtable;
 pub mod wave;
 pub mod wrp;
