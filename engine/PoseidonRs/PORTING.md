@@ -125,3 +125,4 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | Engine serialization | `IO/Streams/SerializeBin` | `Core::serialize` | no |
 | PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
 | Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | no |
+| WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |

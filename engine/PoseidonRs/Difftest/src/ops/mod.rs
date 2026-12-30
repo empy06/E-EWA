@@ -6,6 +6,7 @@ use crate::dump::Dump;
 
 mod lzss;
 mod pbo;
+mod wave;
 mod wrp;
 
 pub struct Op {
@@ -21,7 +22,16 @@ pub struct Op {
     pub run: fn(input: &Path, data: &[u8], out: &mut Dump),
 }
 
-pub const OPS: &[Op] = &[lzss::DECODE, lzss::ENCODE, pbo::READ, pbo::PACK, wrp::READ];
+pub const OPS: &[Op] = &[
+    lzss::DECODE,
+    lzss::ENCODE,
+    pbo::READ,
+    pbo::PACK,
+    wrp::READ,
+    wave::WAV,
+    wave::WSS,
+    wave::BUFFER,
+];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {
     Ok(())
