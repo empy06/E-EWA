@@ -1679,6 +1679,21 @@ const EnumName* Foundation::GetEnumNames(VehicleTurnMode dummy)
     return TurnModeNames;
 }
 
+LSError SerializeTransportLock(ParamArchive& ar, LockState& lock)
+{
+    if (ar.IsSaving() || ar.GetArVersion() >= 10)
+    {
+        PARAM_CHECK(ar.SerializeEnum("lock", lock, 1, (LockState)LSDefault))
+    }
+    else if (ar.GetPass() == ParamArchive::PassFirst)
+    {
+        bool locked;
+        PARAM_CHECK(ar.Serialize("locked", locked, 1, false))
+        lock = locked ? LSLocked : LSDefault;
+    }
+    return LSOK;
+}
+
 LSError Transport::Serialize(ParamArchive& ar)
 {
     PARAM_CHECK(base::Serialize(ar))
@@ -1761,14 +1776,7 @@ LSError Transport::Serialize(ParamArchive& ar)
 
         PARAM_CHECK(ar.Serialize("Radio", _radio, 1))
 
-        if (ar.IsSaving() || ar.GetArVersion() >= 10)
-            PARAM_CHECK(ar.SerializeEnum("lock", _lock, 1, (LockState)LSDefault))
-        else if (ar.GetPass() == ParamArchive::PassFirst)
-        {
-            bool locked;
-            PARAM_CHECK(ar.Serialize("locked", locked, 1, false))
-            _lock = locked ? LSDefault : LSLocked;
-        }
+        PARAM_CHECK(SerializeTransportLock(ar, _lock))
 
         PARAM_CHECK(ar.Serialize("manualFire", _manualFire, 1, false))
         PARAM_CHECK(ar.Serialize("turretFrontUntil", _turretFrontUntil, 1, TIME_MIN))

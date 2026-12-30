@@ -1305,7 +1305,7 @@ LSError EntityAI::Serialize(ParamArchive& ar)
 
         SerializeBitBool(ar, "landContact", _landContact, 1, false);
         SerializeBitBool(ar, "objectContact", _objectContact, 1, false);
-        SerializeBitBool(ar, "objectContact", _waterContact, 1, false);
+        SerializeBitBool(ar, "waterContact", _waterContact, 1, false);
         SerializeBitBool(ar, "inFormation", _inFormation, 1, true);
 
         PARAM_CHECK(ar.Serialize("isStopped", _isStopped, 1, false))
