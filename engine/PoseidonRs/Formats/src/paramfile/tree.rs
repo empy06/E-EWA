@@ -325,6 +325,9 @@ impl<'a> Class<'a> {
     }
 
     /// `GetClass`: a member class, inherited or not.
+    ///
+    /// DIVERGENCE: if there is none, C++ returns an error object that all failed lookups share.
+    /// Scripts can add entries to it, which then turn up in every other missing class.
     pub fn class(self, name: impl AsRef<[u8]>) -> Option<Self> {
         self.find(name)?.as_class()
     }

@@ -2,7 +2,9 @@
 //! They decide whether a config word is an int, a float or text, so every quirk is visible.
 
 /// `strtol(text, &end, 10)` with a 64-bit `long`: the value and how many bytes were used.
-/// Windows has a 32-bit `long` and stops at the `i32` limits instead.
+///
+/// DIVERGENCE: `long` has 32 bits on Windows, so C++ stops at the `i32` limits there and reads
+/// 2147483648 as 2147483647. This does what C++ does on Linux, -2147483648, on every system.
 fn strtol(text: &[u8]) -> (i64, usize) {
     let (negative, start) = sign(text);
     let digits = text[start..].iter().take_while(|c| c.is_ascii_digit()).count();

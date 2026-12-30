@@ -42,7 +42,7 @@ struct Registration
 };
 } // namespace Oracle
 
-#define ORACLE_OP(name)                                                   \
-    static void name(const Oracle::Input& in, Oracle::Dump& out);         \
-    static Oracle::Registration name##Registration(#name, name);          \
+#define ORACLE_OP(name)                                           \
+    static void name(const Oracle::Input& in, Oracle::Dump& out); \
+    static Oracle::Registration name##Registration(#name, name);  \
     static void name([[maybe_unused]] const Oracle::Input& in, Oracle::Dump& out)

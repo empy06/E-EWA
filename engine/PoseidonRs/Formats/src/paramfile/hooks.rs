@@ -4,14 +4,18 @@
 use poseidon_core::serialize::BinLoader;
 use poseidon_core::OutStream;
 
-/// Expression evaluation: `EvaluatorFunctions` together with the variables of one file.
+/// Expression evaluation: `EvaluatorFunctions` together with the local variables of one file.
 ///
 /// Every [`ParamFile`](super::ParamFile) owns one evaluator, so that a `GameVarSpace*` is not
 /// needed. The provided methods do what the C++ base class does. Where C++ has a plain and an
 /// `Internal` version of a function, which differ only in how the variables get into scope,
 /// there is one method here.
+///
+/// Only enum constants and names that start with `_` are local to the file. All others live in
+/// the game state that every file and script shares: after `__EXEC(foo=5)` in one config,
+/// `__EVAL(foo)` gives 5 in the next. An implementation has to share those between evaluators.
 pub trait Evaluator: Send + Sync {
-    /// Forget all variables. Called before a text file is parsed.
+    /// Forget the local variables, but not the shared ones. Called before a text file is parsed.
     fn reset(&mut self) {}
 
     fn evaluate_float(&self, _expression: &[u8]) -> f32 {
@@ -30,7 +34,7 @@ pub trait Evaluator: Send + Sync {
     /// Define an enum constant. C++ passes `readOnly` and `forceLocal`, which are always true.
     fn set_constant(&mut self, _name: &[u8], _value: f32) {}
 
-    /// Replace the variables with those stored after the classes of a binary file. The data may
+    /// Replace the local variables with those stored after the classes of a binary file. The data may
     /// be damaged: check counts against what is left of the stream.
     fn load(&mut self, f: &mut BinLoader<'_>) {
         f.int();

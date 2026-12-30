@@ -270,6 +270,9 @@ target_link_libraries(Poseidon PUBLIC
 if(NOT WIN32)
     target_link_libraries(Poseidon PUBLIC pthread dl)
 endif()
+if(POSEIDON_USE_RUST)
+    target_link_libraries(Poseidon PUBLIC PoseidonRust)
+endif()
 
 if(WIN32)
     # MasterServerServiceClient + master-server publisher call WinSock /
