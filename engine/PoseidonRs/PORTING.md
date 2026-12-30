@@ -124,3 +124,4 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | Binary reader | `Asset/Formats/BISBinaryStream` | `Core::reader` | no |
 | Engine serialization | `IO/Streams/SerializeBin` | `Core::serialize` | no |
 | PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
+| Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | no |
