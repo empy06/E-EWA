@@ -127,3 +127,4 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | no |
 | WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |
 | Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
+| CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
