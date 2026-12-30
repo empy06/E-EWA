@@ -4,6 +4,7 @@ pub mod codepage;
 pub mod csv;
 pub mod detect;
 pub mod font;
+pub mod fs;
 pub mod p3d;
 pub mod paa;
 pub mod pbo;

@@ -8,6 +8,7 @@ mod codepage;
 mod csv;
 mod detect;
 mod font;
+mod fs;
 mod lzss;
 mod p3d;
 mod paa;
@@ -53,6 +54,9 @@ pub const OPS: &[Op] = &[
     font::BUCKET,
     csv::READ,
     codepage::DECODE,
+    fs::PATH,
+    fs::NAMES,
+    fs::CHANGE,
     detect::HEADER,
     detect::PATH,
 ];

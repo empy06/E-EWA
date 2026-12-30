@@ -133,4 +133,6 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
 | Code pages | `UI/Locale/Stringtable/CodepageTranscode` | `Formats::codepage` | no |
 | String tables | `UI/Locale/Stringtable/Stringtable`, `LanguageRegistry`, `SupportedLanguages` | `Formats::stringtable` | no |
+| Paths | `IO/Filesystem/Utf8Paths` | `Core::path` | no |
+| Files and folders | `IO/Filesystem`: `DirScanner`, `DirTree`, `FileOps`, `Utf8Paths` | `Formats::fs` | no |
 | Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | no |
