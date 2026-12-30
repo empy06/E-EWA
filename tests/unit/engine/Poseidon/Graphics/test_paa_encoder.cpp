@@ -1,10 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
 #include <Poseidon/Graphics/Textures/PAADecoder.hpp>
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include "test_fixtures.hpp"
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <stdint.h>
 #include <algorithm>
@@ -145,6 +147,58 @@ TEST_CASE("PAAEncoder: write AI88 PAA and read back", "[Graphics][PAAEncoder]")
     REQUIRE(info.width == 16);
     REQUIRE(info.height == 16);
     REQUIRE(std::string(info.formatName) == "AI88");
+}
+
+// --- 16-bit formats: the pixels of every mipmap must survive ---
+
+TEST_CASE("PAAEncoder: 16-bit pixels can be read back", "[Graphics][PAAEncoder]")
+{
+    TempFile tmp("16bit.paa");
+    const PixelFormat format = GENERATE(PixelFormat::ARGB4444, PixelFormat::ARGB1555, PixelFormat::AI88);
+    // Sizes with less data than a compressor window, and with rows that need padding.
+    const auto [width, height] =
+        GENERATE(table<int, int>({{2, 2}, {4, 4}, {6, 10}, {16, 16}, {64, 8}, {10, 70}, {256, 128}}));
+    CAPTURE(PixelFormatRegistry::Get(format).name, width, height);
+
+    // Every byte value occurs, in alpha as well: the checksum depends on their sign.
+    std::vector<uint8_t> rgba(width * height * 4);
+    for (int i = 0; i < width * height; ++i)
+    {
+        rgba[i * 4 + 0] = static_cast<uint8_t>(i * 7);
+        rgba[i * 4 + 1] = static_cast<uint8_t>(i / width * 255 / height);
+        rgba[i * 4 + 2] = static_cast<uint8_t>(i * i / 5);
+        rgba[i * 4 + 3] = static_cast<uint8_t>(255 - i * 3);
+    }
+    REQUIRE(PAAEncoder::WritePAA(tmp.path, Image::FromRGBA(width, height, std::vector<uint8_t>(rgba)), format));
+
+    const DecodedImage decoded = DecodePAAFile(tmp.path);
+    REQUIRE(decoded.valid());
+    REQUIRE(decoded.width == width);
+    REQUIRE(decoded.height == height);
+    int worst = 0;
+    for (int i = 0; i < width * height; ++i)
+    {
+        const uint8_t* want = &rgba[i * 4];
+        const uint8_t* got = &decoded.rgba[i * 4];
+        const int luma = (want[0] * 77 + want[1] * 150 + want[2] * 29) >> 8;
+        for (int c = 0; c < 3; ++c)
+        {
+            worst = (std::max)(worst, std::abs(got[c] - (format == PixelFormat::AI88 ? luma : want[c])));
+        }
+        const int alpha = format == PixelFormat::ARGB1555 ? (want[3] >= 128 ? 255 : 0) : want[3];
+        worst = (std::max)(worst, std::abs(got[3] - alpha));
+    }
+    // The 4-bit formats drop up to 15, the 5-bit one up to 7.
+    REQUIRE(worst <= (format == PixelFormat::ARGB1555 ? 7 : 15));
+
+    // The decoder does not accept sides under 2 pixels, in any format.
+    for (int level = 1; level < 8 && (std::min)(width, height) >> level >= 2; ++level)
+    {
+        CAPTURE(level);
+        const DecodedImage mip = DecodePAAFileMip(tmp.path, level);
+        REQUIRE(mip.valid());
+        REQUIRE(mip.width == width >> level);
+    }
 }
 
 // --- Write ARGB8888 PAA (0x8888), read back ---

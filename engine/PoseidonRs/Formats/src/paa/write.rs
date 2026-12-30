@@ -1,5 +1,7 @@
 //! `PAAEncoder::WritePAA`.
 
+use poseidon_core::{lzss, OutStream};
+
 use super::{compress, mipmap, Format, Image};
 
 /// The engine expects at most this many mipmaps.
@@ -26,18 +28,17 @@ impl std::error::Error for EncodeError {}
 
 /// Make a texture file without tags, with mipmaps. When the caller has no preference the
 /// engine uses DXT5.
-///
-/// The 16-bit formats are written unpacked, as in C++. The decoder expects them LZSS-packed,
-/// so neither [`decode`](super::decode()) nor the game can read such a file.
 pub fn encode(image: &Image, format: Format) -> Result<Vec<u8>, EncodeError> {
     let encode_level: fn(&Image) -> Vec<u8> = match format {
         Format::Dxt1 => |i| compress::compress_dxt1(&i.rgba, i.width, i.height),
         Format::Dxt3 => |i| compress::compress_dxt3(&i.rgba, i.width, i.height),
         Format::Dxt5 => |i| compress::compress_dxt5(&i.rgba, i.width, i.height),
         Format::Argb8888 => |i| convert(i, |[r, g, b, a]| [b, g, r, a]),
-        Format::Argb4444 => |i| convert(i, |[r, g, b, a]| [g & 0xf0 | b >> 4, a & 0xf0 | r >> 4]),
-        Format::Argb1555 => |i| convert(i, to_argb1555),
-        Format::Ai88 => |i| convert(i, to_ai88),
+        Format::Argb4444 => {
+            |i| pack(&convert(i, |[r, g, b, a]| [g & 0xf0 | b >> 4, a & 0xf0 | r >> 4]))
+        }
+        Format::Argb1555 => |i| pack(&convert(i, to_argb1555)),
+        Format::Ai88 => |i| pack(&convert(i, to_ai88)),
         Format::P8 | Format::Dxt2 | Format::Dxt4 => return Err(EncodeError::Format),
     };
     let magic = format.magic().ok_or(EncodeError::Format)?;
@@ -58,6 +59,18 @@ pub fn encode(image: &Image, format: Format) -> Result<Vec<u8>, EncodeError> {
     }
     out.extend([0; 4]);
     Ok(out)
+}
+
+/// The counterpart of `decode_lzw`: LZSS, but with a checksum of signed bytes. `data` is not
+/// empty.
+fn pack(data: &[u8]) -> Vec<u8> {
+    let mut out = OutStream::new();
+    lzss::encode(&mut out, data);
+    let mut packed = out.into_bytes();
+    packed.truncate(packed.len() - 4);
+    let sum = data.iter().fold(0i32, |sum, &byte| sum.wrapping_add(i32::from(byte as i8)));
+    packed.extend(sum.to_le_bytes());
+    packed
 }
 
 fn convert<const N: usize>(image: &Image, pixel: fn([u8; 4]) -> [u8; N]) -> Vec<u8> {

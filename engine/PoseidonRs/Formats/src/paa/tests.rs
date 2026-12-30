@@ -99,7 +99,7 @@ fn reads_and_decodes_the_fixtures() {
 
         let size = usize::from(size);
         if matches!(format, Format::Ai88 | Format::Argb4444) {
-            // These two contain unpacked pixels, as `encode` writes them. C++ fails too.
+            // These two contain unpacked pixels, as the engine used to write them.
             let error = DecodeError::Pixels { width: size, height: size };
             assert_eq!(decode(&fixture(name), true), Err(error), "{name}");
             continue;
@@ -190,12 +190,31 @@ fn reads_back_what_it_writes() {
 }
 
 #[test]
-fn cannot_read_back_16_bit_formats() {
-    for format in [Format::Argb4444, Format::Argb1555, Format::Ai88] {
-        let file = encode(&gradient(16, 16), format).unwrap();
-        let info = read_info(&file);
-        assert_eq!((info.width, info.height, info.format()), (16, 16, Some(format)));
-        assert_eq!(decode(&file, true), Err(DecodeError::Pixels { width: 16, height: 16 }));
+fn reads_back_16_bit_formats() {
+    for (width, height) in [(2, 2), (4, 4), (6, 10), (16, 16), (64, 8), (10, 70), (256, 128)] {
+        // Every byte value occurs, in alpha as well: the checksum depends on their sign.
+        let pixel =
+            |i: usize| [i * 7, i / width * 255 / height, i * i / 5, 255_usize.wrapping_sub(i * 3)];
+        let rgba: Vec<u8> = (0..width * height).flat_map(pixel).map(|v| v as u8).collect();
+        let image = Image { width, height, rgba };
+        for (format, limit) in [(Format::Argb4444, 15), (Format::Argb1555, 7), (Format::Ai88, 15)] {
+            let file = encode(&image, format).unwrap();
+            assert_eq!(read_info(&file).format(), Some(format));
+            let decoded = decode(&file, true).unwrap();
+            assert_eq!((decoded.width, decoded.height), (width, height));
+            for (want, got) in image.rgba.chunks(4).zip(decoded.rgba.chunks(4)) {
+                let [r, g, b, a] = [0, 1, 2, 3].map(|c| i32::from(want[c]));
+                let luma = (r * 77 + g * 150 + b * 29) >> 8;
+                let want = if format == Format::Ai88 { [luma; 3] } else { [r, g, b] };
+                let alpha = if format == Format::Argb1555 { a / 128 * 255 } else { a };
+                let near = |want: i32, got: u8| (want - i32::from(got)).abs() <= limit;
+                assert!(want.iter().zip(got).all(|(&w, &g)| near(w, g)) && near(alpha, got[3]));
+            }
+            // The decoder does not accept sides under 2 pixels, in any format.
+            for level in (1..8).take_while(|level| width.min(height) >> level >= 2) {
+                assert_eq!(decode_mip(&file, true, level).unwrap().width, width >> level);
+            }
+        }
     }
 }
 
