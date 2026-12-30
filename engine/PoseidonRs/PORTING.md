@@ -124,6 +124,10 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | Binary reader | `Asset/Formats/BISBinaryStream` | `Core::reader` | no |
 | Engine serialization | `IO/Streams/SerializeBin` | `Core::serialize` | no |
 | PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
+| Config files | `IO/ParamFile`, `IO/ParamFileExt` | `Formats::paramfile` | no |
+| P3D models | `Asset/Formats/P3D`, `World/Model/Model` | `Formats::p3d` | no |
+| RTM animations | `Asset/Formats/RTM/RTMReader` | `Formats::rtm` | no |
+| Textures | `Graphics/Textures/PAADecoder`, `PAAEncoder`, `DXTCompressor` | `Formats::paa` | no |
 | Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | no |
 | WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |
 | Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |

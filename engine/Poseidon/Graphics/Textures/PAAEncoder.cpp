@@ -1,8 +1,10 @@
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
 #include <Poseidon/Graphics/Textures/DXTCompressor.hpp>
+#include <Poseidon/IO/Streams/QStream.hpp>
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
+#include <memory>
 #include <stdint.h>
 #include <utility>
 #include <vector>
@@ -66,6 +68,25 @@ static std::vector<Image> generateMipmaps(const Image& rgba, int maxLevels)
     return levels;
 }
 
+// Pack 16-bit pixels as PacLevelMem::LoadPaaBin16 expects them: SSCompress data, except that
+// the checksum at the end adds up signed bytes.
+static std::vector<uint8_t> packLZW(const std::vector<uint8_t>& data)
+{
+    // make_unique zeroes the object, whose window SSCompress leaves partly uninitialised.
+    QOStream out;
+    std::make_unique<SSCompress>()->Encode(out, reinterpret_cast<const char*>(data.data()),
+                                           static_cast<long>(data.size()));
+    std::vector<uint8_t> packed(out.str(), out.str() + out.pcount());
+
+    int32_t checksum = 0;
+    for (uint8_t byte : data)
+    {
+        checksum += static_cast<int8_t>(byte);
+    }
+    memcpy(packed.data() + packed.size() - sizeof(checksum), &checksum, sizeof(checksum));
+    return packed;
+}
+
 // Encode a single mipmap level's pixel data in the target format
 static std::vector<uint8_t> encodeLevel(const Image& rgbaLevel, PixelFormat fmt)
 {
@@ -79,11 +100,11 @@ static std::vector<uint8_t> encodeLevel(const Image& rgbaLevel, PixelFormat fmt)
     if (fmt == PixelFormat::DXT5)
         return DXTCompressor::CompressDXT5(rgbaLevel.data().data(), w, h);
 
-    // Uncompressed: convert pixels
+    // Other formats: convert pixels
     size_t dstSize = ComputeDataSize(w, h, fmt);
     std::vector<uint8_t> encoded(dstSize);
     ConvertPixels(rgbaLevel.data().data(), encoded.data(), w, h, PixelFormat::RGBA8888, fmt);
-    return encoded;
+    return fmt == PixelFormat::ARGB8888 ? encoded : packLZW(encoded);
 }
 
 bool WritePAA(const std::string& path, const Image& img, PixelFormat format)

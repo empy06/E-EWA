@@ -8,8 +8,12 @@ mod csv;
 mod detect;
 mod font;
 mod lzss;
+mod p3d;
+mod paa;
+mod paramfile;
 mod pbo;
 mod preproc;
+mod rtm;
 mod wave;
 mod wrp;
 
@@ -29,8 +33,25 @@ pub struct Op {
 pub const OPS: &[Op] = &[
     lzss::DECODE,
     lzss::ENCODE,
+    paramfile::TEXT,
+    paramfile::EVAL,
+    paramfile::BINARY,
+    paramfile::MERGE,
+    paramfile::EDIT,
+    paramfile::EXT,
     pbo::READ,
     pbo::PACK,
+    paa::PAA_INFO,
+    paa::PAA_DECODE,
+    paa::PAA_MIPMAPS,
+    paa::PAC_INFO,
+    paa::PAC_DECODE,
+    paa::PAC_MIPMAPS,
+    paa::ENCODE,
+    paa::RESIZE,
+    p3d::MLOD,
+    p3d::ODOL,
+    rtm::RTM,
     wrp::READ,
     wave::WAV,
     wave::WSS,

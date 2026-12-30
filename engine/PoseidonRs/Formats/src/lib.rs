@@ -3,7 +3,11 @@
 pub mod csv;
 pub mod detect;
 pub mod font;
+pub mod p3d;
+pub mod paa;
+pub mod paramfile;
 pub mod pbo;
 pub mod preproc;
+pub mod rtm;
 pub mod wave;
 pub mod wrp;
