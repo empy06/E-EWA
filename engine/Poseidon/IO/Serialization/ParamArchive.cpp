@@ -427,7 +427,7 @@ LSError ParamArchive::Serialize(const RStringB& name, Color& value, int minVersi
             ON_ERROR(LSNoEntry, name);
         AutoArray<float> array;
         PARAM_CHECK(SerializeArray(name, array, 1))
-        if (array.Size() != 4)
+        if (array.Size() < 4)
             ON_ERROR(LSStructure, name);
         value = Color(array[0], array[1], array[2], array[3]);
     }
