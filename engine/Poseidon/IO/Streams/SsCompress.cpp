@@ -2,6 +2,55 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Types/Memtype.h>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/PoseidonRs.h>
+
+namespace Poseidon
+{
+bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
+{
+    if (lensb <= 0)
+    {
+        return true;
+    }
+    if (in.fail())
+    {
+        in.get();
+        return false;
+    }
+    prs_stream_state state;
+    const bool ok = prs_lzss_decode(reinterpret_cast<uint8_t*>(dst), lensb, reinterpret_cast<const uint8_t*>(in.act()),
+                                    in.rest(), &state);
+    // Leave the stream exactly as the C++ version does, failure flags included.
+    // Only dst differs after a failure: here it is untouched, in C++ it is partly written.
+    in.seekg(static_cast<int>(state.pos), QIOS::cur);
+    if (state.fail)
+    {
+        int checksum;
+        in.read(&checksum, sizeof(checksum));
+    }
+    else if (state.eof)
+    {
+        in.get();
+    }
+    if (!ok)
+    {
+        Fail("LZW: damaged data");
+    }
+    return ok;
+}
+
+void SSCompress::Encode(QOStream& out, const char* data, long lensb)
+{
+    prs_lzss_encode(
+        reinterpret_cast<const uint8_t*>(data), lensb > 0 ? lensb : 0,
+        [](void* stream, const uint8_t* bytes, size_t size)
+        { static_cast<QOStream*>(stream)->write(bytes, static_cast<int>(size)); }, &out);
+}
+} // namespace Poseidon
+
+#else
+
 namespace Poseidon
 {
 bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
@@ -327,3 +376,5 @@ void SSCompress::Encode(QOStream& out, const char* data, long lensb)
 }
 
 } // namespace Poseidon
+
+#endif // POSEIDON_USE_RUST
