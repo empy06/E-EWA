@@ -8,6 +8,8 @@
 //! Left out: opening a file by name, which is the caller's job, and writing worlds, which is
 //! part of `Landscape` (`LandSave.cpp`) rather than of the reader.
 
+use std::sync::Arc;
+
 use poseidon_core::{text, BinLoader, InStream, SeekDir};
 
 const MAX_GRID: i32 = 2048;
@@ -90,8 +92,9 @@ const IDENTITY: Transform = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], 
 pub struct Object {
     /// Stored in the file, except in `RVW` 2 and 3, where it is the index in the object list.
     pub id: i32,
-    /// Model path. Empty if an `OPRW` object refers to a name that does not exist.
-    pub name: Vec<u8>,
+    /// Model path, shared between `OPRW` objects. Empty if one refers to a name that does not
+    /// exist.
+    pub name: Arc<[u8]>,
     pub position: [f32; 3],
     /// Only `RVW` 2 stores one; otherwise 0.
     pub heading: f32,
@@ -125,7 +128,7 @@ pub struct World {
     /// Peak positions, `OPRW` only.
     pub mountains: Vec<[f32; 3]>,
     /// Model paths that `OPRW` objects refer to by index.
-    pub object_names: Vec<Vec<u8>>,
+    pub object_names: Vec<Arc<[u8]>>,
 }
 
 impl World {
@@ -237,7 +240,7 @@ fn read_rvw_object(f: &mut InStream<'_>, format: Format, index: usize) -> Option
     let vector =
         |at: usize| -> [f32; 3] { std::array::from_fn(|i| f32::from_bits(int(at + i * 4) as u32)) };
     // The last byte of the name field is always taken as the terminator.
-    let name = |at: usize| text::truncate_to_buf(&record[at..], record.len() - at).to_vec();
+    let name = |at: usize| text::truncate_to_buf(&record[at..], record.len() - at).into();
     let object = if format == Format::Rvw2 {
         Object {
             id: index as i32,
@@ -294,8 +297,9 @@ fn read_oprw(f: &mut BinLoader<'_>) -> Result<World, WrpError> {
     }
     // A bad count is not an error here: it means no names.
     let names = f.count().unwrap_or(0);
-    world.object_names = (0..names).map(|_| f.string()).collect();
+    world.object_names = (0..names).map(|_| f.string().into()).collect();
 
+    let no_name: Arc<[u8]> = Arc::from(&[][..]);
     // The list ends with a negative id or with the file.
     while f.stream.rest() >= 4 {
         let id = f.int();
@@ -304,7 +308,7 @@ fn read_oprw(f: &mut BinLoader<'_>) -> Result<World, WrpError> {
         }
         // A record cut off by the end of the file still counts, with these defaults.
         let name = usize::try_from(f.int()).ok().and_then(|i| world.object_names.get(i));
-        let name = name.cloned().unwrap_or_default();
+        let name = Arc::clone(name.unwrap_or(&no_name));
         let transform: Transform = f.value().unwrap_or(IDENTITY);
         world.objects.push(Object {
             id,

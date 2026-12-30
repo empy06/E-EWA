@@ -5,7 +5,7 @@ use poseidon_formats::wrp::World;
 
 use super::{fixtures, no_setup, Op};
 use crate::dump::Dump;
-use crate::mutate::Rng;
+use crate::mutate::{mutate, Rng};
 
 pub const READ: Op =
     Op { name: "wrp", extension: "wrp", seeds: worlds, prepare: no_setup, run: read };
@@ -72,6 +72,11 @@ struct Oprw {
 
 /// `noise` is the number of different cell values: more of them compress worse.
 fn oprw(w: &Oprw, noise: usize) -> OutStream {
+    oprw_with_tail(w, noise).0
+}
+
+/// Also returns where the uncompressed part begins: textures, names and objects.
+fn oprw_with_tail(w: &Oprw, noise: usize) -> (OutStream, usize) {
     let mut rng = Rng::new(noise as u64 + 11);
     let mut out = OutStream::new();
     out.write(b"OPRW");
@@ -98,6 +103,7 @@ fn oprw(w: &Oprw, noise: usize) -> OutStream {
         })
         .collect();
     save_binary(&mut out, &heights);
+    let tail = out.tell();
     out.write_i32(w.textures);
     for i in 0..w.textures {
         out.write_cstr(format!("t\\{i}.paa").as_bytes());
@@ -111,7 +117,7 @@ fn oprw(w: &Oprw, noise: usize) -> OutStream {
         floats(&mut out, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, i as f32, 2.0, 3.0]);
     }
     out.write_i32(-1);
-    out
+    (out, tail)
 }
 
 fn worlds() -> anyhow::Result<Vec<Vec<u8>>> {
@@ -137,6 +143,14 @@ fn worlds() -> anyhow::Result<Vec<Vec<u8>>> {
         }
     }
     seeds.push(oprw(&Oprw { version: 2, ..small }, 2).into_bytes());
+    // Random damage nearly always breaks a compressed block, and the file is then refused.
+    // Damage only what follows the blocks, so that contents are compared as well.
+    let mut rng = Rng::new(5);
+    for (version, x, z) in [(2, 0, 0), (3, 31, 34)] {
+        let (world, tail) = oprw_with_tail(&Oprw { version, x, z, ..small }, 2);
+        let (blocks, rest) = world.as_bytes().split_at(tail);
+        seeds.extend((0..40).map(|_| [blocks, &mutate(rest, &mut rng)].concat()));
+    }
     // A tiny world cut short in every field.
     let tiny = Oprw { x: 1, z: 2, mountains: 1, textures: 1, names: 1, objects: 1, ..small };
     let tiny = oprw(&tiny, 3).into_bytes();
