@@ -84,6 +84,15 @@ fn resolve_from(base: &[u8], path: &[u8]) -> Option<Vec<u8>> {
         .find_map(|other| resolve_from(&join(base, separator, &other), rest))
 }
 
+/// The path as `FileOps` hands it to the system: [`local`], or on Windows as it is.
+fn for_system(path: &[u8]) -> Vec<u8> {
+    if cfg!(windows) {
+        until_nul(path).to_vec()
+    } else {
+        local(path)
+    }
+}
+
 /// `ci_resolve_path` in `FileOps_posix.cpp`. Windows finds names in any case by itself.
 fn resolve_ignoring_case(path: &[u8]) -> Option<Vec<u8>> {
     if cfg!(windows) {
@@ -99,7 +108,15 @@ fn resolve_ignoring_case(path: &[u8]) -> Option<Vec<u8>> {
 ///
 /// A path that exists as written is returned with native separators and otherwise unchanged. If
 /// not, a relative one comes back with `./` in front, and an empty one as `.`.
+///
+/// On Windows the path is returned unchanged, but cut to [`MAX_FILE_NAME`].
 pub fn resolve(path: &[u8]) -> Option<Vec<u8>> {
+    if cfg!(windows) {
+        let path = until_nul(path);
+        // A link to nothing counts here.
+        let exists = !path.is_empty() && fs::symlink_metadata(from_bytes(path)).is_ok();
+        return exists.then(|| truncate_to_buf(path, MAX_FILE_NAME).to_vec());
+    }
     let path = local(path);
     match metadata(&path) {
         Ok(_) => Some(path),
@@ -113,12 +130,28 @@ pub fn exists(path: &[u8]) -> bool {
     resolve(path).is_some()
 }
 
-/// `OpenFileForRead`
+/// What others may do on Windows while a file is open. Elsewhere nothing is locked.
+#[derive(Clone, Copy)]
+enum Share {
+    Nothing = 0,
+    Reading = 1,
+}
+
+fn share(options: &mut OpenOptions, share: Share) -> &mut OpenOptions {
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(options, share as u32);
+    let _ = share;
+    options
+}
+
+/// `OpenFileForRead`. On Windows nobody can write to the file while it is open.
 pub fn open_read(path: &[u8]) -> io::Result<File> {
-    let path = local(path);
-    match File::open(from_bytes(&path)) {
+    let path = for_system(path);
+    let mut options = OpenOptions::new();
+    share(options.read(true), Share::Reading);
+    match options.open(from_bytes(&path)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            File::open(from_bytes(&resolve_ignoring_case(&path).ok_or(error)?))
+            options.open(from_bytes(&resolve_ignoring_case(&path).ok_or(error)?))
         }
         result => result,
     }
@@ -127,17 +160,19 @@ pub fn open_read(path: &[u8]) -> io::Result<File> {
 fn open_new(path: &[u8], options: &mut OpenOptions) -> io::Result<File> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(options, 0o644);
-    options.create(true).open(from_bytes(&local(path)))
+    options.create(true).open(from_bytes(&for_system(path)))
 }
 
-/// `OpenFileForWrite`. Does not look for names in another case.
+/// `OpenFileForWrite`. Does not look for names in another case. On Windows nobody else can open
+/// the file meanwhile.
 pub fn open_write(path: &[u8], truncate: bool) -> io::Result<File> {
-    open_new(path, OpenOptions::new().write(true).truncate(truncate))
+    open_new(path, share(OpenOptions::new().write(true).truncate(truncate), Share::Nothing))
 }
 
-/// `OpenFileForAppend`. Does not look for names in another case.
+/// `OpenFileForAppend`. Does not look for names in another case. On Windows others can only read
+/// the file meanwhile.
 pub fn open_append(path: &[u8]) -> io::Result<File> {
-    open_new(path, OpenOptions::new().append(true))
+    open_new(path, share(OpenOptions::new().append(true), Share::Reading))
 }
 
 /// `GetOpenFileSize`, cut to 32 bits as in C++, which returns -1 for `None`.
@@ -168,8 +203,21 @@ fn resolve_greedily(path: &[u8], is_there: impl Fn(&[u8]) -> bool) -> Option<Vec
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scanned {
     pub name: Vec<u8>,
-    /// False for a symbolic link to a folder.
+    /// For a symbolic link to a folder: false, but true on Windows.
     pub is_dir: bool,
+}
+
+#[cfg(windows)]
+fn has_dir_attribute(entry: &fs::DirEntry) -> bool {
+    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    entry.metadata().is_ok_and(|info| {
+        std::os::windows::fs::MetadataExt::file_attributes(&info) & FILE_ATTRIBUTE_DIRECTORY != 0
+    })
+}
+
+#[cfg(not(windows))]
+fn has_dir_attribute(entry: &fs::DirEntry) -> bool {
+    entry.file_type().is_ok_and(|kind| kind.is_dir())
 }
 
 /// `DirScanner`: names in `dir`, or nothing if it cannot be read.
@@ -177,10 +225,18 @@ pub struct Scanned {
 /// With an extension: names that end in it and are longer, in any case. Only its first 15 bytes
 /// count. Without: all names that do not start with a dot. An empty `dir` is the current folder.
 ///
+/// Windows is different: names can start with a dot and consist of the extension only, all of
+/// the extension counts, and an empty `dir` is the root of the drive. What C++ also does there
+/// is left out: wildcards in the extension, matching the short 8.3 names, and returning names in
+/// the code page of the system.
+///
 /// DIVERGENCE: where a file system does not tell the kind of an entry while listing, C++ calls
 /// a symbolic link to a folder a folder. For an extension of just `.` C++ also returns `..`.
 pub fn scan(dir: &[u8], extension: Option<&[u8]>) -> Vec<Scanned> {
-    let dir = until_nul(dir);
+    let dir = match until_nul(dir) {
+        b"" if cfg!(windows) => b"\\",
+        dir => dir,
+    };
     let entries = match fs::read_dir(from_bytes(dir)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
             let is_dir = |path: &[u8]| fs::read_dir(from_bytes(path)).is_ok();
@@ -189,8 +245,13 @@ pub fn scan(dir: &[u8], extension: Option<&[u8]>) -> Vec<Scanned> {
         }
         result => result,
     };
-    let extension = truncate_to_buf(extension.unwrap_or_default(), 16);
+    let extension = until_nul(extension.unwrap_or_default());
+    let extension = if cfg!(windows) { extension } else { truncate_to_buf(extension, 16) };
     let is_wanted = |name: &[u8]| {
+        if cfg!(windows) {
+            return name.len() >= extension.len()
+                && eq_ignore_case(&name[name.len() - extension.len()..], extension);
+        }
         if extension.is_empty() {
             return !name.starts_with(b".");
         }
@@ -202,7 +263,7 @@ pub fn scan(dir: &[u8], extension: Option<&[u8]>) -> Vec<Scanned> {
         .flat_map(|entries| entries.map_while(Result::ok))
         .map(|entry| Scanned {
             name: entry.file_name().into_encoded_bytes(),
-            is_dir: entry.file_type().is_ok_and(|kind| kind.is_dir()),
+            is_dir: has_dir_attribute(&entry),
         })
         .filter(|entry| is_wanted(&entry.name))
         .collect()
@@ -275,6 +336,8 @@ pub fn write(path: &[u8], data: &[u8]) -> io::Result<()> {
 /// `CreateDirectoryUtf8`: create a folder and those above it. Not an error if it exists.
 ///
 /// `std::fs::create_dir_all` does not create `a` for `a/.`, but C++ does.
+///
+/// DIVERGENCE: the C++ library on Linux refuses to create more than 1000 folders at once.
 pub fn create_dir_all(path: &[u8]) -> io::Result<()> {
     let path = until_nul(path);
     let mut missing = Vec::new();
@@ -409,8 +472,9 @@ pub fn delete_tree(path: &[u8], delete_self: bool) {
             } else if inner != path {
                 delete_tree(&inner, true);
             }
-            // DIVERGENCE: C++ recurses without end when a path fills the buffer, so that no
-            // name fits behind it. That is skipped here.
+            // DIVERGENCE: when a path fills the buffer, so that no name fits behind it, C++ calls
+            // itself with the same path until no more folders can be opened or the stack is
+            // full. That is skipped here.
         }
     }
     if delete_self {

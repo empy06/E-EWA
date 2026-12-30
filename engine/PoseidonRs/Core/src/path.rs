@@ -36,13 +36,43 @@ pub fn from_bytes(path: &[u8]) -> PathBuf {
     std::ffi::OsStr::from_bytes(path).into()
 }
 
-/// `FilesystemPathFromUtf8`.
-///
-/// DIVERGENCE: C++ reads text that is not UTF-8 in the code page of the system. The standard
-/// library cannot, so such bytes become U+FFFD, which matches no file.
-#[cfg(not(unix))]
+/// `FilesystemPathFromUtf8`. Text that is not UTF-8 is read in the code page of the system.
+#[cfg(windows)]
 pub fn from_bytes(path: &[u8]) -> PathBuf {
-    String::from_utf8_lossy(path).into_owned().into()
+    match std::str::from_utf8(path) {
+        Ok(path) => path.into(),
+        Err(_) => from_system_code_page(path),
+    }
+}
+
+/// The standard library has no function for this, so it is the one place outside `Ffi` that
+/// calls foreign code.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn from_system_code_page(text: &[u8]) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MultiByteToWideChar(
+            code_page: u32,
+            flags: u32,
+            text: *const u8,
+            text_size: i32,
+            wide: *mut u16,
+            wide_size: i32,
+        ) -> i32;
+    }
+    const CP_ACP: u32 = 0;
+
+    // No code page gives more than one unit per byte.
+    let mut wide = vec![0; text.len()];
+    let Ok(size) = i32::try_from(text.len()) else { return PathBuf::new() };
+    // SAFETY: both pointers are valid for `size` elements, and the buffers do not overlap.
+    let size =
+        unsafe { MultiByteToWideChar(CP_ACP, 0, text.as_ptr(), size, wide.as_mut_ptr(), size) };
+    wide.truncate(usize::try_from(size).unwrap_or(0));
+    std::ffi::OsString::from_wide(&wide).into()
 }
 
 /// `FilesystemPathToUtf8`. On Windows a name with an unpaired surrogate gives bytes that are not
@@ -106,5 +136,8 @@ mod tests {
         }
         #[cfg(unix)]
         assert_eq!(to_bytes(&from_bytes(b"\xff\\")), b"\xff\\");
+        // The same in all Windows code pages for European languages.
+        #[cfg(windows)]
+        assert_eq!(to_bytes(&from_bytes(b"\xa9 a\\b")), "© a\\b".as_bytes());
     }
 }

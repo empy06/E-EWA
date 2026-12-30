@@ -6,8 +6,8 @@
 //!
 //! C++ keeps one global set of tables, the global `GLanguage` and `IDS_*` ids; here all of it is
 //! a [`StringTables`] that the caller owns. Left out: the language change callbacks
-//! ([`StringTables::set_language`] says whether to notify) and `StringtableSystem`, a flag that
-//! only silences log messages.
+//! ([`StringTables::set_language`] says whether to notify) and `StringtableSystem`, a flag
+//! that silences log messages and that the caller has to check before it registers ids.
 
 mod languages;
 #[cfg(test)]

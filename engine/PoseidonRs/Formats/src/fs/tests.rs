@@ -45,8 +45,15 @@ impl Tree {
 #[test]
 fn scan_filters_names() {
     let tree = Tree::new(&["One.pbo", "Two.PBO", ".pbo", ".x.pbo", "readme.txt", "Mission.Eden/"]);
-    assert_eq!(tree.scan("", Some(".pbo")), [".x.pbo", "One.pbo", "Two.PBO"]);
-    assert_eq!(tree.scan("", None), ["Mission.Eden/", "One.pbo", "Two.PBO", "readme.txt"]);
+    let (mut banks, mut all) = (vec![], vec![]);
+    if cfg!(windows) {
+        banks = vec![".pbo"];
+        all = vec![".pbo", ".x.pbo"];
+    }
+    banks.extend([".x.pbo", "One.pbo", "Two.PBO"]);
+    all.extend(["Mission.Eden/", "One.pbo", "Two.PBO", "readme.txt"]);
+    assert_eq!(tree.scan("", Some(".pbo")), banks);
+    assert_eq!(tree.scan("", None), all);
     assert_eq!(tree.scan("", Some("")), tree.scan("", None));
     assert!(tree.scan("missing", None).is_empty());
     assert!(tree.scan("readme.txt", None).is_empty());

@@ -6,7 +6,7 @@ How C++ engine code moves to Rust. The game keeps building and running after eve
 |---|---|
 | `Core` (`poseidon-core`) | Streams, byte strings, ordered hash map, LZSS, binary reader |
 | `Formats` (`poseidon-formats`) | File formats, one module each |
-| `Ffi` (`poseidon-ffi`) | C interface the C++ engine calls; the only crate with `unsafe` |
+| `Ffi` (`poseidon-ffi`) | C interface the C++ engine calls; the only crate with `unsafe`, but for one call in `Core::path` |
 | `Difftest` (`poseidon-difftest`) | Runs C++ and Rust on the same inputs and compares |
 
 `Formats/src/pbo`, `Difftest/src/ops/pbo.rs` and `Difftest/oracle/ops/pbo.cpp` are the
