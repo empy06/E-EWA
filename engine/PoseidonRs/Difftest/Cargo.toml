@@ -1,0 +1,21 @@
+[package]
+name = "poseidon-difftest"
+version = "0.1.0"
+edition = "2021"
+description = "Compares the Rust port with the original C++ on the same inputs"
+license = "GPL-3.0-or-later"
+rust-version = "1.79"
+publish = false
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+poseidon-core = { path = "../Core" }
+poseidon-formats = { path = "../Formats" }
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

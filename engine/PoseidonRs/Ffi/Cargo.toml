@@ -1,0 +1,22 @@
+[package]
+name = "poseidon-ffi"
+version = "0.1.0"
+edition = "2021"
+description = "C interface through which the C++ engine calls its Rust replacements"
+license = "GPL-3.0-or-later"
+rust-version = "1.82"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+poseidon-core = { path = "../Core" }
+
+# The only crate in the port that may use unsafe code.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"

@@ -2,6 +2,9 @@
 resolver = "2"
 members = [
     "engine/PoseidonRs/Core",
+    "engine/PoseidonRs/Difftest",
+    "engine/PoseidonRs/Ffi",
+    "engine/PoseidonRs/Formats",
     "engine/Trident",
     "mserver/Archive",
     "mserver/Client",

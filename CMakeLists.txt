@@ -150,6 +150,10 @@ option(CWR_HAS_OPENAL    "OpenAL audio backend"          ON)
 # building this way surfaces files that silently lean on the prelude. Off in CI.
 option(POSEIDON_DISABLE_PCH "Disable precompiled headers (include self-containment audit)" OFF)
 
+# Rust port (engine/PoseidonRs/PORTING.md). Both off by default.
+option(POSEIDON_USE_RUST "Use the Rust replacements for ported engine code (needs cargo)" OFF)
+option(POSEIDON_BUILD_ORACLE "Build the C++ side of the Rust comparison tests (Linux/macOS)" OFF)
+
 # libFuzzer harnesses (network decoder). Off by default; the win-x64-clang-fuzz
 # preset turns it on. Requires a clang toolchain built with -fsanitize=fuzzer.
 option(POSEIDON_BUILD_FUZZERS "Build libFuzzer network harnesses" OFF)
@@ -191,6 +195,9 @@ elseif(DIST_PRESET_NAME MATCHES "^steamrt4-([^-]+)-clang(-(.*))?$")
 endif()
 set(DIST_DIR "${CMAKE_SOURCE_DIR}/dist/${DIST_PRESET_NAME}")
 
+if(POSEIDON_USE_RUST)
+    add_subdirectory(engine/PoseidonRs/Ffi)
+endif()
 add_subdirectory(engine/Poseidon)
 add_subdirectory(engine/PoseidonGL33)
 add_subdirectory(engine/PoseidonOpenAL)
@@ -202,6 +209,10 @@ add_subdirectory(tests/unit/engine/Poseidon)
 add_subdirectory(apps/cwr/GameBase)
 add_subdirectory(apps/cwr/Server)
 add_subdirectory(tests/unit/apps/Server)
+
+if(POSEIDON_BUILD_ORACLE)
+    add_subdirectory(engine/PoseidonRs/Difftest/oracle)
+endif()
 
 if(POSEIDON_BUILD_FUZZERS)
     add_subdirectory(apps/fuzzers/Fuzzer)

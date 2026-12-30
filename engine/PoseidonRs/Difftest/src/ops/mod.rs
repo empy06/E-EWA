@@ -1,0 +1,40 @@
+//! One module per ported C++ area. Add new ops to [`OPS`].
+
+use std::path::Path;
+
+use crate::dump::Dump;
+
+mod lzss;
+mod pbo;
+
+pub struct Op {
+    /// Same name as the `ORACLE_OP` in `oracle/ops`.
+    pub name: &'static str,
+    /// Extension given to generated inputs, for C++ code that looks at it.
+    pub extension: &'static str,
+    /// Undamaged inputs.
+    pub seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>,
+    /// Extra files to create for an input before either side runs.
+    pub prepare: fn(input: &Path, data: &[u8]) -> anyhow::Result<()>,
+    /// Describe what the Rust code makes of `data`.
+    pub run: fn(input: &Path, data: &[u8], out: &mut Dump),
+}
+
+pub const OPS: &[Op] = &[lzss::DECODE, lzss::ENCODE, pbo::READ, pbo::PACK];
+
+const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {
+    Ok(())
+}
+
+/// Contents of the files in `tests/fixtures/<dir>` that have one of these extensions.
+fn fixtures(dir: &str, extensions: &[&str]) -> anyhow::Result<Vec<Vec<u8>>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures").join(dir);
+    let mut paths: Vec<_> =
+        std::fs::read_dir(&root)?.map(|entry| Ok(entry?.path())).collect::<anyhow::Result<_>>()?;
+    paths.retain(|p| {
+        p.extension().is_some_and(|e| extensions.iter().any(|want| e.eq_ignore_ascii_case(want)))
+    });
+    paths.sort();
+    anyhow::ensure!(!paths.is_empty(), "no fixtures in {}", root.display());
+    paths.iter().map(|p| Ok(std::fs::read(p)?)).collect()
+}
