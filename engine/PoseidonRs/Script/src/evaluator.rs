@@ -19,7 +19,7 @@ const MAX_CONTEXTS: usize = 64;
 /// How many evaluations may run inside each other in one context.
 ///
 /// DIVERGENCE: C++ has no limit and runs out of stack a little earlier than this, with the 8 MB
-/// that Linux gives it. Here a deeper evaluation fails with [`Error::Generic`].
+/// that Linux gives it. Here all scripts that are running then end with [`Error::Generic`].
 const MAX_DEPTH: usize = 1000;
 
 /// `GameEvaluator`: one level of `BeginContext`.
@@ -50,6 +50,10 @@ pub struct Evaluator<H> {
     contexts: Vec<Context>,
     /// `tls_exitWithValue`
     pub(crate) exit_value: Value,
+    /// Evaluations inside each other, in all contexts.
+    running: usize,
+    /// They went too deep, so all of them end.
+    stopping: bool,
 }
 
 impl<H: Host> Evaluator<H> {
@@ -59,7 +63,14 @@ impl<H: Host> Evaluator<H> {
 
     /// An evaluator that uses the same variables as another one.
     pub fn with_globals(commands: Arc<Commands<H>>, globals: Globals) -> Self {
-        Self { commands, globals, contexts: vec![Context::default()], exit_value: Value::Null }
+        Self {
+            commands,
+            globals,
+            contexts: vec![Context::default()],
+            exit_value: Value::Null,
+            running: 0,
+            stopping: false,
+        }
     }
 
     pub const fn commands(&self) -> &Arc<Commands<H>> {
@@ -86,8 +97,9 @@ impl<H: Host> Evaluator<H> {
     ///
     /// This is `GameVarSpace local(state->GetContext()); BeginContext(&local); ...; EndContext()`.
     ///
-    /// DIVERGENCE: C++ allows 63 of these inside each other and then writes outside an array.
-    /// Here `body` does not run, and the error is [`Error::Generic`].
+    /// There can be 63 of these inside each other. After that `body` does not run, and all
+    /// scripts that are running now end with [`Error::Generic`]. If only the innermost did, a
+    /// function that calls itself twice would go on for ever.
     pub fn nested<R: Default>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
         self.begin(VarSpace::new(), true, body).0
     }
@@ -110,13 +122,17 @@ impl<H: Host> Evaluator<H> {
         inherits: bool,
         body: impl FnOnce(&mut Self) -> R,
     ) -> (R, VarSpace) {
-        if self.contexts.len() >= MAX_CONTEXTS {
+        if self.stopping || self.contexts.len() >= MAX_CONTEXTS {
             self.set_error(Error::Generic);
+            self.stopping = self.running > 0;
             return (R::default(), vars);
         }
         self.contexts.push(Context { vars: Some(vars), inherits, ..Context::default() });
         let result = stacker::maybe_grow(128 << 10, 1 << 20, || body(self));
         let context = self.contexts.pop().expect("pushed above");
+        if self.stopping {
+            self.set_error(Error::Generic);
+        }
         (result, context.vars.unwrap_or_default())
     }
 
@@ -440,10 +456,12 @@ impl<H: Host> Evaluator<H> {
         text: &[u8],
         body: impl FnOnce(&mut Parser<'_, H>) -> R,
     ) -> R {
-        if self.context().depth >= MAX_DEPTH {
+        if self.stopping || self.context().depth >= MAX_DEPTH {
             self.set_error(Error::Generic);
+            self.stopping = self.running > 0;
             return R::default();
         }
+        self.running += 1;
         self.context_mut().depth += 1;
         let pos = self.context().pos;
         let commands = Arc::clone(&self.commands);
@@ -453,6 +471,8 @@ impl<H: Host> Evaluator<H> {
         let context = self.context_mut();
         context.pos = pos;
         context.depth -= 1;
+        self.running -= 1;
+        self.stopping &= self.running > 0;
         result
     }
 }

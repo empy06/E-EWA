@@ -419,17 +419,11 @@ fn exit_with<H: Host>(state: &mut Evaluator<H>, host: &mut H, a: &Value, b: &Val
     value
 }
 
-/// Whether a loop should end because of `exitWith`, and with which value.
-///
-/// The error is that of the context outside the loop body, as in C++. `exitWith` in the body
-/// sets it inside, where it ends the body but not the loop, although the C++ comments say
-/// otherwise.
-fn exit_value<H: Host>(state: &mut Evaluator<H>) -> Option<Value> {
-    if state.last_error() != Some(Error::Break) {
-        return None;
-    }
-    state.clear_error();
-    Some(state.exit_value.clone())
+/// Run the body of a loop in the current context. If it ends with `exitWith`, so does the loop,
+/// and this is the value.
+fn loop_body<H: Host>(state: &mut Evaluator<H>, host: &mut H, body: &Text) -> Option<Value> {
+    state.execute(host, body);
+    (state.last_error() == Some(Error::Break)).then(|| state.exit_value.clone())
 }
 
 fn while_do<H: Host>(state: &mut Evaluator<H>, host: &mut H, a: &Value, b: &Value) -> Value {
@@ -440,8 +434,7 @@ fn while_do<H: Host>(state: &mut Evaluator<H>, host: &mut H, a: &Value, b: &Valu
         if !state.nested(|state| state.run_bool(host, &condition)) {
             return Value::Null;
         }
-        state.nested(|state| state.execute(host, &body));
-        if let Some(value) = exit_value(state) {
+        if let Some(value) = state.nested(|state| loop_body(state, host, &body)) {
             return value;
         }
     }
@@ -482,12 +475,12 @@ fn for_do<H: Host>(state: &mut Evaluator<H>, host: &mut H, a: &Value, b: &Value)
             return fail(state, Error::Generic);
         }
         count += 1;
-        state.nested(|state| {
+        let exit = state.nested(|state| {
             // Fails if the name has no `_`. The body runs all the same.
             state.set_local(variable, scalar(at), false);
-            state.execute(host, &body);
+            loop_body(state, host, &body)
         });
-        if let Some(value) = exit_value(state) {
+        if let Some(value) = exit {
             return value;
         }
         if state.last_error().is_some() {

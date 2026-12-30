@@ -825,13 +825,13 @@ static GameValue StringRepeat(const GameState* state, GameValuePar oper1, GameVa
             state->BeginContext(&local);
             RString expression = oper2;
             const_cast<GameState*>(state)->Execute(expression);
+            // exitWith sets this in the context of the body, which is gone after EndContext
+            const bool exitLoop = state->GetLastError() == EvalBreak;
             state->EndContext();
-        }
-        if (state->GetLastError() == EvalBreak)
-        {
-            GameValue exitVal = tls_exitWithValue;
-            const_cast<GameState*>(state)->SetError(EvalOK);
-            return exitVal;
+            if (exitLoop)
+            {
+                return tls_exitWithValue;
+            }
         }
     }
     return NOTHING;
@@ -876,8 +876,9 @@ static GameValue StringThen(const GameState* state, GameValuePar oper1, GameValu
 
 // if (cond) exitWith { code } — evaluates code when cond is true, stores the
 // value in tls_exitWithValue, and signals EvalBreak to stop further statement
-// execution in the current scope.  Loop handlers (ForDoOp, StringRepeat) catch
-// EvalBreak, clear it, and use tls_exitWithValue as the loop's return value.
+// execution in the current scope.  Loop handlers (ForDoOp, StringRepeat) look for
+// EvalBreak in the scope of the loop body, and then end the loop with
+// tls_exitWithValue as its return value.
 // At top level (no enclosing loop), EvaluateMultiple captures the value when
 // it sees EvalBreak so the tri runner still receives "FAIL:..." strings.
 static GameValue StringExitWith(const GameState* state, GameValuePar oper1, GameValuePar oper2)
@@ -955,11 +956,12 @@ static GameValue ForDoOp(const GameState* state, GameValuePar oper1, GameValuePa
         state->BeginContext(&local);
         state->VarSetLocal(toData->GetVar(), GameValue(i));
         const_cast<GameState*>(state)->Execute(body);
+        // exitWith sets this in the context of the body, which is gone after EndContext
+        const bool exitLoop = state->GetLastError() == EvalBreak;
         state->EndContext();
-        if (state->GetLastError() == EvalBreak)
+        if (exitLoop)
         {
             exitVal = tls_exitWithValue;
-            const_cast<GameState*>(state)->SetError(EvalOK);
             break;
         }
         if (state->GetLastError() != EvalOK)
@@ -1554,6 +1556,30 @@ struct VyhodFrameGuard
         e._subexpEnd = savedSubexpEnd;
     }
 };
+
+struct GameState::RunningScope
+{
+    const GameState& state;
+
+    explicit RunningScope(const GameState& s) : state(s) { state._running++; }
+    ~RunningScope()
+    {
+        if (--state._running == 0)
+        {
+            state._stopping = false;
+        }
+    }
+};
+
+bool GameState::MayRun() const
+{
+    if (_stopping || _e->_tooDeep)
+    {
+        SetError(EvalGen);
+        return false;
+    }
+    return true;
+}
 
 GameValue GameState::Vyhod() const
 {
@@ -2304,7 +2330,6 @@ void GameState::AppendOperatorList(AutoArray<RStringS>& dic, bool (*filter)(cons
 GameState::GameState()
 {
     Reset();
-    _actContext = -1;
     BeginContext(nullptr);
 }
 
@@ -2631,6 +2656,11 @@ int GameState::GetLastErrorPos() const
 
 GameValue GameState::Evaluate(const char* expression) const
 {
+    if (!MayRun())
+    {
+        return NOTHING;
+    }
+    RunningScope running(*this);
     // Snapshot _e on entry so any nested Evaluate triggered by an
     // operator handler (UI menu condition checks, animation rotations,
     // mission scripts, harness eval, etc.) leaves the outer caller's
@@ -2701,6 +2731,11 @@ static const char* CheckAssignment(const char* p)
 // localOnly restricts assignments to local variables.
 GameValue GameState::EvaluateMultiple(const char* expression, bool localOnly) const
 {
+    if (!MayRun())
+    {
+        return NOTHING;
+    }
+    RunningScope running(*this);
     // Reentrancy guard — see Evaluate above and VyhodFrameGuard.
     VyhodFrameGuard frameGuard(*_e);
 
@@ -2917,6 +2952,11 @@ bool GameState::PerformAssignment(bool localOnly)
 
 void GameState::Execute(const char* expression)
 {
+    if (!MayRun())
+    {
+        return;
+    }
+    RunningScope running(*this);
     // Reentrancy guard — see Evaluate above and VyhodFrameGuard.
     VyhodFrameGuard frameGuard(*_e);
 
@@ -3037,14 +3077,15 @@ GameVarSpace* GameState::GetContext() const
 
 void GameState::BeginContext(GameVarSpace* vars) const
 {
-    if (_actContext >= MaxContexts)
+    const bool tooDeep = _stopping || _contextStack.size() >= MaxContexts;
+    if (tooDeep)
     {
-        Poseidon::Foundation::ErrorMessage("GameState context stack overflow");
-        return;
+        SetError(EvalGen);
+        _stopping = _running > 0;
     }
-    _actContext++;
-    _contextStack[_actContext] = new GameEvaluator(vars);
-    _e = _contextStack[_actContext];
+    _contextStack.push_back(new GameEvaluator(vars));
+    _e = _contextStack.back();
+    _e->_tooDeep = tooDeep;
 
     _e->_error = EvalOK;
     _e->_errorText = RString();
@@ -3054,14 +3095,17 @@ void GameState::BeginContext(GameVarSpace* vars) const
 
 void GameState::EndContext() const
 {
-    if (_actContext <= 0)
+    if (_contextStack.size() <= 1)
     {
         Poseidon::Foundation::ErrorMessage("GameState context stack underflow");
         return;
     }
-    _contextStack[_actContext].Free();
-    _actContext--;
-    _e = _contextStack[_actContext];
+    _contextStack.pop_back();
+    _e = _contextStack.back();
+    if (_stopping)
+    {
+        SetError(EvalGen);
+    }
 }
 
 bool GameState::CheckEvaluate(const char* expression) const

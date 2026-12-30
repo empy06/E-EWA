@@ -516,7 +516,7 @@ pub fn hostile(data: &[u8]) -> String {
         1 => format!("{}1", repeat("-")),
         2 => format!("[{}1]", repeat("1,")),
         3 => format!("{}1{}", repeat("1+("), repeat(")")),
-        // Contexts: up to 63 with that of the script. A `while` would lose the error.
+        // Contexts: up to 63 with that of the script.
         4 => {
             let size = size.min(1000);
             format!("n = 0; f = {{n = n + 1; call ([{{n}}, f] select (n < {size}))}}; call f")
@@ -643,6 +643,17 @@ pub const TEXTS: &[&str] = &[
     "a = if true",
     "a = while {true}; a",
     "n = 0; while {n < 5} do {n = n + 1; if (n == 3) exitWith {n * 10}}",
+    "n = 0; for \"_i\" from 1 to 9 do {n = n + 1; if (_i == 4) exitWith {_i * 2}}; hint str n",
+    "for \"_i\" from 1 to 3 do {while {true} do {if true exitWith {}}; hint str _i}; 5",
+    "for \"_i\" from 1 to 3 do {if true then {if true exitWith {}}; hint str _i}",
+    "while {true} do {if true exitWith {for \"_i\" from 1 to 3 do {if true exitWith {6}}; 7}}",
+    "for \"_i\" from 1 to 3 do {hint str _i; if true exitWith {_i / 0}}; 8",
+    "n = 0; f = {n = n + 1; if true then {call f}}; call f; hint str n; n",
+    "n = 0; f = {n = n + 1; {call f} forEach [1, 2]}; call f; hint str n; n",
+    "n = 0; f = {n = n + 1; {call f; true} count [1, 2]}; call f; hint str n; n",
+    "n = 0; f = {n = n + 1; for \"_i\" from 1 to 2 do {call f}}; call f; hint str n; n",
+    "n = 0; f = {n = n + 1; while {n < 200} do {call f}}; call f; hint str n; n",
+    "n = 0; f = {n = n + 1; if true exitWith {call f}}; call f; hint str n; n",
     "n = 0; while {n < 5} do {n = n + 1; bad bad}",
     "while {1} do {2}",
     "while \"false\" do \"1\"",

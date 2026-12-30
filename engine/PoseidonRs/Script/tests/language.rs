@@ -117,9 +117,14 @@ fn control_flow() {
         ("call {1}", "1"),
         ("42 call {_this + 1}", "43"),
         ("[10, 20] call {(_this select 0) + (_this select 1)}", "30"),
-        // `exitWith` ends `forEach`, but only one round of the other loops.
+        // `exitWith` ends the loop that it is directly in, and gives it a value.
         ("n = 0; {if (_x == 2) exitWith {}; n = n + _x} forEach [1, 2, 3]; n", "1"),
-        ("n = 0; for \"_i\" from 1 to 3 do {if (_i == 2) exitWith {}; n = n + _i}; n", "4"),
+        ("n = 0; for \"_i\" from 1 to 3 do {if (_i == 2) exitWith {}; n = n + _i}; n", "1"),
+        ("n = 0; while {n < 5} do {n = n + 1; if (n == 2) exitWith {}}; n", "2"),
+        ("while {true} do {if true exitWith {7}}", "7"),
+        ("for \"_i\" from 1 to 9 do {if (_i == 4) exitWith {_i * 2}}", "8"),
+        ("n = 0; for \"_i\" from 1 to 3 do {while {true} do {if true exitWith {}}; n = n + 1}; n", "3"),
+        ("n = 0; for \"_i\" from 1 to 3 do {if true then {if true exitWith {}}; n = n + 1}; n", "3"),
         // Without a scope of its own, `_i` in the loop would be that of the caller.
         ("_i = 7; call {private \"_i\"; _i = 1}; _i", "7"),
         ("_i = 7; call {_i = 1}; _i", "1"),
@@ -190,7 +195,17 @@ fn nesting_has_limits() {
         )
     };
     assert_eq!(run(&nested(61)), ("61".to_owned(), None));
-    assert_eq!(run(&nested(100_000)).1, None, "the error stays in the scope where it happened");
+    assert_eq!(run(&nested(100_000)).1, Some(Error::Generic));
+    // Would take for ever if the outer calls went on.
+    let twice = "n = 0; f = {n = n + 1; call f; call f; m = 1}; call f; m = 1";
+    let mut state = evaluator();
+    state.execute(&mut NoGame, twice.as_bytes());
+    assert_eq!(state.last_error(), Some(Error::Generic));
+    assert_eq!(state.get(b"n").as_scalar(), 63.0);
+    assert!(state.get(b"m").is_nil());
+    // The next script runs again.
+    state.execute(&mut NoGame, b"m = call {2}");
+    assert_eq!((state.last_error(), state.get(b"m").as_scalar()), (None, 2.0));
     // One array inside another, which must be printed and freed.
     let text = run("a = []; for \"_i\" from 1 to 50000 do {a = [a]}; a").0;
     assert_eq!(text.len(), 100_002);

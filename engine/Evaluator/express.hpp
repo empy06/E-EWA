@@ -37,6 +37,8 @@ enum EvalError
 
 #include <Poseidon/Foundation/Containers/HashMap.hpp>
 
+#include <vector>
+
 #define DERIVED(type, basic) typedef basic type;
 
 DERIVED(GameType, int);
@@ -595,6 +597,7 @@ class GameEvaluator : public RefCount
     EvalError _error;
     RString _errorText; // user friendly error text
     int _errorCarretPos;
+    bool _tooDeep = false; // nothing is evaluated here, see GameState::BeginContext
 
     GameEvaluator(GameVarSpace* vars = nullptr);
     ~GameEvaluator() override;
@@ -701,10 +704,14 @@ struct GameTypeType : public Poseidon::Foundation::EnumName
 
     enum
     {
-        MaxContexts = 64
+        MaxContexts = 64 // with the one that is always there
     };
-    mutable Ref<GameEvaluator> _contextStack[MaxContexts];
-    mutable int _actContext;
+    mutable std::vector<Ref<GameEvaluator>> _contextStack;
+    mutable int _running = 0;       // evaluations inside each other
+    mutable bool _stopping = false; // there were too many contexts, so all of them end
+
+    struct RunningScope;
+    bool MayRun() const;
 
     mutable GameEvaluator* _e;
 
@@ -856,7 +863,9 @@ struct GameTypeType : public Poseidon::Foundation::EnumName
     //! get actual context (started by BeginContext)
     GameVarSpace* GetContext() const;
 
-    //! start context with given local variable space
+    //! start context with given local variable space, must be paired with EndContext
+    //! If there are too many contexts already, no script runs in the new one, and all scripts that are running now
+    //! end with an error. Only ending the innermost would let a function that calls itself twice go on for ever.
     void BeginContext(GameVarSpace* vars) const;
     //! close context
     void EndContext() const;

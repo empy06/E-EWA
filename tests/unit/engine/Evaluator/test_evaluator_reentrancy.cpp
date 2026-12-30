@@ -5,6 +5,9 @@
 #include "evaluator_fixture.hpp"
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
+#include <string>
+#include <vector>
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 
@@ -223,6 +226,95 @@ TEST_CASE("Evaluator reentrancy - error state is independent across nesting", "[
 
     REQUIRE(GGameState.GetLastError() == EvalOK);
     REQUIRE((float)result == Catch::Approx(30.0f));
+}
+
+// ============================================================================
+// Contexts: loops ended by exitWith, and scripts nested too deeply
+// ============================================================================
+
+namespace
+{
+// Runs code in a context of its own, like a script.
+float RunNumber(const char* code)
+{
+    GameVarSpace local;
+    GGameState.BeginContext(&local);
+    GameValue result = GGameState.EvaluateMultiple(code);
+    CHECK(GGameState.GetLastError() == EvalOK);
+    GGameState.EndContext();
+    REQUIRE((result.GetType() & GameScalar) != 0);
+    return result;
+}
+} // namespace
+
+TEST_CASE("exitWith ends the loop that it is directly in", "[evaluator][loops]")
+{
+    EvaluatorFixture fixture;
+
+    CHECK(RunNumber("_n = 0; while {_n < 5} do {_n = _n + 1; if (_n == 2) exitWith {}}; _n") == 2);
+    CHECK(RunNumber("_n = 0; for \"_i\" from 1 to 5 do {if (_i == 3) exitWith {}; _n = _n + 1}; _n") == 2);
+    CHECK(RunNumber("_n = 0; {if (_x == 3) exitWith {}; _n = _n + 1} forEach [1, 2, 3, 4]; _n") == 2);
+    // The value of the loop
+    CHECK(RunNumber("while {true} do {if (true) exitWith {7}}") == 7);
+    CHECK(RunNumber("for \"_i\" from 1 to 9 do {if (_i == 4) exitWith {_i * 2}}") == 8);
+    // Not the loop outside, and not from a block inside
+    CHECK(RunNumber("_n = 0; for \"_i\" from 1 to 3 do {while {true} do {if (true) exitWith {}}; _n = _n + 1}; _n") ==
+          3);
+    CHECK(RunNumber("_n = 0; for \"_i\" from 1 to 3 do {if (true) then {if (true) exitWith {}}; _n = _n + 1}; _n") ==
+          3);
+}
+
+TEST_CASE("Scripts that call themselves too often get an error", "[evaluator][context]")
+{
+    EvaluatorFixture fixture;
+
+    // Each level needs two contexts here.
+    CHECK(RunNumber("deep_n = 0; deep_f = {deep_n = deep_n + 1; if (deep_n < 25) then {call deep_f}}; "
+                    "call deep_f; deep_n") == 25);
+    // Without an end. If only the innermost call stopped, those that call twice would take for ever.
+    for (const char* body : {"call deep_f", "if (true) then {call deep_f}", "call deep_f; call deep_f",
+                             "{call deep_f} forEach [1, 2, 3]", "{call deep_f; true} count [1, 2, 3]",
+                             "for \"_i\" from 1 to 9 do {call deep_f}", "while {true} do {call deep_f}",
+                             "while {call deep_f; true} do {}", "if (true) exitWith {call deep_f}"})
+    {
+        INFO(body);
+        const std::string code =
+            std::string("deep_n = 0; deep_after = 0; deep_f = {deep_n = deep_n + 1; ") + body +
+            "; deep_after = deep_after + 1}; call deep_f; deep_after = deep_after + 1";
+        GGameState.Execute(code.c_str());
+        CHECK(GGameState.GetLastError() != EvalOK);
+        const float reached = GGameState.VarGet("deep_n");
+        CHECK(reached >= 30);
+        CHECK(reached <= 63);
+        CHECK((float)GGameState.VarGet("deep_after") == 0);
+    }
+    // Nothing is left behind.
+    CHECK(GGameState.GetContext() == nullptr);
+    CHECK(RunNumber("1 + 1") == 2);
+}
+
+TEST_CASE("Contexts stay balanced when there are too many", "[evaluator][context]")
+{
+    EvaluatorFixture fixture;
+
+    // What event handlers do, whatever is running already.
+    std::vector<GameVarSpace> locals(200);
+    int refused = 0;
+    for (GameVarSpace& local : locals)
+    {
+        GGameState.BeginContext(&local);
+        GGameState.VarSetLocal("_this", GameValue(1.0f), true);
+        GGameState.Execute("_seen = _this");
+        refused += GGameState.GetLastError() != EvalOK;
+    }
+    CHECK(refused == 137);
+    for (size_t i = locals.size(); i-- > 0;)
+    {
+        CHECK(GGameState.GetContext() == &locals[i]);
+        CHECK(GGameState.VarGet("_seen").GetNil() == (i >= 63));
+        GGameState.EndContext();
+    }
+    CHECK(GGameState.GetContext() == nullptr);
 }
 
 #pragma clang diagnostic pop
