@@ -451,11 +451,28 @@ pub fn repair_permissions(path: &[u8]) -> bool {
         .is_ok_and(|info| info.is_file() && (!is_locked(&info) || allow_owner(&path).is_ok()))
 }
 
+/// If `path` is a link, delete the link but not what it leads to. Returns `false` if it is not
+/// one. Junctions on Windows count, but not the online-only files of OneDrive and the like.
+fn delete_link(path: &[u8]) -> bool {
+    let path = from_bytes(path);
+    let Ok(info) = fs::symlink_metadata(&path) else { return false };
+    if !info.is_symlink() {
+        return false;
+    }
+    #[cfg(windows)]
+    if std::os::windows::fs::FileTypeExt::is_symlink_dir(&info.file_type()) {
+        let _ = fs::remove_dir(path);
+        return true;
+    }
+    let _ = fs::remove_file(path);
+    true
+}
+
 /// `DeleteDirectoryStructure`: delete what is in a folder, and with `delete_self` the folder.
 /// What cannot be deleted stays, without an error.
 ///
-/// Symbolic links to folders are followed, so files *outside* the folder are deleted too, and
-/// the link itself stays. `path` is looked up in any case, but nothing in it is deleted unless
+/// Links in it are deleted, but not what they lead to. `path` itself may be a link; then the
+/// folder behind it is emptied. It is looked up in any case, but nothing in it is deleted unless
 /// the case is right.
 pub fn delete_tree(path: &[u8], delete_self: bool) {
     let path = local(path);
@@ -466,6 +483,9 @@ pub fn delete_tree(path: &[u8], delete_self: bool) {
         for name in names {
             let is_dir = metadata(&join(&dir, b"/", &name)).is_ok_and(|info| info.is_dir());
             let inner = join(&path, &[SEPARATOR], &name);
+            if delete_link(&inner) {
+                continue;
+            }
             if !is_dir {
                 let _ = allow_owner(&inner);
                 let _ = fs::remove_file(from_bytes(&inner));

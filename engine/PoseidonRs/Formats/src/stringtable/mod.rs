@@ -122,15 +122,16 @@ impl StringTables {
     }
 
     /// `LoadStringtable`: add the texts of `path` and of the files beside it whose names start
-    /// with its name and `_`. `init` empties the layer first.
+    /// with its name and `_`. `init` empties the layer and forgets its files first.
     ///
     /// For each of them a file that ends in `.utf8.csv` instead of `.csv` is preferred. A file
-    /// that does not exist is not an error. `init` does not forget files loaded earlier into the
-    /// same layer: [`set_language`](Self::set_language) brings their texts back, as in C++.
+    /// that does not exist is not an error.
     pub fn load(&mut self, files: &dyn Files, layer: Layer, path: &[u8], init: bool) {
         let path = until_nul(path);
         if init {
             self.layer(layer).clear();
+            // Or a change of language would bring their texts back.
+            self.loaded.retain(|(l, _)| *l != layer);
         }
         self.add_files(files, layer, path);
         // Ignores case even where file names do not, so of two such files only one is kept.

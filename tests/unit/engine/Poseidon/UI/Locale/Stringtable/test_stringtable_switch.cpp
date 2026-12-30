@@ -5,6 +5,8 @@
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <sys/types.h>
 #include <string>
 #include <utility>
@@ -121,6 +123,31 @@ TEST_CASE("Poseidon::SetLanguage to same language is a no-op but returns true", 
 
     REQUIRE(Poseidon::SetLanguage("English"));
     REQUIRE(std::string(Poseidon::LocalizeString("STR_GREETING").Data()) == "Hello");
+}
+
+// The second mission has no STR_OLD. A language switch used to load the first one's file again.
+TEST_CASE("Poseidon::SetLanguage does not bring back the previous mission", "[stringtable][switch]")
+{
+    const std::filesystem::path dir = std::filesystem::temp_directory_path();
+    const std::string first = (dir / "test_switch_mission_1.csv").string();
+    const std::string second = (dir / "test_switch_mission_2.csv").string();
+    std::ofstream(first) << "LANGUAGE,English,German\nSTR_OLD,old,alt\n";
+    std::ofstream(second) << "LANGUAGE,English,German\nSTR_NEW,new,neu\n";
+
+    Poseidon::ClearStringtable();
+    GLanguage = "English";
+    Poseidon::LoadStringtable("global", FixturePath("stringtable_cp1252.csv").c_str(), 0, true);
+    Poseidon::LoadStringtable("mission", first.c_str(), 2, true);
+    Poseidon::LoadStringtable("Mission", second.c_str(), 2, true);
+
+    REQUIRE(Poseidon::SetLanguage("German"));
+    CHECK(std::string(Poseidon::LocalizeString("STR_NEW").Data()) == "neu");
+    CHECK(std::string(Poseidon::LocalizeString("STR_OLD").Data()).empty());
+    CHECK(std::string(Poseidon::LocalizeString("STR_GREETING").Data()) == "Gr\xC3\xBC\xC3\x9F Gott");
+
+    Poseidon::ClearStringtable();
+    std::filesystem::remove(first);
+    std::filesystem::remove(second);
 }
 
 TEST_CASE("Poseidon::SetLanguage empty string fails and keeps current language", "[stringtable][switch]")

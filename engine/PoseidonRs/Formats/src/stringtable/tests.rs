@@ -136,7 +136,7 @@ fn layers() {
 }
 
 #[test]
-fn set_language_brings_back_replaced_files() {
+fn set_language_does_not_bring_back_replaced_files() {
     let files = Folder::new(&[
         ("1.csv", b"LANGUAGE,English,German\nA,a1,A1\nB,b1,B1\n"),
         ("2.csv", b"LANGUAGE,English,German\nA,a2,A2\n"),
@@ -147,7 +147,7 @@ fn set_language_brings_back_replaced_files() {
     assert_eq!(tables.get(b"B"), None);
     tables.set_language(&files, b"German").unwrap();
     has(&tables, "A", "A2");
-    has(&tables, "B", "B1");
+    assert_eq!(tables.get(b"B"), None);
 }
 
 #[test]

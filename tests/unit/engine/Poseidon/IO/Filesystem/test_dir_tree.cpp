@@ -54,4 +54,26 @@ TEST_CASE("DeleteDirectoryStructure with deleteDir=false empties but keeps root"
     fs::remove_all(root);
 }
 
+// Links used to be followed: this deleted the files in "other".
+TEST_CASE("DeleteDirectoryStructure deletes links but not what they lead to", "[filesystem][dirtree]")
+{
+    const fs::path base = fs::temp_directory_path() / "test_dirtree_links";
+    fs::remove_all(base);
+    writeFile(base / "other" / "precious.txt");
+    writeFile(base / "root" / "sub" / "a.txt");
+    fs::create_symlink("../other", base / "root" / "dir");
+    fs::create_symlink("../../other", base / "root" / "sub" / "dir");
+    fs::create_symlink("../other/precious.txt", base / "root" / "file");
+    fs::create_symlink("nowhere", base / "root" / "dangling");
+    const fs::perms before = fs::status(base / "other" / "precious.txt").permissions();
+
+    Poseidon::DeleteDirectoryStructure((base / "root").string().c_str(), true);
+
+    CHECK_FALSE(fs::exists(base / "root"));
+    REQUIRE(fs::exists(base / "other" / "precious.txt"));
+    CHECK(fs::status(base / "other" / "precious.txt").permissions() == before);
+
+    fs::remove_all(base);
+}
+
 #endif // !_WIN32

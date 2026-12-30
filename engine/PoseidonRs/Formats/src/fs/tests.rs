@@ -194,9 +194,11 @@ mod case_sensitive {
         assert!(!exists(&tree.bytes("root/dangling")));
 
         copy(&tree.bytes("other/precious.txt"), &tree.bytes("root/dangling"), true).unwrap_err();
+        symlink("../other/precious.txt", tree.path("root/file")).unwrap();
         delete_tree(&tree.bytes("root"), true);
-        assert!(list(&tree.bytes("other")).is_empty(), "as in C++");
-        assert_eq!(list(&tree.bytes("root")).len(), 1, "the link to a folder stays");
+        assert!(!exists(&tree.bytes("root")));
+        let kept = fs::metadata(tree.path("other/precious.txt")).unwrap();
+        assert_eq!(kept.permissions().mode() & 0o777, 0o644, "the target keeps its rights too");
     }
 
     #[test]
