@@ -237,6 +237,37 @@ fn variables() {
     assert!(!is_variable_name(b"1a") && !is_variable_name(b"") && !is_variable_name(b"a b"));
 }
 
+/// `saveGame` in a script has to save the local variables of that script.
+#[test]
+fn commands_can_see_the_variables_of_running_scripts() {
+    let mut state = evaluator();
+    assert_eq!(state.running_vars().count(), 0);
+    let mut outer = VarSpace::new();
+    outer.insert(Variable::new("_n", 1.0.into(), false));
+    let mut inner = VarSpace::new();
+    inner.insert(Variable::new("_n", 5.0.into(), false));
+    let values = state.with_vars(&mut outer, |state| {
+        state.set(b"_n", 2.0.into(), false);
+        state.nested(|state| {
+            state.set_local(b"_block", 3.0.into(), false);
+            state.with_vars(&mut inner, |state| {
+                let n = |vars: &VarSpace| (vars.len(), vars.get(b"_n").unwrap().value.as_scalar());
+                state.running_vars().map(n).collect::<Vec<_>>()
+            })
+        })
+    });
+    assert_eq!(values, [(1, 2.0), (1, 5.0)]);
+}
+
+#[test]
+fn type_errors_can_name_the_command() {
+    let mut state = evaluator();
+    state.type_error(Type::STRING, Type::SCALAR);
+    let text = state.last_error_text(&NoGame);
+    state.type_error_in(b"remoteExec", Type::STRING, Type::SCALAR);
+    assert_eq!(state.last_error_text(&NoGame), [b"remoteExec: ", &text[..]].concat());
+}
+
 #[test]
 fn scopes() {
     let mut state = evaluator();

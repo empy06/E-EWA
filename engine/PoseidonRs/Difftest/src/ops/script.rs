@@ -696,6 +696,9 @@ fn save_texts() -> anyhow::Result<Vec<Vec<u8>>> {
     let many = |count| (0..count).map(|i| format!("v{i} = [{i}, \"{i}\"];")).collect::<String>();
     seeds.push(many(20).into());
     seeds.push(many(400).into());
+    // The table of variables grows.
+    seeds.push(many(500).into());
+    seeds.push(many(1100).into());
     let removed: String = (0..390).map(|i| format!("v{i} = nil;")).collect();
     seeds.push([many(400), removed].concat().into());
     seeds.extend((2000..2010).map(|n| gen::program(&mut Rng::new(n * 7919)).into()));

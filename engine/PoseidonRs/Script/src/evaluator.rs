@@ -120,6 +120,16 @@ impl<H: Host> Evaluator<H> {
         (result, context.vars.unwrap_or_default())
     }
 
+    /// The local variables of all scripts that are running now, the outermost first: one
+    /// [`VarSpace`] for each [`Self::with_vars`] that has not returned.
+    ///
+    /// C++ leaves the variables where the script keeps them, but here they are with the
+    /// evaluator in the meantime. A command that saves the game needs them from here.
+    pub fn running_vars(&self) -> impl Iterator<Item = &VarSpace> {
+        let scripts = self.contexts.iter().filter(|context| !context.inherits);
+        scripts.filter_map(|context| context.vars.as_ref())
+    }
+
     // Variables
 
     /// The local variables that can be seen, innermost first.
@@ -294,6 +304,11 @@ impl<H: Host> Evaluator<H> {
     /// `TypeError`
     pub fn type_error(&mut self, expected: Type, found: Type) {
         self.set_error_with(Error::Type, Detail::Types { expected, found, operator: None });
+    }
+
+    /// `TypeError` with the name of the command, which the text of the error then starts with.
+    pub fn type_error_in(&mut self, command: &[u8], expected: Type, found: Type) {
+        self.set_error_with(Error::Type, operator_detail(expected, found, command));
     }
 
     /// `SetError(EvalDim, found, expected)`: an array has the wrong number of items.

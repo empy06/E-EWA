@@ -41,7 +41,8 @@
 //! * [`mock`], [`tool`] and [`validate`]: a stand-in for the game, for tests and the evaluator
 //!   tool.
 //!
-//! A script that waits keeps its [`VarSpace`], and goes on with [`Evaluator::with_vars`].
+//! A script that waits keeps its [`VarSpace`], and goes on with [`Evaluator::with_vars`]. If the
+//! game is saved while it runs, its variables are in [`Evaluator::running_vars`].
 //!
 //! # Left out
 //!

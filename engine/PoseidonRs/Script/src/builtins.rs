@@ -1,6 +1,5 @@
 //! The commands of the language itself, which need no game.
 
-use std::f64::consts::PI;
 use std::sync::Arc;
 
 use poseidon_core::text::eq_ignore_case;
@@ -221,6 +220,10 @@ fn fail<H: Host>(state: &mut Evaluator<H>, error: Error) -> Value {
     state.set_error(error);
     Value::Null
 }
+
+/// `M_PI`. The C++ has a rounded one of its own on Windows.
+#[allow(clippy::approx_constant)]
+const PI: f64 = if cfg!(windows) { 3.141_592_653_6 } else { std::f64::consts::PI };
 
 /// `Stupne`
 fn radians(degrees: f32) -> f32 {
