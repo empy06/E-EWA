@@ -125,6 +125,7 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | Engine serialization | `IO/Streams/SerializeBin` | `Core::serialize` | no |
 | PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
 | Config files | `IO/ParamFile`, `IO/ParamFileExt` | `Formats::paramfile` | no |
+| Saved games and missions | `IO/Serialization/ParamArchive`, `SerializeBinExt` | `Formats::archive` | no |
 | P3D models | `Asset/Formats/P3D`, `World/Model/Model` | `Formats::p3d` | no |
 | RTM animations | `Asset/Formats/RTM/RTMReader` | `Formats::rtm` | no |
 | Textures | `Graphics/Textures/PAADecoder`, `PAAEncoder`, `DXTCompressor` | `Formats::paa` | no |
