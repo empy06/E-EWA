@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::dump::Dump;
 
+mod archive;
 mod codepage;
 mod csv;
 mod detect;
@@ -72,6 +73,10 @@ pub const OPS: &[Op] = &[
     fs::CHANGE,
     detect::HEADER,
     detect::PATH,
+    archive::LOAD,
+    archive::SAVE,
+    archive::UPDATE,
+    archive::BINARY,
     preproc::TEXT,
     preproc::GEN,
     preproc::HOSTILE,

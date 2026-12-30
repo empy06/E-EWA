@@ -1,13 +1,17 @@
+#include <Poseidon/AI/Path/ArcadeWaypoint.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/SaveVersion.hpp>
 #include <Poseidon/IO/Serialization/ParamArchive.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <catch2/matchers/catch_matchers.hpp>
 #include <string>
 #include <Poseidon/Foundation/Time/Time.hpp>
@@ -17,6 +21,10 @@ using Poseidon::Foundation::Time;
 
 using namespace Poseidon;
 LSError SerializeWorldSimulationTime(ParamArchive& ar);
+namespace Poseidon
+{
+LSError SerializeTransportLock(ParamArchive& ar, LockState& lock);
+}
 
 namespace
 {
@@ -316,4 +324,135 @@ TEST_CASE("world load without a SensorList entry yields a non-null sensor list",
     }
 
     std::filesystem::remove(archivePath);
+}
+
+namespace
+{
+std::string EngineSource(const char* file)
+{
+    std::ifstream in(std::filesystem::path(TESTS_ROOT_DIR).parent_path() / "engine" / "Poseidon" / file);
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+class LockFixture : public SerializeClass
+{
+  public:
+    LockState lock = LSUnlocked;
+    LSError Serialize(ParamArchive& ar) override { return SerializeTransportLock(ar, lock); }
+};
+
+class OldLockFixture : public SerializeClass
+{
+  public:
+    bool locked = false;
+    LSError Serialize(ParamArchive& ar) override { return ar.Serialize("locked", locked, 1); }
+};
+
+class ColorFixture : public SerializeClass
+{
+  public:
+    AutoArray<float> saved;
+    Color withDefault = Color(9, 9, 9, 9);
+    Color required = Color(9, 9, 9, 9);
+    LSError requiredResult = LSOK;
+
+    LSError Serialize(ParamArchive& ar) override
+    {
+        if (ar.IsSaving())
+        {
+            return ar.SerializeArray("color", saved, 1);
+        }
+        if (ar.GetPass() == ParamArchive::PassFirst)
+        {
+            requiredResult = ar.Serialize("color", required, 1);
+        }
+        return ar.Serialize("color", withDefault, 1, Color(0, 0, 0, 1));
+    }
+};
+
+// Save one fixture and load another from the result, with both passes.
+void Transfer(SerializeClass& from, SerializeClass& to, int version, LSError expected = LSOK)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "test_world_transfer.bin";
+    ParamArchiveSave save(version);
+    REQUIRE(save.Serialize("Item", from, 1) == LSOK);
+    REQUIRE(save.SaveBin(path.string().c_str()));
+    ParamArchiveLoad load;
+    REQUIRE(load.LoadBin(path.string().c_str()));
+    load.FirstPass();
+    REQUIRE(load.Serialize("Item", to, 1) == expected);
+    if (expected == LSOK)
+    {
+        load.SecondPass();
+        REQUIRE(load.Serialize("Item", to, 1) == LSOK);
+    }
+    std::filesystem::remove(path);
+}
+} // namespace
+
+// Times are saved relative to the simulation time. It used to be restored after the vehicles were
+// loaded, and radio messages were loaded relative to the time of the game played before.
+TEST_CASE("world load restores the simulation time before anything that depends on it", "[world][save][load][audit]")
+{
+    const std::string body = EngineSource("World/WorldImpl.cpp");
+    const size_t start = body.find("LSError World::Serialize(ParamArchive& ar, int message)");
+    REQUIRE(start != std::string::npos);
+    const std::string restore = "SerializeWorldSimulationTime(ar)";
+    const size_t first = body.find(restore, start);
+    const size_t radio = body.find("ar.Serialize(\"Radio\"", start);
+    const size_t reset = body.find("SwitchLandscape(worldName)", start);
+    const size_t vehicles = body.find("SerializeVehicles(ar)", start);
+    REQUIRE(vehicles != std::string::npos);
+    CHECK(first < radio);
+    REQUIRE(reset < vehicles);
+    CHECK(body.find(restore, reset) < vehicles);
+}
+
+TEST_CASE("water contact is saved under its own name", "[world][save][load][audit]")
+{
+    const std::string body = EngineSource("AI/VehicleAIDiag.cpp");
+    CHECK(body.find("SerializeBitBool(ar, \"objectContact\", _objectContact,") != std::string::npos);
+    CHECK(body.find("SerializeBitBool(ar, \"waterContact\", _waterContact,") != std::string::npos);
+}
+
+TEST_CASE("vehicle lock loads from old and new saves", "[world][save][load]")
+{
+    for (const bool locked : {false, true})
+    {
+        OldLockFixture old;
+        old.locked = locked;
+        LockFixture loaded;
+        Transfer(old, loaded, 9);
+        CHECK(loaded.lock == (locked ? LSLocked : LSDefault));
+    }
+    for (const LockState lock : {LSUnlocked, LSDefault, LSLocked})
+    {
+        LockFixture saved, loaded;
+        saved.lock = lock;
+        Transfer(saved, loaded, WorldSerializeVersion);
+        CHECK(loaded.lock == lock);
+    }
+}
+
+// This used to read memory that does not belong to the array.
+TEST_CASE("missing and damaged colours in a save", "[world][save][load]")
+{
+    ColorFixture none, loaded;
+    Transfer(none, loaded, WorldSerializeVersion);
+    CHECK(loaded.requiredResult == LSNoEntry);
+    CHECK(loaded.withDefault.R() == 0);
+    CHECK(loaded.withDefault.A() == 1);
+
+    ColorFixture damaged;
+    damaged.saved.Add(1);
+    damaged.saved.Add(2);
+    Transfer(damaged, loaded, WorldSerializeVersion, LSStructure);
+
+    damaged.saved.Add(3);
+    damaged.saved.Add(4);
+    Transfer(damaged, loaded, WorldSerializeVersion);
+    CHECK(loaded.required.B() == 3);
+    CHECK(loaded.withDefault.A() == 4);
 }

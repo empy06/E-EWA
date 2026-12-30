@@ -423,9 +423,12 @@ LSError ParamArchive::Serialize(const RStringB& name, Color& value, int minVersi
         {
             return LSOK;
         }
+        if (!_entry->FindEntry(name))
+            ON_ERROR(LSNoEntry, name);
         AutoArray<float> array;
         PARAM_CHECK(SerializeArray(name, array, 1))
-        PoseidonAssert(array.Size() == 4);
+        if (array.Size() < 4)
+            ON_ERROR(LSStructure, name);
         value = Color(array[0], array[1], array[2], array[3]);
     }
     return LSOK;

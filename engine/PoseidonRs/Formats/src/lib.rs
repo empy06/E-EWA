@@ -1,5 +1,6 @@
 //! Poseidon engine file formats. One module per format; see `engine/PoseidonRs/PORTING.md`.
 
+pub mod archive;
 pub mod codepage;
 pub mod csv;
 pub mod detect;

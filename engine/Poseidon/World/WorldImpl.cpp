@@ -1654,6 +1654,9 @@ namespace Poseidon
 {
 LSError World::Serialize(ParamArchive& ar, int message)
 {
+    // First, because every other time is saved relative to this one.
+    PARAM_CHECK(SerializeWorldSimulationTime(ar))
+
     if (ar.IsSaving())
     {
         ProgressReset();
@@ -1717,6 +1720,9 @@ LSError World::Serialize(ParamArchive& ar, int message)
         FindArrayRStringCI addons;
         PARAM_CHECK(ar.SerializeArray("addons", addons, 1))
         ActivateAddons(addons);
+
+        // Clear and SwitchLandscape have reset it.
+        PARAM_CHECK(SerializeWorldSimulationTime(ar))
     }
     DWORD tLand = GetTickCount();
     PARAM_CHECK(ar.Serialize("Landscape", *land, 1))
@@ -1738,7 +1744,6 @@ LSError World::Serialize(ParamArchive& ar, int message)
         _sensorList = new SensorList;
     }
     PARAM_CHECK(ar.Serialize("Clock", Glob.clock, 1))
-    PARAM_CHECK(SerializeWorldSimulationTime(ar))
     PARAM_CHECK(ar.Serialize("GameState", GGameState, 1))
 
     PARAM_CHECK(ar.Serialize("actualOvercast", _actualOvercast, 1))
