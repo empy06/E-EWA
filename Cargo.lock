@@ -1740,6 +1740,7 @@ dependencies = [
  "clap",
  "poseidon-core",
  "poseidon-formats",
+ "poseidon-script",
  "tempfile",
 ]
 
@@ -1757,6 +1758,15 @@ dependencies = [
  "poseidon-core",
  "stacker",
  "tempfile",
+]
+
+[[package]]
+name = "poseidon-script"
+version = "0.1.0"
+dependencies = [
+ "poseidon-core",
+ "poseidon-formats",
+ "stacker",
 ]
 
 [[package]]

@@ -1,0 +1,21 @@
+[package]
+name = "poseidon-script"
+version = "0.1.0"
+edition = "2021"
+description = "Poseidon engine script language (SQF and SQS), ported from C++"
+license = "GPL-3.0-or-later"
+rust-version = "1.79"
+publish = false
+
+[dependencies]
+poseidon-core = { path = "../Core" }
+stacker = "0.1.25"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[dev-dependencies]
+poseidon-formats = { path = "../Formats" }

@@ -12,6 +12,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 poseidon-core = { path = "../Core" }
 poseidon-formats = { path = "../Formats" }
+poseidon-script = { path = "../Script" }
 tempfile = "3"
 
 [lints.rust]

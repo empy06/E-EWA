@@ -5,6 +5,7 @@ members = [
     "engine/PoseidonRs/Difftest",
     "engine/PoseidonRs/Ffi",
     "engine/PoseidonRs/Formats",
+    "engine/PoseidonRs/Script",
     "engine/Trident",
     "mserver/Archive",
     "mserver/Client",
