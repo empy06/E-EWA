@@ -29,11 +29,31 @@ pub(super) struct State {
     pub(super) error_context: Vec<u8>,
     /// Items that were created although the file does not have them.
     pub(super) missing_items: usize,
+    pub(super) max_missing_items: usize,
 }
+
+/// How many items a file may say it has without having them.
+///
+/// DIVERGENCE: C++ creates as many as the number in the file says, however much memory that
+/// takes. Beyond this limit, loading ends with [`Error::Structure`]. Leaving items out is normal
+/// in [`Archive::items_or_default`], where the visibility between 8000 by 8000 units stays below
+/// this.
+pub const MAX_MISSING_ITEMS: usize = 1 << 26;
 
 impl State {
     pub(super) fn new(file: ParamFile, version: i32) -> Self {
-        Self { file, version, now: Time::default(), error_context: Vec::new(), missing_items: 0 }
+        Self {
+            file,
+            version,
+            now: Time::default(),
+            error_context: Vec::new(),
+            missing_items: 0,
+            max_missing_items: MAX_MISSING_ITEMS,
+        }
+    }
+
+    pub(super) const fn has_too_many_items(&self) -> bool {
+        self.missing_items > self.max_missing_items
     }
 
     /// `OnError`
@@ -221,9 +241,9 @@ impl<'a, C> Archive<'a, C> {
         }
     }
 
-    /// The macro `PARS_4_TO_3_NODEFAULTS`: the default only stands in for a field that is newer
-    /// than the archive.
-    fn or_old<T>(
+    /// The macro `PARS_4_TO_3_NODEFAULTS`: unlike with [`Self::or_default`], a field that equals
+    /// its default is written too.
+    fn or_default_saved<T>(
         &mut self,
         value: &mut T,
         min_version: i32,
@@ -236,7 +256,14 @@ impl<'a, C> Archive<'a, C> {
             }
             return Ok(());
         }
-        serialize(self, value)
+        match serialize(self, value) {
+            Err(Error::NoEntry) => {
+                *value = default;
+                self.state.error_context.clear();
+                Ok(())
+            }
+            result => result,
+        }
     }
 
     /// `Serialize(name, value, minVersion)`: a number, text, vector or time. It must be there
@@ -356,8 +383,7 @@ impl<'a, C> Archive<'a, C> {
         Ok(())
     }
 
-    /// Unlike with [`Self::value_or`], the matrix is always written and must be there, unless
-    /// the archive is older than `min_version`.
+    /// Like [`Self::value_or`], but the matrix is always written.
     pub fn matrix_or(
         &mut self,
         name: impl AsRef<[u8]>,
@@ -365,17 +391,16 @@ impl<'a, C> Archive<'a, C> {
         min_version: i32,
         default: Matrix4,
     ) -> Result {
-        self.or_old(value, min_version, default, |ar, value| ar.matrix(name, value, min_version))
+        self.or_default_saved(value, min_version, default, |ar, value| {
+            ar.matrix(name, value, min_version)
+        })
     }
 
-    /// `Serialize` of a `Color`: an array of four numbers.
-    ///
-    /// DIVERGENCE: C++ does not check the array. If it is missing or too short, it reads past
-    /// the end of a buffer, and usually crashes. This fails with [`Error::NoEntry`] or
-    /// [`Error::Structure`]. Further elements are ignored, as in C++.
+    /// `Serialize` of a `Color`: an array of four numbers. Further ones are ignored.
     pub fn color(&mut self, name: impl AsRef<[u8]>, value: &mut Color, min_version: i32) -> Result {
-        // The array inside has a minimum of its own.
-        if self.is_newer(min_version.max(1)) {
+        // The array inside has a minimum version of its own.
+        let has_array = !self.is_newer(1);
+        if self.is_newer(min_version) || self.is_saving() && !has_array {
             return Ok(());
         }
         let name = name.as_ref();
@@ -385,7 +410,7 @@ impl<'a, C> Archive<'a, C> {
                 let entry = self.class_view().find(name);
                 let loaded = match entry {
                     None => Err(Error::NoEntry),
-                    Some(entry) if entry.len() < 4 => Err(Error::Structure),
+                    Some(entry) if !has_array || entry.len() < 4 => Err(Error::Structure),
                     Some(entry) => Ok(std::array::from_fn(|i| entry.at(i).float())),
                 };
                 *value = loaded.map_err(|e| self.fail(e, name))?;
@@ -395,8 +420,7 @@ impl<'a, C> Archive<'a, C> {
         Ok(())
     }
 
-    /// Unlike with [`Self::value_or`], the colour is always written and must be there, unless
-    /// the archive is older than `min_version`.
+    /// Like [`Self::value_or`], but the colour is always written.
     pub fn color_or(
         &mut self,
         name: impl AsRef<[u8]>,
@@ -404,6 +428,8 @@ impl<'a, C> Archive<'a, C> {
         min_version: i32,
         default: Color,
     ) -> Result {
-        self.or_old(value, min_version, default, |ar, value| ar.color(name, value, min_version))
+        self.or_default_saved(value, min_version, default, |ar, value| {
+            ar.color(name, value, min_version)
+        })
     }
 }

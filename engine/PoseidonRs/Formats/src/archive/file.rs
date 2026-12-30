@@ -121,6 +121,16 @@ impl LoadArchive {
         serialize(&mut self.archive(Pass::Second, context))
     }
 
+    /// Change the limit of [`MAX_MISSING_ITEMS`](super::MAX_MISSING_ITEMS).
+    pub fn set_max_missing_items(&mut self, max: usize) {
+        self.state.max_missing_items = max;
+    }
+
+    /// Whether loading ended because of that limit.
+    pub const fn has_too_many_items(&self) -> bool {
+        self.state.has_too_many_items()
+    }
+
     /// `GetArVersion`
     pub const fn version(&self) -> i32 {
         self.state.version

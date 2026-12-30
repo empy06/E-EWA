@@ -415,6 +415,29 @@ fn item_count_cannot_exhaust_memory() {
     assert_eq!(ar.map("List", &mut StringMap::<Named>::new(), 1), Err(Error::NoEntry));
 }
 
+/// Errors in items are ignored otherwise, so the last lists would just be empty.
+#[test]
+fn too_many_items_end_loading() {
+    #[derive(Default)]
+    struct Row(Vec<SensorList>);
+    impl<C> Serialize<C> for Row {
+        fn serialize(&mut self, ar: &mut Archive<'_, C>) -> Result {
+            ar.items_or_default("Row", &mut self.0, 1)
+        }
+    }
+    let row = |i| format!("class Item{i} {{ class Row {{ items=101; }}; }};");
+    let mut file = text(&format!("class List {{ items=2; {} {} }};", row(0), row(1)));
+    let mut rows = Vec::<Row>::new();
+    file.both_passes(&mut (), |ar| ar.items("List", &mut rows, 1)).unwrap();
+    assert_eq!((rows[0].0.len(), rows[1].0.len()), (101, 101));
+
+    file.set_max_missing_items(150);
+    let result = file.both_passes(&mut (), |ar| ar.items("List", &mut rows, 1));
+    assert_eq!(result, Err(Error::Structure));
+    assert!(file.has_too_many_items());
+    assert_eq!(file.error_context(), b"/List/Item1/Row.items");
+}
+
 #[derive(Debug, Default)]
 struct Named {
     name: Vec<u8>,
@@ -602,6 +625,8 @@ fn damaged_colours_are_errors() {
     let mut color = [0.0; 4];
     assert_eq!(ar.color("missing", &mut color, 1), Err(Error::NoEntry));
     assert_eq!(ar.color_or("short", &mut color, 1, [1.0; 4]), Err(Error::Structure));
+    ar.color_or("missing", &mut color, 1, [0.5; 4]).unwrap();
+    assert_eq!((color, ar.error_context()), ([0.5; 4], &b""[..]));
     ar.color("good", &mut color, 1).unwrap();
     assert_eq!(color, [1.0, 0.5, 0.0, 1.0]);
 }

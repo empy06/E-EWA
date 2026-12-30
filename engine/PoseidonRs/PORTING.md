@@ -6,7 +6,7 @@ How C++ engine code moves to Rust. The game keeps building and running after eve
 |---|---|
 | `Core` (`poseidon-core`) | Streams, byte strings, ordered hash map, LZSS, binary reader |
 | `Formats` (`poseidon-formats`) | File formats, one module each |
-| `Ffi` (`poseidon-ffi`) | C interface the C++ engine calls; the only crate with `unsafe` |
+| `Ffi` (`poseidon-ffi`) | C interface the C++ engine calls; the only crate with `unsafe`, but for one call in `Core::path` |
 | `Difftest` (`poseidon-difftest`) | Runs C++ and Rust on the same inputs and compares |
 
 `Formats/src/pbo`, `Difftest/src/ops/pbo.rs` and `Difftest/oracle/ops/pbo.cpp` are the
@@ -133,4 +133,9 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |
 | Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
 | CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
+| Code pages | `UI/Locale/Stringtable/CodepageTranscode` | `Formats::codepage` | no |
+| String tables | `UI/Locale/Stringtable/Stringtable`, `LanguageRegistry`, `SupportedLanguages` | `Formats::stringtable` | no |
+| Paths | `IO/Filesystem/Utf8Paths` | `Core::path` | no |
+| Files and folders | `IO/Filesystem`: `DirScanner`, `DirTree`, `FileOps`, `Utf8Paths` | `Formats::fs` | no |
 | Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | no |
+| Config and script preprocessor | `IO/PreprocC` | `Formats::preproc` | no |

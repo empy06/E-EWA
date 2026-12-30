@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 #ifdef _WIN32
+#include <windows.h>
 #include <io.h>
 #include <direct.h>
 #endif
@@ -15,6 +16,44 @@
 
 namespace Poseidon
 {
+
+namespace
+{
+// If the path is a link, delete the link but not what it leads to. Returns false if it is not one.
+bool DeleteLink(const char* path)
+{
+#ifdef _WIN32
+    WIN32_FIND_DATAA info;
+    HANDLE found = ::FindFirstFileA(path, &info);
+    if (found == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+    ::FindClose(found);
+    // Symbolic links and junctions, but not the online-only files of OneDrive and the like.
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 || !IsReparseTagNameSurrogate(info.dwReserved0))
+    {
+        return false;
+    }
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+    {
+        ::RemoveDirectoryA(path);
+    }
+    else
+    {
+        ::DeleteFileA(path);
+    }
+#else
+    struct stat info;
+    if (lstat(path, &info) != 0 || !S_ISLNK(info.st_mode))
+    {
+        return false;
+    }
+    unlink(path);
+#endif
+    return true;
+}
+} // namespace
 
 void DeleteDirectoryStructure(const char* name, bool deleteDir)
 {
@@ -40,17 +79,21 @@ void DeleteDirectoryStructure(const char* name, bool deleteDir)
     {
         do
         {
+            if (strcmp(info.name, ".") == 0 || strcmp(info.name, "..") == 0)
+            {
+                continue;
+            }
+            snprintf(buffer, sizeof(buffer), "%s%c%s", base, PATH_SEP, info.name);
+            if (DeleteLink(buffer))
+            {
+                continue;
+            }
             if ((info.attrib & _A_SUBDIR) != 0)
             {
-                if (strcmp(info.name, ".") != 0 && strcmp(info.name, "..") != 0)
-                {
-                    snprintf(buffer, sizeof(buffer), "%s%c%s", base, PATH_SEP, info.name);
-                    DeleteDirectoryStructure(buffer, true);
-                }
+                DeleteDirectoryStructure(buffer, true);
             }
             else
             {
-                snprintf(buffer, sizeof(buffer), "%s%c%s", base, PATH_SEP, info.name);
                 chmod(buffer, _S_IREAD | _S_IWRITE);
                 unlink(buffer);
             }

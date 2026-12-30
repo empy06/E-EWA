@@ -8,14 +8,6 @@ use super::cursor::{Archive, Mode, Pass};
 use super::value::{save_array, Element, Vector3};
 use super::{Error, Object, Reference, Result, Serialize};
 
-/// The number of items in a list is a value in the file, and items can be missing.
-///
-/// DIVERGENCE: C++ creates as many as the file says, however much memory that takes. After this
-/// many missing items in one archive, all others are [`Error::Structure`]. Leaving items out is
-/// normal in [`Archive::items_or_default`], where the visibility of 2000 by 2000 units comes
-/// close to this.
-const MAX_MISSING_ITEMS: usize = 1 << 22;
-
 fn item_name(index: usize) -> String {
     format!("Item{index}")
 }
@@ -82,7 +74,7 @@ impl<C> Archive<'_, C> {
     fn resize<T>(&mut self, values: &mut Vec<T>, count: i32, new: fn() -> T) -> Result {
         let count = usize::try_from(count).unwrap_or(0);
         self.state.missing_items += count.saturating_sub(self.class_view().len());
-        if self.state.missing_items > MAX_MISSING_ITEMS {
+        if self.state.has_too_many_items() {
             return Err(self.fail(Error::Structure, "items"));
         }
         values.resize_with(count, new);
@@ -116,7 +108,8 @@ impl<C> Archive<'_, C> {
     ///
     /// **Errors in items are ignored**, as in C++, where a macro is missing in this function. An
     /// item that is missing or damaged keeps what it had, and loading or saving carries on with
-    /// the next one. Only [`Self::error_context`] shows that something was wrong.
+    /// the next one. Only [`Self::error_context`] shows that something was wrong. The exception
+    /// is [`MAX_MISSING_ITEMS`](super::MAX_MISSING_ITEMS).
     pub fn items<T: Serialize<C> + Default>(
         &mut self,
         name: impl AsRef<[u8]>,
@@ -157,6 +150,9 @@ impl<C> Archive<'_, C> {
             let name = item_name(i);
             if let Some(class) = list.open(name.as_bytes()) {
                 let _ignored = item.serialize(&mut list.at(class));
+                if list.state.has_too_many_items() {
+                    return Err(Error::Structure);
+                }
             } else if leave_out && list.is_loading() {
                 item.load_default(&mut list);
             } else {

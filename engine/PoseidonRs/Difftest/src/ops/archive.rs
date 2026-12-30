@@ -556,6 +556,7 @@ fn write_parts(input: &Path, data: &[u8]) -> anyhow::Result<()> {
 /// `LoadBin`, or else `Load`.
 fn open(input: &Path, schema: &Schema, out: &mut Dump) -> LoadArchive {
     let mut ar = LoadArchive::new();
+    ar.set_max_missing_items(MAX_MISSING_ITEMS);
     ar.set_now(Time(schema.now));
     let path = part(input, ".a");
     let name = path.as_os_str().as_encoded_bytes();
@@ -587,6 +588,9 @@ fn load(input: &Path, data: &[u8], out: &mut Dump) {
         dump_result(result, ar.error_context(), &mut context, out);
         out.int("now", ar.now().0);
         node.dump(out);
+        if stop(&ar, out) {
+            return;
+        }
     }
 }
 
@@ -601,6 +605,18 @@ fn loaded(input: &Path, schema: &Rc<Schema>) -> (Node, Context, LoadArchive) {
     // Links to a deleted object.
     context.objects.retain(|id| *id != 16);
     (node, context, ar)
+}
+
+/// Loading can need minutes and all memory if a file says it has millions of items. So both sides
+/// give up well before the limit of the Rust code, with this as the only result.
+const MAX_MISSING_ITEMS: usize = 1 << 22;
+
+fn stop(ar: &LoadArchive, out: &mut Dump) -> bool {
+    if ar.has_too_many_items() {
+        *out = Dump::default();
+        out.int("too many items", 1);
+    }
+    ar.has_too_many_items()
 }
 
 fn dump_saved(
@@ -621,6 +637,9 @@ fn dump_saved(
 fn save(input: &Path, data: &[u8], out: &mut Dump) {
     let schema = Rc::new(Schema::parse(data));
     let (mut node, mut context, ar) = loaded(input, &schema);
+    if stop(&ar, out) {
+        return;
+    }
     let now = ar.now();
     let mut ar = SaveArchive::new(schema.version);
     ar.set_now(now);
@@ -628,6 +647,7 @@ fn save(input: &Path, data: &[u8], out: &mut Dump) {
 
     // Its own output.
     let mut ar = LoadArchive::new();
+    ar.set_max_missing_items(MAX_MISSING_ITEMS);
     ar.set_now(now);
     out.int("loaded", ar.parse_binary(&binary).is_ok());
     let mut node = Node::default();
@@ -635,6 +655,9 @@ fn save(input: &Path, data: &[u8], out: &mut Dump) {
     for pass in [Pass::First, Pass::Second] {
         let result = run_pass(&mut ar, pass, &mut node, &mut context);
         dump_result(result, ar.error_context(), &mut context, out);
+    }
+    if stop(&ar, out) {
+        return;
     }
     node.dump(out);
     let now = ar.now();
@@ -646,6 +669,9 @@ fn save(input: &Path, data: &[u8], out: &mut Dump) {
 fn update(input: &Path, data: &[u8], out: &mut Dump) {
     let schema = Rc::new(Schema::parse(data));
     let (mut node, mut context, ar) = loaded(input, &schema);
+    if stop(&ar, out) {
+        return;
+    }
     let now = ar.now();
     let mut ar = SaveArchive::with(ParamFile::new(), schema.version);
     ar.set_now(now);

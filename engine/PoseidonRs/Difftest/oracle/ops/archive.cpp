@@ -389,8 +389,11 @@ ParamEntry* FindItems(ParamArchive& ar, const char* name, ParamEntry*& list)
     return list ? list->FindEntry("items") : nullptr;
 }
 
-// Rust limits the number of items that are not in the file. C++ would go on for minutes or run
-// out of memory, so count that as a crash.
+struct TooManyItems
+{
+};
+
+// C++ would go on for minutes or run out of memory. The Rust side stops at the same number.
 void CheckItems(ParamArchive& ar, const Field& field, ParamArchive::Pass pass)
 {
     if (ar.IsSaving() || ar.GetPass() != pass || ar.GetArVersion() < field.minVersion)
@@ -405,7 +408,7 @@ void CheckItems(ParamArchive& ar, const Field& field, ParamArchive::Pass pass)
         missing += std::max(0, std::max(0, n) - list->GetEntryCount());
         if (missing > 1 << 22)
         {
-            abort();
+            throw TooManyItems();
         }
     }
 }
@@ -440,8 +443,6 @@ LSError Data::Serialize(const Field& field, ParamArchive& ar)
     const int n = Number(field.def);
     const float unit = n / 8.0f;
     const bool def = field.hasDefault;
-    const bool loadsFirst =
-        ar.IsLoading() && ar.GetPass() == ParamArchive::PassFirst && ar.GetArVersion() >= std::max(min, 1);
     switch (kind)
     {
         case 'b':
@@ -482,28 +483,13 @@ LSError Data::Serialize(const Field& field, ParamArchive& ar)
             Matrix4 identity = MIdentity;
             const Matrix4 old = m;
             const LSError error = def ? ar.Serialize(name, m, min, identity) : ar.Serialize(name, m, min);
-            if (ar.IsLoading() && ar.GetArVersion() >= min && ar.GetArVersion() < 1)
+            if (ar.IsLoading() && ar.GetArVersion() >= min && ar.GetArVersion() < 1 && Entry(ar)->FindEntry(name))
             {
                 m = old; // it was set from uninitialised vectors
             }
             return error;
         }
         case 'k':
-            // Reads past the end of an array otherwise. Rust reports an error.
-            if (loadsFirst)
-            {
-                ParamEntry* entry = Entry(ar)->FindEntry(name);
-                if (!entry || entry->GetSize() < 4)
-                {
-                    const LSError error = entry ? LSStructure : LSNoEntry;
-                    ar.OnError(error, name);
-                    return error;
-                }
-            }
-            else if (ar.IsLoading() && ar.GetArVersion() >= min && ar.GetArVersion() < 1)
-            {
-                return LSOK;
-            }
             return def ? ar.Serialize(name, k, min, Color(unit, 0, 0, 1)) : ar.Serialize(name, k, min);
         case '1':
             return ar.SerializeArray(name, bools, min);
@@ -896,7 +882,7 @@ std::string DumpSaved(ParamArchiveSave& ar, Node& node, Context& context, const 
 }
 } // namespace
 
-ORACLE_OP(archive_load)
+static void Load(const Oracle::Input& in, Oracle::Dump& out)
 {
     UseDefaults();
     const Schema schema = ParseSchema(in.data);
@@ -913,7 +899,7 @@ ORACLE_OP(archive_load)
     }
 }
 
-ORACLE_OP(archive_save)
+static void Save(const Oracle::Input& in, Oracle::Dump& out)
 {
     UseDefaults();
     const Schema schema = ParseSchema(in.data);
@@ -943,7 +929,7 @@ ORACLE_OP(archive_save)
     DumpSaved(ar, node, context, in, out);
 }
 
-ORACLE_OP(archive_update)
+static void Update(const Oracle::Input& in, Oracle::Dump& out)
 {
     UseDefaults();
     const Schema schema = ParseSchema(in.data);
@@ -995,4 +981,35 @@ ORACLE_OP(archive_binary)
         save << matrix;
     }
     out.Blob("saved", saved.str(), saved.pcount());
+}
+
+namespace
+{
+void Limited(void (*op)(const Oracle::Input&, Oracle::Dump&), const Oracle::Input& in, Oracle::Dump& out)
+{
+    try
+    {
+        op(in, out);
+    }
+    catch (const TooManyItems&)
+    {
+        out = Oracle::Dump();
+        out.Int("too many items", 1);
+    }
+}
+} // namespace
+
+ORACLE_OP(archive_load)
+{
+    Limited(Load, in, out);
+}
+
+ORACLE_OP(archive_save)
+{
+    Limited(Save, in, out);
+}
+
+ORACLE_OP(archive_update)
+{
+    Limited(Update, in, out);
 }

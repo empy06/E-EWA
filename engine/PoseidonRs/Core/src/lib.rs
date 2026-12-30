@@ -6,6 +6,7 @@
 
 pub mod lzss;
 pub mod out_stream;
+pub mod path;
 pub mod reader;
 pub mod serialize;
 pub mod stream;

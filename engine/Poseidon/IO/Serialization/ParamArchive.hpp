@@ -69,7 +69,10 @@ void TraceError(const char *command);
 		if (!_saving) value = defValue;										\
 		return LSOK;																			\
 	}																										\
-	return Serialize(name, value, minVersion);					\
+	LSError err = Serialize(name, value, minVersion);		\
+	if (err == LSNoEntry)																\
+	{value = defValue; CANCEL_ERROR;}										\
+	return err;																					\
 }
 
 namespace Poseidon::Foundation { struct EnumName; }

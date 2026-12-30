@@ -434,6 +434,14 @@ void StringTable::Load(RString type, RString filename, float priority, bool init
     if (init)
     {
         table->Init();
+        // Forget the files loaded before, or a language switch would bring their texts back.
+        for (int i = _loaded.Size() - 1; i >= 0; i--)
+        {
+            if (stricmp(_loaded[i].type, type) == 0)
+            {
+                _loaded.Delete(i);
+            }
+        }
     }
 
     const std::vector<std::string> files = ResolveStringtableLoadList(filename);

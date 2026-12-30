@@ -1,7 +1,7 @@
 .PHONY: help lint format check test test-blender clean sync
 
-ADDON_DIR := io_import_p3d
-TEST_DIR := ../../tests/BlenderAddon
+ADDON_DIR := io_import_p3d io_export_p3d
+TEST_DIR := ../../../tests/BlenderAddon
 DLL ?= $(HOME)/.local/lib/PoseidonFormats.so
 
 help: ## Show this help
@@ -32,4 +32,4 @@ test-blender: ## Run Blender integration tests (requires blender in PATH)
 	LD_PRELOAD=$(DLL) blender --background --python $(TEST_DIR)/blender_animation_integration.py
 
 clean: ## Remove caches and build artifacts
-	rm -rf $(ADDON_DIR)/__pycache__ $(TEST_DIR)/__pycache__ .ruff_cache .pytest_cache
+	rm -rf $(addsuffix /__pycache__,$(ADDON_DIR)) $(TEST_DIR)/__pycache__ .ruff_cache .pytest_cache

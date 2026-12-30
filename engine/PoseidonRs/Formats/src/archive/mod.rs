@@ -97,7 +97,7 @@ mod tests;
 mod value;
 
 pub use binary::{load_matrix3, load_matrix4, load_vector, save_vectors};
-pub use cursor::{Archive, Mode, Pass};
+pub use cursor::{Archive, Mode, Pass, MAX_MISSING_ITEMS};
 pub use file::{LoadArchive, SaveArchive};
 pub use value::{Color, Element, EnumNames, Matrix4, Time, TimeSec, Value, Vector3};
 
