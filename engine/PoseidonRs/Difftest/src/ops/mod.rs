@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::dump::Dump;
 
+mod codepage;
 mod csv;
 mod detect;
 mod font;
@@ -51,6 +52,7 @@ pub const OPS: &[Op] = &[
     font::FXY,
     font::BUCKET,
     csv::READ,
+    codepage::DECODE,
     detect::HEADER,
     detect::PATH,
 ];
