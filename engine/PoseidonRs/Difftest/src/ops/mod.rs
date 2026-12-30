@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::dump::Dump;
 
+mod font;
 mod lzss;
 mod pbo;
 mod wave;
@@ -31,6 +32,8 @@ pub const OPS: &[Op] = &[
     wave::WAV,
     wave::WSS,
     wave::BUFFER,
+    font::FXY,
+    font::BUCKET,
 ];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {

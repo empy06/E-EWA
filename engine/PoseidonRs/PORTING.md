@@ -126,3 +126,4 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
 | Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | no |
 | WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |
+| Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
