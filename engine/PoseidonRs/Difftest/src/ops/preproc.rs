@@ -37,6 +37,22 @@ pub const HOSTILE: Op = Op {
     run,
 };
 
+/// Nesting that C++ can still do, up to exact depths. An input is a kind and a depth.
+pub const DEPTH: Op = Op {
+    name: "preproc_depth",
+    extension: "seed",
+    seeds: || {
+        let depths: [&[u16]; 3] =
+            [&[199, 200, 201, 4000, 12000], &[199, 200, 201, 3999], &[99, 100, 101, 950]];
+        let inputs = depths.iter().zip(0u8..).flat_map(|(depths, kind)| {
+            depths.iter().map(move |depth| [&[kind][..], &depth.to_le_bytes()].concat())
+        });
+        Ok(inputs.collect())
+    },
+    prepare: |input, data| write_files(input, &nested(data)),
+    run,
+};
+
 const SEPARATOR: u8 = 0x1e;
 
 /// Where the parts of an input go; further parts are called `x7.hpp` and so on. The two `c.hpp`
@@ -305,9 +321,36 @@ fn generate_file(rng: &mut Rng, file: usize, max_lines: usize) -> String {
     text
 }
 
+fn nested(data: &[u8]) -> Vec<u8> {
+    let byte = |i: usize| usize::from(data.get(i).copied().unwrap_or(0));
+    let depth = byte(1) | byte(2) << 8;
+    match byte(0) % 3 {
+        0 => {
+            let depth = depth % 12_001;
+            let ids: String =
+                (1..=depth).map(|i| format!("#define ID{i} (ID{} + 1)\n", i - 1)).collect();
+            format!("#define ID0 1\n{ids}idc = ID{depth};\n").into()
+        }
+        1 => {
+            let depth = depth % 4000;
+            format!("#define f(x) <x>\n{}1{}", "f(".repeat(depth), ")".repeat(depth)).into()
+        }
+        _ => chain_of_files(depth % 951),
+    }
+}
+
+fn chain_of_files(length: usize) -> Vec<u8> {
+    let mut files = vec!["#include \"x7.hpp\"\nmain\n".to_owned()];
+    files.resize(FILES.len(), String::new());
+    files.extend((8..8 + length).map(|i| format!("#include <x{i}.hpp>\n{i}\n")));
+    files.push("end".into());
+    files.join("\x1e").into()
+}
+
 fn hostile(rng: &mut Rng) -> Vec<u8> {
     let deep = 50_000 + rng.below(50_000);
-    let shallow = 1 + rng.below(95);
+    let shallow = 1 + rng.below(950);
+    let medium = 1 + rng.below(4000);
     let chain = |length: usize| -> String {
         (0..length).map(|i| format!("#define m{i} {i} m{}\n", i + 1)).collect()
     };
@@ -332,19 +375,10 @@ fn hostile(rng: &mut Rng) -> Vec<u8> {
         6 => format!("#define f(x) x x\n{}y{}", "f(".repeat(60), ")".repeat(60)).into(),
         // Conditionals have no limit in Rust.
         7 => "#ifndef A\n".repeat(deep).into(),
-        8 => ["#ifndef A\n1\n".repeat(shallow * 20), "2\n#endif\n".repeat(shallow * 20)]
-            .concat()
-            .into(),
-        9 => format!("#define f(x) <x>\n{}1{}", "f(".repeat(shallow), ")".repeat(shallow)).into(),
-        10 => format!("{}m0", chain(shallow * 2)).into(),
-        // A chain of files.
-        11 => {
-            let mut files = vec!["#include \"x7.hpp\"\nmain\n".to_owned()];
-            files.resize(FILES.len(), String::new());
-            files.extend((8..8 + shallow).map(|i| format!("#include <x{i}.hpp>\n{i}\n")));
-            files.push("end".into());
-            files.join("\x1e").into()
-        }
+        8 => ["#ifndef A\n1\n".repeat(medium), "2\n#endif\n".repeat(medium)].concat().into(),
+        9 => format!("#define f(x) <x>\n{}1{}", "f(".repeat(medium), ")".repeat(medium)).into(),
+        10 => format!("{}m0", chain(medium * 3)).into(),
+        11 => chain_of_files(shallow),
         // Enough macros to grow the table, once or twice.
         _ => {
             let count = 100 + rng.below(1200);

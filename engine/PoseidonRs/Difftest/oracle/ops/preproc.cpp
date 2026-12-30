@@ -93,6 +93,11 @@ ORACLE_OP(preproc_gen)
     Run(in, out);
 }
 
+ORACLE_OP(preproc_depth)
+{
+    Run(in, out);
+}
+
 // Endless or very long work, so do not wait for the usual time limit.
 ORACLE_OP(preproc_hostile)
 {

@@ -43,6 +43,7 @@ pub const OPS: &[Op] = &[
     preproc::TEXT,
     preproc::GEN,
     preproc::HOSTILE,
+    preproc::DEPTH,
 ];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {

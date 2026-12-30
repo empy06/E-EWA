@@ -261,7 +261,7 @@ fn in_small_stack(test: impl FnOnce() + Send + 'static) {
 fn endless_includes_stop() {
     in_small_stack(|| {
         // The last file uses all of the macro depth as well.
-        let deep = format!("#define f(x) x\n{}1", "f(".repeat(1000));
+        let deep = format!("#define f(x) x\n{}1", "f(".repeat(MAX_MACRO_DEPTH));
         for (at_end, kind) in [
             (&b"#include \"again\""[..], ErrorKind::IncludeDepth),
             (deep.as_bytes(), ErrorKind::MacroDepth),

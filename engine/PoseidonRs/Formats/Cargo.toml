@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 poseidon-core = { path = "../Core" }
+stacker = "0.1.25"
 
 [lints.rust]
 unsafe_code = "deny"

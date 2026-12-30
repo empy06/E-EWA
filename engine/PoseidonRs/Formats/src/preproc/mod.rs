@@ -40,9 +40,12 @@ use macros::{Macro, MacroTable};
 /// one to C++.
 pub type Source<'s> = dyn FnMut(&[u8]) -> Option<Vec<u8>> + 's;
 
-/// C++ sets a limit of 20 but never checks it.
-const MAX_INCLUDE_DEPTH: usize = 100;
-const MAX_MACRO_DEPTH: usize = 200;
+/// C++ sets a limit of 20 but never checks it. On Linux it runs out of file handles after about
+/// this many.
+const MAX_INCLUDE_DEPTH: usize = 1000;
+/// C++ runs out of stack after about 30000 levels with the 8 MB of Linux. Large configs can get
+/// deep without any mistake, by defining each number as the one before plus one.
+const MAX_MACRO_DEPTH: usize = 20_000;
 /// Bytes read and written, plus [`TOKEN_WORK`] for each token.
 const MAX_WORK: usize = 1 << 28;
 const TOKEN_WORK: usize = 8;
@@ -213,13 +216,18 @@ struct Call {
 
 type Arguments = HashMap<Rc<[u8]>, Vec<u8>>;
 
+/// Continue on a new piece of stack if little is left. Threads have between 1 and 8 MB, which is
+/// not enough for the limits above.
+fn with_stack<T>(f: impl FnOnce() -> T) -> T {
+    stacker::maybe_grow(64 << 10, 1 << 20, f)
+}
+
 /// `Err` is a limit C++ does not have; all other errors are `false`, as in C++.
 ///
-/// DIVERGENCE: C++ overflows its stack on deep macro calls (after about 30000 levels with 8 MB).
-/// On macros that keep doubling their text it crashes when a text reaches 256 MB, or runs for
+/// DIVERGENCE: C++ overflows its stack on deep macro calls. On macros that keep doubling their text it crashes when a text reaches 256 MB, or runs for
 /// ever. With endless includes it goes on until it runs out of stack or file handles; in the
 /// second case the last file counts as empty and the call succeeds with all the text so far. Rust
-/// stops earlier, with [`ErrorKind::MacroDepth`], [`ErrorKind::TooMuchWork`] or
+/// stops a little earlier, with [`ErrorKind::MacroDepth`], [`ErrorKind::TooMuchWork`] or
 /// [`ErrorKind::IncludeDepth`].
 type Limited<T> = Result<T, ErrorKind>;
 
@@ -429,7 +437,7 @@ impl Preprocessor<'_, '_> {
         if self.open_files.len() >= MAX_INCLUDE_DEPTH {
             return Err(ErrorKind::IncludeDepth);
         }
-        if !self.scan(resolved, &data, output)? {
+        if !with_stack(|| self.scan(resolved, &data, output))? {
             return Ok(false);
         }
 
@@ -502,7 +510,7 @@ impl Preprocessor<'_, '_> {
             return Err(ErrorKind::MacroDepth);
         }
         self.macro_depth += 1;
-        let done = self.expand_name(input, output);
+        let done = with_stack(|| self.expand_name(input, output));
         self.macro_depth -= 1;
         done
     }
