@@ -4,5 +4,6 @@ pub mod csv;
 pub mod detect;
 pub mod font;
 pub mod pbo;
+pub mod preproc;
 pub mod wave;
 pub mod wrp;
