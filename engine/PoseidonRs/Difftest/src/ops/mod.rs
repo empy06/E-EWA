@@ -5,6 +5,7 @@ use std::path::Path;
 use crate::dump::Dump;
 
 mod csv;
+mod detect;
 mod font;
 mod lzss;
 mod pbo;
@@ -36,6 +37,8 @@ pub const OPS: &[Op] = &[
     font::FXY,
     font::BUCKET,
     csv::READ,
+    detect::HEADER,
+    detect::PATH,
 ];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {

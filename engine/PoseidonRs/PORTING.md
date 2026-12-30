@@ -128,3 +128,4 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |
 | Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
 | CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
+| Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | no |
