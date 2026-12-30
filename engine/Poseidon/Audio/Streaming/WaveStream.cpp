@@ -12,6 +12,9 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -193,6 +196,17 @@ static WaveStream* WSSLoadMemoryStream(QIFStream& in)
     if (in.fail() || in.eof())
         return nullptr;
 
+#if POSEIDON_USE_RUST
+    WAVEFORMATEX header;
+    prs_wave_data data;
+    if (!prs_wss_open(Rust::Bytes(in.act()), in.rest(), &header, &data))
+    {
+        return nullptr;
+    }
+    WaveBuffer buffer(in.GetBuffer(), header, in.tellg() + static_cast<int>(data.offset), static_cast<int>(data.size),
+                      data.delta_pack);
+    return new WaveStreamPlain(buffer);
+#else
 #ifdef _MSC_VER
     const int WSSMagic = '0SSW';
 #else
@@ -223,6 +237,7 @@ static WaveStream* WSSLoadMemoryStream(QIFStream& in)
         return nullptr;
     WaveBuffer buffer(fBuffer, header, in.tellg(), in.rest(), deltaPack);
     return new WaveStreamPlain(buffer);
+#endif
 }
 
 WaveStream* SoundLoadMemory(const void* data, size_t size, const char* ext)

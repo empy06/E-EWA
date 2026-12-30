@@ -17,7 +17,7 @@ pub use cipher::{Cipher, CipherLookup, Xor1024};
 pub use pack::{
     pack, pack_dir, pack_encrypted, scan_dir, PackOptions, SourceFile, ENCRYPT, NO_COMPRESS,
 };
-pub use read::{Bank, BankError, Entry, Property, ReadEntryError};
+pub use read::{Bank, BankError, Entry, Headers, Property, ReadEntryError};
 
 /// Entry data is stored as is.
 pub const MAGIC_STORED: i32 = 0;

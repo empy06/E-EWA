@@ -92,9 +92,13 @@ impl ParamFile {
     /// `ParsePlainText(QIStream&)`: add the words of a text as entries `Line1`, `Line2` and so
     /// on. White space ends a word, unless it is in quotes. Does not remove old entries, which
     /// take precedence.
-    pub fn parse_plain(&mut self, text: &[u8]) {
-        let mut parser =
-            Parser { input: &mut InStream::new(text), file: self, messages: Messages::new() };
+    pub fn parse_plain(&mut self, text: &[u8]) -> Messages {
+        self.parse_plain_from(&mut InStream::new(text))
+    }
+
+    /// Like [`Self::parse_plain`], but from a stream.
+    pub fn parse_plain_from(&mut self, input: &mut InStream<'_>) -> Messages {
+        let mut parser = Parser { input, file: self, messages: Messages::new() };
         for number in 1.. {
             if parser.skip_space().is_none() {
                 break;
@@ -105,6 +109,7 @@ impl ParamFile {
             let node = Node::value(format!("Line{number}").into_bytes(), Value::text(&word.text));
             parser.add(ClassId::ROOT, node);
         }
+        parser.messages
     }
 
     /// `Reload`: parse the file again under its old name and merge the result in.

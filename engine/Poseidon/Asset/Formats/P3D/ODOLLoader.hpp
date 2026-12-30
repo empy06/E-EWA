@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Model/Model.hpp>
+#include <Poseidon/Asset/Formats/P3D/RustModel.hpp>
 #include <Poseidon/Asset/Formats/P3D/P3DStructures.hpp>
 #include <Poseidon/Asset/Formats/BISBinaryStream.hpp>
 #include <Poseidon/IO/Streams/QStream.hpp>
@@ -51,6 +52,10 @@ class ODOLLoader
 
     static Model loadFromBuffer(const char* data, int size, const std::string& sourcePath)
     {
+#if POSEIDON_USE_RUST
+        return LoadModelWithRust(true, data, size, sourcePath);
+    }
+#else
         QIStream     stream(const_cast<char*>(data), size);
         BinaryReader reader(stream);
         auto         odolModel = P3D::readModel(reader);
@@ -332,6 +337,7 @@ class ODOLLoader
         mesh.orHints          = static_cast<RenderHints>(bounds.orHints);
         mesh.andHints         = static_cast<RenderHints>(bounds.andHints);
     }
+#endif // POSEIDON_USE_RUST
 };
 
 } // namespace Poseidon::Asset::Formats

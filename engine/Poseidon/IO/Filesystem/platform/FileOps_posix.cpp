@@ -1,3 +1,4 @@
+#if !POSEIDON_USE_RUST // see RustFilesystem.cpp
 #include <Poseidon/IO/Filesystem/FileOps.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
@@ -167,3 +168,4 @@ bool ResolveFilePath(const char* path, char* out, size_t outLen)
 }
 
 } // namespace Poseidon
+#endif

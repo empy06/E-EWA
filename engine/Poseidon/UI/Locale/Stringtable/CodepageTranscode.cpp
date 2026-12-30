@@ -4,10 +4,14 @@
 #include <cstring>
 #include <cstdint>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
 
+#if !POSEIDON_USE_RUST
 // Unicode codepoint for each byte in 0x80..0xFF. 0x0000 marks "undefined in this codepage".
 // Source: Unicode Consortium mapping tables (WindowsBestFit).
 
@@ -70,6 +74,7 @@ static constexpr uint16_t kCp1251[128] = {
     0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447, // 0xF0-0xF7
     0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F, // 0xF8-0xFF
 };
+#endif
 
 Codepage CodepageForLanguage(const char* lang)
 {
@@ -84,6 +89,9 @@ Codepage CodepageForLanguage(const char* lang)
         return info->codepage;
     }
 
+#if POSEIDON_USE_RUST
+    return static_cast<Codepage>(prs_codepage_of_unlisted_language(Rust::Bytes(lang), strlen(lang)));
+#else
     // Fallback table for languages the game doesn't list but whose legacy encoding we still know.
     struct Entry
     {
@@ -108,7 +116,34 @@ Codepage CodepageForLanguage(const char* lang)
         }
     }
     return Codepage::CP1252;
+#endif
 }
+
+#if POSEIDON_USE_RUST
+
+std::string TranscodeToUtf8(const std::string& input, Codepage cp)
+{
+    std::string out;
+    prs_codepage_transcode(Rust::Bytes(input.data()), input.size(), static_cast<int32_t>(cp), Rust::Append<std::string>,
+                           &out);
+    return out;
+}
+
+Codepage SelectLegacyTextCodepage(const std::string& input, Codepage preferredCp)
+{
+    return static_cast<Codepage>(
+        prs_codepage_select(Rust::Bytes(input.data()), input.size(), static_cast<int32_t>(preferredCp)));
+}
+
+std::string DecodeLegacyTextToUtf8(const std::string& input, Codepage preferredCp)
+{
+    std::string out;
+    prs_codepage_decode(Rust::Bytes(input.data()), input.size(), static_cast<int32_t>(preferredCp),
+                        Rust::Append<std::string>, &out);
+    return out;
+}
+
+#else
 
 static bool IsValidUtf8(const std::string& input)
 {
@@ -644,6 +679,8 @@ std::string DecodeLegacyTextToUtf8(const std::string& input, Codepage preferredC
     }
     return TranscodeToUtf8(input, selected);
 }
+
+#endif // POSEIDON_USE_RUST
 
 RString DecodeLegacyTextToRString(RString input, Codepage preferredCp)
 {

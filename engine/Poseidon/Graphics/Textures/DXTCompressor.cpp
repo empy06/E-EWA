@@ -5,12 +5,48 @@
 #include <cfloat>
 #include <climits>
 #include <algorithm>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
 
 namespace DXTCompressor
 {
+
+size_t CompressedSize(int width, int height, bool isDXT1)
+{
+    int bw = (width + 3) / 4;
+    int bh = (height + 3) / 4;
+    return static_cast<size_t>(bw) * bh * (isDXT1 ? 8 : 16);
+}
+
+#if POSEIDON_USE_RUST
+
+static std::vector<uint8_t> Compress(const uint8_t* rgba, int width, int height, int dxt)
+{
+    std::vector<uint8_t> out;
+    prs_dxt_compress(rgba, width, height, dxt, Rust::Append<std::vector<uint8_t>>, &out);
+    return out;
+}
+
+std::vector<uint8_t> CompressDXT1(const uint8_t* rgba, int width, int height)
+{
+    return Compress(rgba, width, height, 1);
+}
+
+std::vector<uint8_t> CompressDXT3(const uint8_t* rgba, int width, int height)
+{
+    return Compress(rgba, width, height, 3);
+}
+
+std::vector<uint8_t> CompressDXT5(const uint8_t* rgba, int width, int height)
+{
+    return Compress(rgba, width, height, 5);
+}
+
+#else
 
 // --- Types matching original BI code ---
 
@@ -903,13 +939,6 @@ static void extractBlockARGB(const uint8_t* rgba, int imgW, int imgH, int bx, in
 
 // --- Public API ---
 
-size_t CompressedSize(int width, int height, bool isDXT1)
-{
-    int bw = (width + 3) / 4;
-    int bh = (height + 3) / 4;
-    return static_cast<size_t>(bw) * bh * (isDXT1 ? 8 : 16);
-}
-
 std::vector<uint8_t> CompressDXT1(const uint8_t* rgba, int width, int height)
 {
     size_t sz = CompressedSize(width, height, true);
@@ -974,6 +1003,8 @@ std::vector<uint8_t> CompressDXT5(const uint8_t* rgba, int width, int height)
     }
     return out;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace DXTCompressor
 

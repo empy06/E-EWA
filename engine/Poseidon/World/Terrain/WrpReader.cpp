@@ -7,14 +7,19 @@
 #include <cfloat>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
 
+#if !POSEIDON_USE_RUST
 #ifdef _MSC_VER
 static const int OPRW_MAGIC = 'WRPO';
 #else
 static const int OPRW_MAGIC = StrToInt("OPRW");
+#endif
 #endif
 
 const char* WrpReader::GetFormatName() const
@@ -47,6 +52,85 @@ bool WrpReader::Load(const char* path)
     }
     return Load(f);
 }
+
+#if POSEIDON_USE_RUST
+
+static Vector3 TakeVector(Rust::Reply& reply)
+{
+    const float x = reply.Float();
+    const float y = reply.Float();
+    const float z = reply.Float();
+    return Vector3(x, y, z);
+}
+
+template <class Type>
+static void TakeArray(Rust::Reply& reply, AutoArray<Type>& to)
+{
+    const int size = static_cast<int>(reply.Count());
+    to.Realloc(size);
+    to.Resize(size);
+    reply.Read(to.Data(), size * sizeof(Type));
+}
+
+static void TakeNames(Rust::Reply& reply, AutoArray<RStringB>& to)
+{
+    const int count = static_cast<int>(reply.Count());
+    to.Realloc(count);
+    for (int i = 0; i < count; i++)
+    {
+        to.Add(RStringB(reply.Text().c_str()));
+    }
+}
+
+bool WrpReader::Load(QIStream& f)
+{
+    Rust::Reply reply;
+    _error = prs_wrp_read(Rust::Stream(f), Rust::Reply::Write, &reply);
+    if (_error)
+    {
+        return false;
+    }
+    _format = static_cast<Format>(reply.Int());
+    _gridX = reply.Int();
+    _gridZ = reply.Int();
+    _terrainX = reply.Int();
+    _terrainZ = reply.Int();
+    _minHeight = reply.Float();
+    _maxHeight = reply.Float();
+    TakeArray(reply, _heightmap);
+    TakeArray(reply, _geography);
+    TakeArray(reply, _soundMap);
+    TakeArray(reply, _texIndices);
+    TakeArray(reply, _random);
+    for (uint32_t n = reply.Count(); n > 0; n--)
+    {
+        _mountains.Add(TakeVector(reply));
+    }
+    TakeNames(reply, _textureNames);
+    TakeNames(reply, _objectNames);
+    const int objects = static_cast<int>(reply.Count());
+    _objects.Realloc(objects);
+    for (int i = 0; i < objects; i++)
+    {
+        WrpObjectInfo info;
+        info.id = reply.Int();
+        info.name = reply.Text().c_str();
+        info.position = TakeVector(reply);
+        info.heading = reply.Float();
+        info.hasMatrix = reply.Count() > 0;
+        if (info.hasMatrix)
+        {
+            info.transform.SetDirectionAside(TakeVector(reply));
+            info.transform.SetDirectionUp(TakeVector(reply));
+            info.transform.SetDirection(TakeVector(reply));
+            info.transform.SetPosition(TakeVector(reply));
+        }
+        _objects.Add(info);
+    }
+    return true;
+}
+
+#else
 
 bool WrpReader::Load(QIStream& f)
 {
@@ -387,5 +471,7 @@ bool WrpReader::LoadOPRW(QIStream& f)
 
     return true;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace Poseidon

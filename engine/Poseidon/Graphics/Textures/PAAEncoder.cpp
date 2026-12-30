@@ -8,6 +8,9 @@
 #include <stdint.h>
 #include <utility>
 #include <vector>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 #ifdef __GNUC__
 #pragma GCC diagnostic push
@@ -30,6 +33,31 @@ static uint16_t paaMagicForFormat(PixelFormat fmt)
     const auto& info = PixelFormatRegistry::Get(fmt);
     return info.paaMagic;
 }
+
+#if POSEIDON_USE_RUST
+
+bool WritePAA(const std::string& path, const Image& img, PixelFormat format)
+{
+    if (!img.valid())
+        return false;
+    const Image rgba = img.ToRGBA();
+    if (!rgba.valid())
+        return false;
+
+    std::vector<uint8_t> file;
+    if (!prs_paa_encode(rgba.data().data(), rgba.dataSize(), rgba.width(), rgba.height(), paaMagicForFormat(format),
+                        Rust::Append<std::vector<uint8_t>>, &file))
+        return false;
+
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f)
+        return false;
+    fwrite(file.data(), 1, file.size(), f);
+    fclose(f);
+    return true;
+}
+
+#else
 
 static void writeU16(FILE* f, uint16_t v)
 {
@@ -153,6 +181,8 @@ bool WritePAA(const std::string& path, const Image& img, PixelFormat format)
     fclose(f);
     return true;
 }
+
+#endif // POSEIDON_USE_RUST
 
 bool WritePAA(const std::string& path, const Image& img)
 {

@@ -7,10 +7,14 @@
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
 
+#if !POSEIDON_USE_RUST
 // WSS file format support
 
 #ifdef _MSC_VER
@@ -25,6 +29,7 @@ struct WSSHeader
     char deltaPack;
     char resvd[3];
 };
+#endif
 
 WaveStream* WSSLoadFile(const char* name)
 {
@@ -34,6 +39,17 @@ WaveStream* WSSLoadFile(const char* name)
     {
         return nullptr;
     }
+#if POSEIDON_USE_RUST
+    WAVEFORMATEX header;
+    prs_wave_data data;
+    if (!prs_wss_open(Rust::Bytes(in.act()), in.rest(), &header, &data))
+    {
+        return nullptr;
+    }
+    WaveBuffer buffer(in.GetBuffer(), header, in.tellg() + static_cast<int>(data.offset), static_cast<int>(data.size),
+                      data.delta_pack);
+    return new WaveStreamPlain(buffer);
+#else
     WSSHeader wHeader;
     WAVEFORMATEX header;
     in.read(reinterpret_cast<char*>(&wHeader), sizeof(wHeader));
@@ -63,6 +79,7 @@ WaveStream* WSSLoadFile(const char* name)
 
     WaveBuffer buffer(fBuffer, header, in.tellg(), in.rest(), deltaPack);
     return new WaveStreamPlain(buffer);
+#endif
 }
 
 } // namespace Poseidon

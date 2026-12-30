@@ -217,6 +217,7 @@ class ParamClass : public ParamEntry
 {
     friend class ParamEntry;
     friend class ParamFile;
+    friend class RustConfig;
 
     FindArray<SRef<ParamEntry>> _entries;
     InitPtr<ParamClass> _base;

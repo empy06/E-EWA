@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Model/Model.hpp>
+#include <Poseidon/Asset/Formats/P3D/RustModel.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODStructures.hpp>
 #include <Poseidon/Asset/Formats/BISBinaryStream.hpp>
 #include <Poseidon/Core/Data3D.h>
@@ -45,6 +46,10 @@ class MLODLoader
 
     static Model loadFromBuffer(const char* data, int size, const std::string& sourcePath)
     {
+#if POSEIDON_USE_RUST
+        return LoadModelWithRust(false, data, size, sourcePath);
+    }
+#else
         QIStream     stream(const_cast<char*>(data), size);
         BinaryReader reader(stream);
 
@@ -464,6 +469,7 @@ class MLODLoader
             for (auto& vertIdx : selection.vertexIndices)
                 vertIdx = invSort[vertIdx];
     }
+#endif // POSEIDON_USE_RUST
 };
 
 } // namespace Poseidon::Asset::Formats

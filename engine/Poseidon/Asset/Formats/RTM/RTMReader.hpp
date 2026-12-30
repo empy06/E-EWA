@@ -8,6 +8,13 @@
 #include <string>
 #include <vector>
 
+#if POSEIDON_USE_RUST
+namespace Poseidon
+{
+class QIStream;
+}
+#endif
+
 namespace Poseidon::Asset::Formats
 {
 
@@ -42,6 +49,25 @@ struct RTMAnimation
     int                      boneCount() const { return static_cast<int>(boneNames.size()); }
     int                      phaseCount() const { return static_cast<int>(phases.size()); }
 };
+
+#if POSEIDON_USE_RUST
+
+// Read header only (magic, step, bone names, phase/bone counts) — no phase data.
+// Useful for lazy loading: get metadata without reading all keyframes.
+bool readRTMHeader(QIStream& in, RTMAnimation& anim);
+bool readRTMHeader(std::istream& in, RTMAnimation& anim);
+
+// Read phase data from stream (call after readRTMHeader, stream positioned at first phase).
+bool readRTMPhases(QIStream& in, RTMAnimation& anim);
+bool readRTMPhases(std::istream& in, RTMAnimation& anim);
+
+bool readRTM(QIStream& in, RTMAnimation& anim);
+bool readRTM(std::istream& in, RTMAnimation& anim);
+
+bool readRTMFromMemory(const uint8_t* data, size_t size, RTMAnimation& anim);
+bool readRTMFromFile(const char* path, RTMAnimation& anim);
+
+#else
 
 // Read header only (magic, step, bone names, phase/bone counts) — no phase data.
 // Useful for lazy loading: get metadata without reading all keyframes.
@@ -143,5 +169,7 @@ inline bool readRTMFromFile(const char* path, RTMAnimation& anim)
         return false;
     return readRTM(file, anim);
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace Poseidon::Asset::Formats

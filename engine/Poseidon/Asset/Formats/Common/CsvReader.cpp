@@ -2,9 +2,35 @@
 #include <cctype>
 #include <cstdio>
 #include <utility>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon::Asset::Formats
 {
+
+#if POSEIDON_USE_RUST
+
+std::string CsvReadCell(QIStream& stream)
+{
+    std::string cell;
+    prs_csv_cell(Rust::Stream(stream), Rust::Append<std::string>, &cell);
+    return cell;
+}
+
+bool CsvReadRow(QIStream& stream, std::vector<std::string>& row)
+{
+    Rust::Reply reply;
+    const bool found = prs_csv_row(Rust::Stream(stream), Rust::Reply::Write, &reply);
+    row.resize(reply.Count());
+    for (std::string& cell : row)
+    {
+        cell = reply.Text();
+    }
+    return found;
+}
+
+#else
 
 std::string CsvReadCell(QIStream& stream)
 {
@@ -95,6 +121,8 @@ bool CsvReadRow(QIStream& stream, std::vector<std::string>& row)
 
     return true;
 }
+
+#endif // POSEIDON_USE_RUST
 
 std::vector<std::vector<std::string>> CsvReadAll(QIStream& stream)
 {

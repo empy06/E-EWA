@@ -38,6 +38,11 @@ Error *messages* need not match. Log output is not compared.
    `POSEIDON_USE_RUST`, leaving the original in the `#else`. If it is not narrow, leave the
    C++ alone and say so; the switch then waits for its callers.
 
+   `Ffi/include/PoseidonRs/Bridge.hpp` has what the C++ side needs: `Rust::Stream` lends a
+   `QIStream` to Rust and brings its state back, and `Rust::Reply` takes apart results of
+   several values, which Rust sends as one block in an agreed order. Functions in `Ffi` only
+   convert arguments; logic belongs in the module.
+
 ## Conventions
 
 - **Strings are bytes.** Engine text is NUL-terminated in a legacy code page. Use `&[u8]` and
@@ -99,7 +104,14 @@ cmake --preset linux-x64-clang-rwdi -DPOSEIDON_USE_RUST=ON
 ```
 
 Off by default. With it on, the C++ unit tests exercise the Rust code through its real
-callers, so run them both ways.
+callers, so run them both ways. An oracle built with it on compares the Rust code reached
+through the C++ interface with the Rust code itself, which checks the conversions in between:
+
+```bash
+cmake --preset linux-x64-clang-rwdi -B build/rust -DPOSEIDON_USE_RUST=ON -DPOSEIDON_BUILD_ORACLE=ON
+```
+
+Some messages about damaged files are worded differently or missing with it on.
 
 ## Checks before merging
 
@@ -117,27 +129,29 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-f
 
 ## Status
 
+The last column is about a game built with `POSEIDON_USE_RUST`.
+
 | Area | C++ | Rust | In the game |
 |---|---|---|---|
-| Streams | `IO/Streams/QStream` | `Core::stream`, `out_stream` | no |
-| LZSS | `IO/Streams/SsCompress` | `Core::lzss` | with `POSEIDON_USE_RUST` |
+| Streams | `IO/Streams/QStream` | `Core::stream`, `out_stream` | inside the areas below |
+| LZSS | `IO/Streams/SsCompress` | `Core::lzss` | yes |
 | Ordered map | `Foundation/Containers/HashMap` | `Core::string_map` | no |
-| Binary reader | `Asset/Formats/BISBinaryStream` | `Core::reader` | no |
-| Engine serialization | `IO/Streams/SerializeBin` | `Core::serialize` | no |
-| PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
-| Config files | `IO/ParamFile`, `IO/ParamFileExt` | `Formats::paramfile` | no |
-| Saved games and missions | `IO/Serialization/ParamArchive`, `SerializeBinExt` | `Formats::archive` | no |
-| P3D models | `Asset/Formats/P3D`, `World/Model/Model` | `Formats::p3d` | no |
-| RTM animations | `Asset/Formats/RTM/RTMReader` | `Formats::rtm` | no |
-| Textures | `Graphics/Textures/PAADecoder`, `PAAEncoder`, `DXTCompressor` | `Formats::paa` | no |
-| Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | no |
-| WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |
-| Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
-| CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
-| Code pages | `UI/Locale/Stringtable/CodepageTranscode` | `Formats::codepage` | no |
-| String tables | `UI/Locale/Stringtable/Stringtable`, `LanguageRegistry`, `SupportedLanguages` | `Formats::stringtable` | no |
-| Paths | `IO/Filesystem/Utf8Paths` | `Core::path` | no |
-| Files and folders | `IO/Filesystem`: `DirScanner`, `DirTree`, `FileOps`, `Utf8Paths` | `Formats::fs` | no |
-| Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | no |
-| Config and script preprocessor | `IO/PreprocC` | `Formats::preproc` | no |
-| Script language | `engine/Evaluator` | `Script` | no |
+| Binary reader | `Asset/Formats/BISBinaryStream` | `Core::reader` | inside the areas below |
+| Engine serialization | `IO/Streams/SerializeBin` | `Core::serialize` | inside the areas below |
+| PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | reading; packing uses the LZSS and XOR1024 code |
+| Config files | `IO/ParamFile`, `IO/ParamFileExt` | `Formats::paramfile` | loading text and binary files; the classes, saving and `ParamFileExt` wait for their callers |
+| Saved games and missions | `IO/Serialization/ParamArchive`, `SerializeBinExt` | `Formats::archive` | no, waits for its callers |
+| P3D models | `Asset/Formats/P3D`, `World/Model/Model` | `Formats::p3d` | yes, but not `Model::compile` |
+| RTM animations | `Asset/Formats/RTM/RTMReader` | `Formats::rtm` | yes |
+| Textures | `Graphics/Textures/PAADecoder`, `PAAEncoder`, `DXTCompressor` | `Formats::paa` | yes, but not `Pactext` |
+| Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | yes |
+| WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | yes |
+| Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | yes |
+| CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | yes |
+| Code pages | `UI/Locale/Stringtable/CodepageTranscode` | `Formats::codepage` | yes |
+| String tables | `UI/Locale/Stringtable/Stringtable`, `LanguageRegistry`, `SupportedLanguages` | `Formats::stringtable` | yes, but not the list of languages |
+| Paths | `IO/Filesystem/Utf8Paths` | `Core::path` | through files and folders |
+| Files and folders | `IO/Filesystem`: `DirScanner`, `DirTree`, `FileOps`, `Utf8Paths` | `Formats::fs` | yes |
+| Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | yes |
+| Config and script preprocessor | `IO/PreprocC` | `Formats::preproc` | yes |
+| Script language | `engine/Evaluator` | `Script` | no, waits for the commands of the game |

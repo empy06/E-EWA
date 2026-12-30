@@ -27,6 +27,9 @@
 #include <Poseidon/IO/Filesystem/FileOps.hpp>
 #include <Poseidon/IO/Filesystem/DirScanner.hpp>
 #include <Poseidon/IO/Streams/FileAccessPolicy.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 #if MT_SAFE
 #define EXCLUSIVE() ScopeLockSection lock(_lock)
@@ -232,6 +235,7 @@ QFBank::QFBank()
 namespace Poseidon
 {
 
+#if !POSEIDON_USE_RUST
 static int LoadInt(HANDLE f)
 {
     int i = 0;
@@ -322,6 +326,7 @@ static void LoadFileInfo(FileInfoO& i, QIStream& f)
     i.time = LoadInt(f);
     i.length = LoadInt(f);
 }
+#endif
 
 } // namespace Poseidon
 
@@ -536,6 +541,7 @@ static constexpr char FOREIGN_DIR = UNIX_DIR;
 static const RString NATIVE_DIR_STR("\\");
 #endif
 
+#if !POSEIDON_USE_RUST
 static inline RStringB ConvertDirSlash(RStringB name)
 {
     const char* change = strchr(name, FOREIGN_DIR);
@@ -557,6 +563,21 @@ static inline RStringB ConvertDirSlash(RStringB name)
     }
     return mutableName;
 }
+#else
+static bool DecodeRegistered(void*, const uint8_t* cipher, size_t cipherSize, const uint8_t* data, size_t size,
+                             uint8_t* plain, size_t plainSize)
+{
+    const std::string name(reinterpret_cast<const char*>(cipher), cipherSize);
+    Ref<IFilebankEncryption> ss = CreateFilebankEncryption(name.c_str(), nullptr);
+    if (!ss)
+    {
+        return false;
+    }
+    QIStream in(data, static_cast<int>(size));
+    ss->Decode(reinterpret_cast<char*>(plain), static_cast<long>(plainSize), in);
+    return true;
+}
+#endif
 
 bool QFBank::Load()
 {
@@ -603,6 +624,39 @@ bool QFBank::Load()
     }
 
     _pos = _wantPos = 0;
+#if POSEIDON_USE_RUST
+    Rust::Reply reply;
+    const bool usable = prs_pbo_headers((intptr_t)_handle, DecodeRegistered, nullptr, Rust::Reply::Write, &reply);
+    if (usable)
+    {
+        for (uint32_t i = reply.Count(); i > 0; i--)
+        {
+            QFProperty& prop = _properties.Append();
+            prop.name = reply.Text().c_str();
+            prop.value = reply.Text().c_str();
+        }
+    }
+    if (!usable || (_openBeforeOpenCallback && !_openBeforeOpenCallback(this, _openContext)))
+    {
+        CloseHandle(_handle), _handle = nullptr;
+        _error = true;
+        return false;
+    }
+    BEG_SERIALIZE
+    for (uint32_t i = reply.Count(); i > 0; i--)
+    {
+        FileInfoO info;
+        info.name = reply.Text().c_str();
+        info.compressedMagic = reply.Int();
+        info.uncompressedSize = reply.Int();
+        info.startOffset = reply.Int();
+        info.time = reply.Int();
+        info.length = reply.Int();
+        _files.Add(info);
+    }
+    const int headerSize = static_cast<int>(reply.Get<int64_t>());
+    const int64_t startOffset = reply.Get<int64_t>();
+#else
     // int64: a tampered bank with huge per-file lengths must not overflow the
     // running offset (UB); a sum past int range means a corrupt bank — stop.
     int64_t startOffset = 0;
@@ -752,6 +806,7 @@ bool QFBank::Load()
         }
     }
     startOffset += headerSize;
+#endif
     // check integrity - try to seek end of file
     DWORD checkEof = SetFilePointer(_handle, startOffset, nullptr, FILE_BEGIN);
     if ((int)checkEof != startOffset)

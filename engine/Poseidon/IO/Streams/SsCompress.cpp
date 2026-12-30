@@ -3,7 +3,7 @@
 #include <Poseidon/Foundation/Types/Memtype.h>
 
 #if POSEIDON_USE_RUST
-#include <PoseidonRs/PoseidonRs.h>
+#include <PoseidonRs/Bridge.hpp>
 
 namespace Poseidon
 {
@@ -18,21 +18,8 @@ bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
         in.get();
         return false;
     }
-    prs_stream_state state;
-    const bool ok = prs_lzss_decode(reinterpret_cast<uint8_t*>(dst), lensb, reinterpret_cast<const uint8_t*>(in.act()),
-                                    in.rest(), &state);
-    // Leave the stream exactly as the C++ version does, failure flags included.
     // Only dst differs after a failure: here it is untouched, in C++ it is partly written.
-    in.seekg(static_cast<int>(state.pos), QIOS::cur);
-    if (state.fail)
-    {
-        int checksum;
-        in.read(&checksum, sizeof(checksum));
-    }
-    else if (state.eof)
-    {
-        in.get();
-    }
+    const bool ok = prs_lzss_decode(reinterpret_cast<uint8_t*>(dst), lensb, Rust::Stream(in));
     if (!ok)
     {
         Fail("LZW: damaged data");

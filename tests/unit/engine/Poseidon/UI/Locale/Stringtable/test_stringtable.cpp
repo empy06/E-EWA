@@ -185,6 +185,24 @@ TEST_CASE("Stringtable - LocalizeStringWithFallback", "[stringtable][localize]")
     REQUIRE(std::string(Poseidon::LocalizeStringWithFallback("STR_DOES_NOT_EXIST", "fb")) == "fb");
 }
 
+// The options pages keep the const char* of labels, not the RString.
+TEST_CASE("Stringtable - a localized text outlives the returned string", "[stringtable][localize]")
+{
+    Poseidon::ClearStringtable();
+    GLanguage = "English";
+    Poseidon::LoadStringtable("global", GetTestFixturePath("stringtable_test.csv"), 0, true);
+
+    const int id = Poseidon::RegisterString("STR_GOODBYE");
+    const char* byName = Poseidon::LocalizeString("STR_HELLO");
+    const char* byId = Poseidon::LocalizeString(id);
+    const char* withFallback = Poseidon::LocalizeStringWithFallback("STR_YES", "fb");
+    REQUIRE(Poseidon::LocalizeString("STR_HELLO").Data() == byName);
+    REQUIRE(Poseidon::LocalizeString(id).Data() == byId);
+    REQUIRE(std::string(byName) == "Hello");
+    REQUIRE(std::string(byId) == "Goodbye");
+    REQUIRE(std::string(withFallback) == "Yes");
+}
+
 TEST_CASE("Stringtable - Localize by name", "[stringtable][localize]")
 {
     Poseidon::ClearStringtable();

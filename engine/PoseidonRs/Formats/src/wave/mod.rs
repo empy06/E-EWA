@@ -15,6 +15,7 @@ mod wav;
 
 use poseidon_core::{InStream, SeekDir, Wire};
 
+pub use delta::{unpack_4, unpack_8};
 pub use wav::{WavData, WavFile};
 
 /// `WaveFormat::tag` of uncompressed samples, the only kind WAV files may have.

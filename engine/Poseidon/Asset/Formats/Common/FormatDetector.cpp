@@ -1,6 +1,9 @@
 #include <Poseidon/Asset/Formats/Common/FormatDetector.hpp>
 #include <cstring>
 #include <fstream>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon::Asset::Formats
 {
@@ -18,6 +21,54 @@ FormatInfo P3DFormatDetector::DetectFormat(const std::string& filePath)
     }
     return DetectFormat(stream, GetFileExtension(filePath));
 }
+
+#if POSEIDON_USE_RUST
+
+FormatInfo P3DFormatDetector::DetectFormat(std::istream& stream, const std::string& extension)
+{
+    FormatInfo info;
+    info.extension = extension;
+
+    const std::streampos start = stream.tellg();
+    char header[8] = {};
+    stream.read(header, sizeof(header));
+    const size_t size = static_cast<size_t>(stream.gcount());
+    stream.seekg(start);
+
+    if (size >= 4)
+        info.signature = std::string(header, 4);
+    if (size >= 8)
+        memcpy(&info.version, header + 4, sizeof(info.version));
+    const int error = prs_p3d_detect(Rust::Bytes(header), size);
+    info.isSupported = error == 0;
+    switch (error)
+    {
+        case 0:
+            break;
+        case 2:
+            info.errorMessage = "File too small (< 4 bytes)";
+            break;
+        case 3:
+            info.errorMessage = "Cannot read version field";
+            break;
+        case 4:
+            info.errorMessage = "Unsupported MLOD version: " + info.GetVersionString() + " (only 1.0 supported)";
+            break;
+        case 5:
+            info.errorMessage =
+                "Unsupported ODOL version: " + std::to_string(info.version) + " (only v7 and v8 supported)";
+            break;
+        case 6:
+            info.errorMessage = "Unknown format signature: '" + info.signature + "'";
+            break;
+        default:
+            info.errorMessage = "Not a valid P3D file (invalid signature)";
+            break;
+    }
+    return info;
+}
+
+#else
 
 FormatInfo P3DFormatDetector::DetectFormat(std::istream& stream, const std::string& extension)
 {
@@ -94,6 +145,8 @@ bool P3DFormatDetector::IsSupportedODOLVersion(uint32_t version)
     // ODOL v7 and v8 (Arma: Cold War Assault)
     return (version == 7 || version == 8);
 }
+
+#endif // POSEIDON_USE_RUST
 
 std::string P3DFormatDetector::GetFileExtension(const std::string& path)
 {

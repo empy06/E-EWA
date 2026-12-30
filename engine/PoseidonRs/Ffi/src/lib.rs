@@ -2,32 +2,61 @@
 //!
 //! Functions here only convert arguments. A panic aborts the process rather than unwinding
 //! into C++.
+//!
+//! Results made of several values travel as one block of bytes, see [`Reply`].
 
 use std::ffi::c_void;
 
-use poseidon_core::{lzss, InStream, OutStream};
-use poseidon_formats::preproc;
+use poseidon_core::InStream;
+
+mod fs;
+mod lzss;
+mod p3d;
+mod paa;
+mod paramfile;
+mod pbo;
+mod preproc;
+mod rtm;
+mod stringtable;
+mod text;
+mod wave;
+mod wrp;
+
+pub use fs::*;
+pub use lzss::*;
+pub use p3d::*;
+pub use paa::*;
+pub use paramfile::*;
+pub use pbo::*;
+pub use preproc::*;
+pub use rtm::*;
+pub use stringtable::*;
+pub use text::*;
+pub use wave::*;
+pub use wrp::*;
 
 pub type WriteFn = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);
 
-pub type OpenFn = unsafe extern "C" fn(
-    context: *mut c_void,
-    name: *const u8,
-    name_size: usize,
-    reply: WriteFn,
-    reply_context: *mut c_void,
-) -> bool;
-
+/// A C++ `QIStream`: its whole buffer and its state, which is updated by the call.
 #[repr(C)]
-pub struct StreamState {
+pub struct Stream {
+    data: *const u8,
+    size: usize,
     pos: usize,
     fail: bool,
     eof: bool,
 }
 
-impl From<&InStream<'_>> for StreamState {
-    fn from(stream: &InStream<'_>) -> Self {
-        Self { pos: stream.tell(), fail: stream.fail(), eof: stream.eof() }
+impl Stream {
+    /// # Safety
+    /// `data` must be readable for `size` bytes, and `pos` not above `size`.
+    unsafe fn with<T>(&mut self, read: impl FnOnce(&mut InStream<'_>) -> T) -> T {
+        // SAFETY: promised by the caller.
+        let data = unsafe { bytes(self.data, self.size) };
+        let mut stream = InStream::resume(data, self.pos, self.fail, self.eof);
+        let result = read(&mut stream);
+        (self.pos, self.fail, self.eof) = (stream.tell(), stream.fail(), stream.eof());
+        result
     }
 }
 
@@ -44,48 +73,6 @@ unsafe fn bytes<'a>(data: *const u8, size: usize) -> &'a [u8] {
     }
 }
 
-/// # Safety
-/// `src` must be readable for `src_size` bytes, `dst` writable for `dst_size` bytes and not
-/// overlapping `src`, and `state` writable.
-#[no_mangle]
-pub unsafe extern "C" fn prs_lzss_decode(
-    dst: *mut u8,
-    dst_size: usize,
-    src: *const u8,
-    src_size: usize,
-    state: *mut StreamState,
-) -> bool {
-    // SAFETY: promised by the caller.
-    let mut stream = InStream::new(unsafe { bytes(src, src_size) });
-    let result = lzss::decode(&mut stream, dst_size);
-    // SAFETY: promised by the caller.
-    unsafe { state.write(StreamState::from(&stream)) };
-    match result {
-        Ok(data) => {
-            // SAFETY: `data` is `dst_size` long and `dst` is writable for that many bytes.
-            unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len()) };
-            true
-        }
-        Err(_) => false,
-    }
-}
-
-/// # Safety
-/// `src` must be readable for `src_size` bytes, and `write` callable with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn prs_lzss_encode(
-    src: *const u8,
-    src_size: usize,
-    write: WriteFn,
-    context: *mut c_void,
-) {
-    let mut out = OutStream::new();
-    // SAFETY: promised by the caller.
-    lzss::encode(&mut out, unsafe { bytes(src, src_size) });
-    // SAFETY: promised by the caller; the buffer outlives the call.
-    unsafe { write(context, out.as_bytes().as_ptr(), out.as_bytes().len()) };
-}
-
 /// A [`WriteFn`] whose context is a `Vec<u8>`.
 unsafe extern "C" fn append(context: *mut c_void, data: *const u8, size: usize) {
     // SAFETY: the functions here that pass it on also pass a live Vec<u8>, and the caller of a
@@ -94,105 +81,60 @@ unsafe extern "C" fn append(context: *mut c_void, data: *const u8, size: usize) 
 }
 
 /// # Safety
-/// `name` and `data` must be readable for their sizes, `open` callable with `open_context`, and
-/// `write` with `write_context`.
-#[no_mangle]
-pub unsafe extern "C" fn prs_preprocess(
-    name: *const u8,
-    name_size: usize,
-    data: *const u8,
-    size: usize,
-    relative_includes: bool,
-    open: OpenFn,
-    open_context: *mut c_void,
-    write: WriteFn,
-    write_context: *mut c_void,
-) -> i32 {
-    // SAFETY: promised by the caller.
-    let (name, data) = unsafe { (bytes(name, name_size), bytes(data, size)) };
-    let mut source = |name: &[u8]| {
-        let mut file: Vec<u8> = Vec::new();
-        let reply = (&raw mut file).cast();
-        // SAFETY: promised by the caller; `file` outlives the call.
-        unsafe { open(open_context, name.as_ptr(), name.len(), append, reply) }.then_some(file)
-    };
-    let result = if relative_includes {
-        preproc::preprocess(name, data, &mut source)
-    } else {
-        preproc::preprocess_script(name, data, &mut source)
-    };
-    let (output, error) = match result {
-        Ok(output) => (output, 0),
-        Err(error) => match error.kind.code() {
-            Some(0) => (error.output, -2),
-            code => (error.output, code.unwrap_or(-1)),
-        },
-    };
-    // SAFETY: promised by the caller; the buffer outlives the call.
-    unsafe { write(write_context, output.as_ptr(), output.len()) };
-    error
+/// `write` must be callable with `context`.
+unsafe fn send(data: &[u8], write: WriteFn, context: *mut c_void) {
+    // SAFETY: promised by the caller; `data` outlives the call.
+    unsafe { write(context, data.as_ptr(), data.len()) };
+}
+
+/// Values for `Poseidon::Rust::Reply` in `Bridge.hpp`, which takes them in the same order.
+/// Everything is little-endian and unaligned.
+#[derive(Default)]
+struct Reply(Vec<u8>);
+
+impl Reply {
+    fn u32(&mut self, value: u32) {
+        self.0.extend(value.to_le_bytes());
+    }
+
+    fn i32(&mut self, value: i32) {
+        self.0.extend(value.to_le_bytes());
+    }
+
+    fn u64(&mut self, value: u64) {
+        self.0.extend(value.to_le_bytes());
+    }
+
+    fn count(&mut self, count: usize) {
+        self.u32(u32::try_from(count).expect("list too long for C++"));
+    }
+
+    fn u32s(&mut self, values: &[u32]) {
+        values.iter().for_each(|&value| self.u32(value));
+    }
+
+    fn floats(&mut self, values: &[f32]) {
+        self.0.extend(values.iter().flat_map(|value| value.to_le_bytes()));
+    }
+
+    /// Bytes with their number, also for text.
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.count(bytes.len());
+        self.0.extend_from_slice(bytes);
+    }
+
+    fn list<T>(&mut self, items: &[T], mut item: impl FnMut(&mut Self, &T)) {
+        self.count(items.len());
+        items.iter().for_each(|i| item(self, i));
+    }
+
+    /// # Safety
+    /// `write` must be callable with `context`.
+    unsafe fn send(&self, write: WriteFn, context: *mut c_void) {
+        // SAFETY: promised by the caller.
+        unsafe { send(&self.0, write, context) };
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    unsafe extern "C" fn open(
-        _: *mut c_void,
-        name: *const u8,
-        name_size: usize,
-        reply: WriteFn,
-        reply_context: *mut c_void,
-    ) -> bool {
-        // SAFETY: called by prs_preprocess.
-        let found = unsafe { bytes(name, name_size) } == b"cfg/a.hpp";
-        if found {
-            let text = b"#define A 1";
-            // SAFETY: as above.
-            unsafe { reply(reply_context, text.as_ptr(), text.len()) };
-        }
-        found
-    }
-
-    #[test]
-    fn preprocess_through_the_c_interface() {
-        let run = |text: &[u8], relative| {
-            let name = b"cfg/main.cpp";
-            let mut out: Vec<u8> = Vec::new();
-            // SAFETY: all pointers come from live buffers of the stated sizes.
-            let error = unsafe {
-                prs_preprocess(
-                    name.as_ptr(),
-                    name.len(),
-                    text.as_ptr(),
-                    text.len(),
-                    relative,
-                    open,
-                    std::ptr::null_mut(),
-                    append,
-                    (&raw mut out).cast(),
-                )
-            };
-            (error, out)
-        };
-        let include = b"#include \"a.hpp\"\nx = A;";
-        assert_eq!(run(include, true), (0, b"\nx = 1;".to_vec()));
-        assert_eq!(run(include, false).0, 1);
-        assert_eq!(run(b"#ifdef B\n", true).0, -2);
-    }
-
-    #[test]
-    fn round_trip_through_the_c_interface() {
-        let plain = b"hello hello hello hello";
-        let mut packed: Vec<u8> = Vec::new();
-        let mut plain_again = [0u8; 23];
-        let mut state = StreamState { pos: 0, fail: true, eof: true };
-        // SAFETY: all pointers come from live buffers of the stated sizes.
-        let ok = unsafe {
-            prs_lzss_encode(plain.as_ptr(), plain.len(), append, (&raw mut packed).cast());
-            prs_lzss_decode(plain_again.as_mut_ptr(), 23, packed.as_ptr(), packed.len(), &mut state)
-        };
-        assert!(ok && !state.fail && !state.eof);
-        assert_eq!((state.pos, &plain_again), (packed.len(), plain));
-    }
-}
+mod tests;

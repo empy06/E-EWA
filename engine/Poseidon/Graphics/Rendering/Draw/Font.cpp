@@ -30,6 +30,9 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/PoseidonRs.h>
+#endif
 
 namespace Poseidon
 {
@@ -367,12 +370,16 @@ float Font::Height() const
 
 int BucketFTPixelSize(float idealPx)
 {
+#if POSEIDON_USE_RUST
+    return prs_font_bucket_pixel_size(idealPx);
+#else
     int bucketed = static_cast<int>((idealPx + 2.0f) / 4.0f) * 4;
     if (bucketed < 8)
         bucketed = 8;
     if (bucketed > 160)
         bucketed = 160;
     return bucketed;
+#endif
 }
 
 int Font::FTPixelSizeForSizeH(float sizeH) const

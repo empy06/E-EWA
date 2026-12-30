@@ -1,3 +1,4 @@
+#if !POSEIDON_USE_RUST // see RustFilesystem.cpp
 #include <Poseidon/IO/Filesystem/DirTree.hpp>
 
 #include <Poseidon/Foundation/platform.hpp>
@@ -108,3 +109,4 @@ void DeleteDirectoryStructure(const char* name, bool deleteDir)
 }
 
 } // namespace Poseidon
+#endif

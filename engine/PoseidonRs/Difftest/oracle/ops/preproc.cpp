@@ -1,3 +1,5 @@
+#if !POSEIDON_USE_RUST // looks into the C++ class, which is not there then
+
 #include "Oracle.hpp"
 
 // Preprocessor is only declared in this file. Giving the class next to it another name lets both
@@ -104,3 +106,5 @@ ORACLE_OP(preproc_hostile)
     alarm(2);
     Run(in, out);
 }
+
+#endif

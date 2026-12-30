@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::io::Read;
 
 use poseidon_core::{lzss, text, InStream, Keyed, StringMap};
 
@@ -87,16 +88,18 @@ trait HeaderSource {
     fn int(&mut self) -> i32;
 }
 
-struct FileCursor<'a> {
-    data: &'a [u8],
-    pos: usize,
+/// A file, which ends where it cannot be read.
+struct FileCursor<R> {
+    file: R,
+    pos: u64,
 }
 
-impl<'a> FileCursor<'a> {
-    fn take_up_to(&mut self, n: usize) -> &'a [u8] {
-        let bytes = &self.data[self.pos..];
-        let bytes = &bytes[..n.min(bytes.len())];
-        self.pos += bytes.len();
+impl<R: Read> FileCursor<R> {
+    fn take_up_to(&mut self, n: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        // What was read before an error is kept.
+        let _ = self.file.by_ref().take(n as u64).read_to_end(&mut bytes);
+        self.pos += bytes.len() as u64;
         bytes
     }
 
@@ -112,9 +115,12 @@ impl<'a> FileCursor<'a> {
     }
 }
 
-impl HeaderSource for FileCursor<'_> {
+impl<R: Read> HeaderSource for FileCursor<R> {
     fn byte(&mut self) -> Option<u8> {
-        self.take_up_to(1).first().copied()
+        let mut byte = [0];
+        self.file.read_exact(&mut byte).ok()?;
+        self.pos += 1;
+        Some(byte[0])
     }
 
     fn int(&mut self) -> i32 {
@@ -161,21 +167,25 @@ fn read_entry(entry: &mut Entry, src: &mut impl HeaderSource) {
     entry.length = src.int();
 }
 
-/// A parsed bank over any byte buffer (a `Vec`, a slice, a memory map).
-#[derive(Clone, Debug)]
-pub struct Bank<D> {
-    data: D,
-    entries: StringMap<Entry>,
-    properties: Vec<Property>,
+/// What a bank says about its files, which follow it in the file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Headers {
+    /// In file order. A name can occur twice; the later entry counts.
+    pub entries: Vec<Entry>,
+    pub properties: Vec<Property>,
+    /// Where the data of the first file starts.
+    pub size: u64,
+    /// Where the data of the last file should end.
+    pub end: i64,
 }
 
-impl<D: AsRef<[u8]>> Bank<D> {
-    /// Parse the headers. Damaged banks mostly parse to fewer entries rather than failing,
-    /// because the engine tolerates them.
-    pub fn parse(data: D, ciphers: CipherLookup<'_>) -> Result<Self, BankError> {
-        let mut entries = StringMap::new();
+impl Headers {
+    /// Read the headers from the start of a bank, which should be buffered. Damaged banks mostly
+    /// give fewer entries rather than failing, because the engine tolerates them.
+    pub fn read(bank: impl Read, ciphers: CipherLookup<'_>) -> Result<Self, BankError> {
+        let mut entries = Vec::new();
         let mut properties = Vec::new();
-        let mut src = FileCursor { data: data.as_ref(), pos: 0 };
+        let mut src = FileCursor { file: bank, pos: 0 };
         // Running data offset. 64-bit, and truncated to 32 bits when stored, as in C++.
         let mut offset = 0i64;
         let mut entry = Entry::default();
@@ -216,7 +226,7 @@ impl<D: AsRef<[u8]>> Bank<D> {
                 let encoded = src.take_up_to(encoded_size as usize);
                 if encoded.len() == encoded_size as usize {
                     if let Some(headers) = ciphers(cipher_name)
-                        .and_then(|c| c.decode(&mut InStream::new(encoded), size as usize))
+                        .and_then(|c| c.decode(&mut InStream::new(&encoded), size as usize))
                     {
                         let mut src = InStream::new(&headers);
                         read_entries(&mut entries, &mut entry, &mut offset, &mut src);
@@ -225,11 +235,31 @@ impl<D: AsRef<[u8]>> Bank<D> {
             }
         }
 
-        let header_size = src.pos as i64;
-        for entry in entries.iter_mut() {
-            entry.offset = (i64::from(entry.offset) + header_size) as i32;
+        let size = src.pos;
+        for entry in &mut entries {
+            entry.offset = (i64::from(entry.offset) + size as i64) as i32;
         }
-        Ok(Self { data, entries, properties })
+        Ok(Self { entries, properties, size, end: offset + size as i64 })
+    }
+}
+
+/// A parsed bank over any byte buffer (a `Vec`, a slice, a memory map).
+#[derive(Clone, Debug)]
+pub struct Bank<D> {
+    data: D,
+    entries: StringMap<Entry>,
+    properties: Vec<Property>,
+}
+
+impl<D: AsRef<[u8]>> Bank<D> {
+    /// See [`Headers::read`].
+    pub fn parse(data: D, ciphers: CipherLookup<'_>) -> Result<Self, BankError> {
+        let headers = Headers::read(data.as_ref(), ciphers)?;
+        let mut entries = StringMap::new();
+        headers.entries.into_iter().for_each(|entry| {
+            entries.insert(entry);
+        });
+        Ok(Self { data, entries, properties: headers.properties })
     }
 
     /// Entries in the order the engine's `ForEach` visits them (hash order, not file order).
@@ -303,12 +333,12 @@ fn native_separators(name: &[u8]) -> Vec<u8> {
     text::replace_byte(name, SEPARATORS.0, SEPARATORS.1)
 }
 
-fn add(entries: &mut StringMap<Entry>, entry: &Entry) {
-    entries.insert(Entry { name: native_separators(&entry.name), ..entry.clone() });
+fn add(entries: &mut Vec<Entry>, entry: &Entry) {
+    entries.push(Entry { name: native_separators(&entry.name), ..entry.clone() });
 }
 
 fn read_entries(
-    entries: &mut StringMap<Entry>,
+    entries: &mut Vec<Entry>,
     entry: &mut Entry,
     offset: &mut i64,
     src: &mut impl HeaderSource,

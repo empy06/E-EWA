@@ -34,6 +34,7 @@ class SerializeBinStream
     SerializeBinStream(QOStream* out);
     bool IsSaving() const { return _out != nullptr; }
     bool IsLoading() const { return _in != nullptr; }
+    QIStream* GetInput() const { return _in; }
 
     ErrorCode GetError() const { return _error; }
     void SetError(ErrorCode code) { _error = code; }

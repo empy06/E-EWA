@@ -5,9 +5,32 @@
 #include <algorithm>
 #include <cstring>
 #include <ctype.h>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+AlphaStats ClassifyAlpha(const uint8_t* rgba, size_t pixelCount, double partialThreshold, double clearThreshold)
+{
+    AlphaStats s;
+    if (!rgba || pixelCount == 0)
+        return s;
+    const prs_alpha_stats found = prs_alpha_classify(rgba, pixelCount * 4, partialThreshold, clearThreshold);
+    s.kind = static_cast<AlphaStats::Kind>(found.kind);
+    s.aMin = found.min;
+    s.aMax = found.max;
+    s.aMean = found.mean;
+    s.pctClear = found.clear;
+    s.pctOpaque = found.opaque;
+    s.pctPartial = found.partial;
+    return s;
+}
+
+#else
 
 AlphaStats ClassifyAlpha(const uint8_t* rgba, size_t pixelCount, double partialThreshold, double clearThreshold)
 {
@@ -49,6 +72,8 @@ AlphaStats ClassifyAlpha(const uint8_t* rgba, size_t pixelCount, double partialT
         s.kind = AlphaStats::Opaque;
     return s;
 }
+
+#endif // POSEIDON_USE_RUST
 
 AlphaStats::Kind ClassifyTextureAlpha(bool hasAlpha, bool isChromaKey, bool oneBitAlphaFormat,
                                       const AlphaStats* decoded)
@@ -104,6 +129,7 @@ static const char* fmtName(uint16_t magic)
     }
 }
 
+#if !POSEIDON_USE_RUST
 static PacFormat fmtFromMagic(uint16_t magic)
 {
     switch (magic)
@@ -144,6 +170,7 @@ static uint32_t readU32(std::ifstream& f)
     f.read(reinterpret_cast<char*>(&v), 4);
     return v;
 }
+#endif
 
 static bool detectIsPaa(const std::string& path)
 {
@@ -154,6 +181,60 @@ static bool detectIsPaa(const std::string& path)
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
     return ext == ".paa";
 }
+
+#if POSEIDON_USE_RUST
+
+bool ReadPAAInfo(const std::string& path, PAAInfo& info)
+{
+    info.path = path;
+    std::ifstream f(path, std::ios::binary);
+    if (!f.good())
+        return false;
+
+    const std::string data = Rust::ReadAll(f);
+    const prs_paa_info_t found = prs_paa_info(Rust::Bytes(data.data()), data.size());
+    info.isPaa = detectIsPaa(path);
+    info.magic = found.magic;
+    info.formatName = fmtName(found.magic);
+    info.width = found.width;
+    info.height = found.height;
+    info.mipmapCount = found.mipmap_count;
+    info.paletteColors = found.palette_colors;
+    info.hasTransparentBlocks = found.has_transparent_blocks;
+    return info.width > 0 && info.height > 0;
+}
+
+static DecodedImage DecodeMip(const void* data, size_t size, bool isPaa, int mipLevel)
+{
+    DecodedImage img;
+    if (mipLevel >= 0)
+    {
+        prs_paa_decode(Rust::Bytes(data), size, isPaa, mipLevel, &img.width, &img.height,
+                       Rust::Append<std::vector<uint8_t>>, &img.rgba);
+    }
+    return img;
+}
+
+DecodedImage DecodePAABuffer(const void* data, size_t size, bool isPaa)
+{
+    return DecodeMip(data, size, isPaa, 0);
+}
+
+DecodedImage DecodePAAFile(const std::string& path)
+{
+    return DecodePAAFileMip(path, 0);
+}
+
+DecodedImage DecodePAAFileMip(const std::string& path, int mipLevel)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file.good())
+        return {};
+    const std::string data = Rust::ReadAll(file);
+    return DecodeMip(data.data(), data.size(), detectIsPaa(path), mipLevel);
+}
+
+#else
 
 // --- Pixel format converters ---
 
@@ -682,5 +763,7 @@ DecodedImage DecodePAAFileMip(const std::string& path, int mipLevel)
 
     return img;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace Poseidon

@@ -2,7 +2,10 @@
 
 #include <Poseidon/Foundation/platform.hpp>
 #include <cstdint>
-
+#if POSEIDON_USE_RUST
+#include <string>
+#include <vector>
+#endif
 
 namespace Poseidon
 {
@@ -19,7 +22,15 @@ class DirScanner
     bool IsDirectory() const;
 
   private:
-#ifdef _WIN32
+#if POSEIDON_USE_RUST
+    struct Entry
+    {
+        std::string name;
+        bool isDirectory;
+    };
+    std::vector<Entry> _entries;
+    size_t _current = 0;
+#elif defined(_WIN32)
     void* _info; // _finddata_t*
     intptr_t _handle;
     char _wild[512]; // path with wildcard pattern

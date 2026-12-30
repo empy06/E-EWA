@@ -24,6 +24,12 @@ using Poseidon::QIFStreamB;
 #include <vector>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/UI/Locale/LanguageRegistry.hpp>
+#include <PoseidonRs/Bridge.hpp>
+#include <string_view>
+#include <unordered_map>
+#endif
 namespace Poseidon
 {
 
@@ -42,6 +48,139 @@ uint32_t GetLanguageGeneration()
 {
     return GLanguageGeneration;
 }
+
+#if POSEIDON_USE_RUST
+
+static std::string PathOf(const uint8_t* path, size_t size)
+{
+    return std::string(reinterpret_cast<const char*>(path), size);
+}
+
+static bool TableExists(const uint8_t* path, size_t size)
+{
+    return QIFStreamB::FileExist(PathOf(path, size).c_str());
+}
+
+static void ReadTable(const uint8_t* path, size_t size, prs_write_fn reply, void* context)
+{
+    QIFStreamB f;
+    f.AutoOpen(PathOf(path, size).c_str());
+    if (f.rest() > 0)
+    {
+        reply(context, Rust::Bytes(f.act()), f.rest());
+    }
+}
+
+static void ListTables(const uint8_t* dir, size_t size, prs_write_fn reply, void* context)
+{
+    DirScanner scan;
+    for (bool found = scan.First(PathOf(dir, size).c_str(), nullptr); found; found = scan.Next())
+    {
+        reply(context, Rust::Bytes(scan.GetName()), strlen(scan.GetName()) + 1);
+    }
+}
+
+// What Rust needs to know at the moment.
+class StringsHost
+{
+    std::vector<prs_language> _languages;
+    prs_strings_host _host{};
+
+  public:
+    StringsHost()
+    {
+        for (const CfgLib::LanguageInfo& info : CfgLib::LanguageRegistry::Instance().Languages())
+        {
+            _languages.push_back({info.name.c_str(), static_cast<int32_t>(info.codepage)});
+        }
+        _host = {TableExists, ReadTable, ListTables, GLanguage, _languages.data(), _languages.size()};
+    }
+    StringsHost(const StringsHost&) = delete;
+    StringsHost& operator=(const StringsHost&) = delete;
+    operator const prs_strings_host*() const { return &_host; }
+};
+
+static void SetText(void* text, const uint8_t* data, size_t size)
+{
+    *static_cast<RString*>(text) = RString(reinterpret_cast<const char*>(data), static_cast<int>(size));
+}
+
+class StringTable
+{
+    prs_strings* _strings = prs_strings_new();
+    int _registered = 0;
+    // Every text that was asked for, by its own characters. Much of the UI keeps the const char* of a
+    // result, not the result, so the text must not go away with it.
+    std::unordered_map<std::string_view, RString> _given;
+
+    struct Result
+    {
+        StringTable* table;
+        RString value;
+    };
+    static void Give(void* context, const uint8_t* data, size_t size)
+    {
+        Result& result = *static_cast<Result*>(context);
+        auto& given = result.table->_given;
+        const auto found = given.find(std::string_view(reinterpret_cast<const char*>(data), size));
+        if (found != given.end())
+        {
+            result.value = found->second;
+            return;
+        }
+        SetText(&result.value, data, size);
+        given.emplace(std::string_view(result.value.Data(), size), result.value);
+    }
+
+  public:
+    StringTable() = default;
+    ~StringTable() { prs_strings_free(_strings); }
+    StringTable(const StringTable&) = delete;
+    StringTable& operator=(const StringTable&) = delete;
+
+    void Clear()
+    {
+        prs_strings_clear(_strings);
+        _registered = 0;
+        _given.clear();
+    }
+
+    void Load(RString type, RString filename, float /*priority*/, bool init);
+
+    int Register(RString name)
+    {
+        const int id = prs_strings_register(_strings, name);
+        if (id < 0)
+        {
+            LOG_WARN(Core, "[i18n] key '{}' not found in stringtable; callers will get empty string",
+                     (const char*)name);
+            return -1;
+        }
+        _registered = id + 1;
+        return id;
+    }
+
+    RString Localize(int ids);
+    RString Localize(const char* str);
+
+    bool SetLanguage(RString newLang);
+};
+
+void StringTable::Load(RString type, RString filename, float /*priority*/, bool init)
+{
+    static const char* const layers[] = {"global", "campaign", "mission"};
+    for (int layer = 0; layer < 3; layer++)
+    {
+        if (stricmp(type, layers[layer]) == 0)
+        {
+            prs_strings_load(_strings, StringsHost(), layer, filename, init);
+            return;
+        }
+    }
+    RptF("Unknown stringtable type %s", (const char*)type);
+}
+
+#else
 
 struct StringTableItem
 {
@@ -483,9 +622,18 @@ int StringTable::Register(RString name)
     return _registered.Add(item);
 }
 
+#endif
+
 RString StringTable::Localize(int ids)
 {
-    if (ids < 0 || ids >= _registered.Size())
+#if POSEIDON_USE_RUST
+    Result result{this, {}};
+    const int registeredCount = _registered;
+    if (!prs_strings_registered(_strings, ids, Give, &result))
+#else
+    const int registeredCount = _registered.Size();
+    if (ids < 0 || ids >= registeredCount)
+#endif
     {
         // Apps that don't bring up StringtableSystem leave the table
         // empty by design — return empty silently in that case.
@@ -501,16 +649,21 @@ RString StringTable::Localize(int ids)
                                ? " [likely uninitialized IDS_* — missing STR_* in stringtable.csv]"
                                : " [likely non-IDS integer passed to LocalizeString(int) — check IDD/IDC confusion]";
 
-        LOG_ERROR(Core, "String id {} is not registered (registered count = {}){}", ids, _registered.Size(), hint);
+        LOG_ERROR(Core, "String id {} is not registered (registered count = {}){}", ids, registeredCount, hint);
 #if _ENABLE_CHEATS
         return "!!! UNREGISTERED STRING";
 #else
         return "";
 #endif
     }
+#if POSEIDON_USE_RUST
+    return result.value;
+#else
     return _registered[ids].value;
+#endif
 }
 
+#if !POSEIDON_USE_RUST
 void StringTable::RelocalizeRegistered()
 {
     for (int i = 0; i < _registered.Size(); i++)
@@ -544,6 +697,8 @@ void StringTable::ReloadAll()
     }
 }
 
+#endif
+
 bool StringTable::SetLanguage(RString newLang)
 {
     if (newLang.GetLength() == 0)
@@ -556,6 +711,10 @@ bool StringTable::SetLanguage(RString newLang)
         return true; // no-op
     }
 
+#if POSEIDON_USE_RUST
+    prs_strings_set_language(_strings, StringsHost(), newLang);
+    GLanguage = newLang;
+#else
     GLanguage = newLang;
 
     // Wipe all tables but preserve the tracked-files list for replay.
@@ -567,6 +726,7 @@ bool StringTable::SetLanguage(RString newLang)
     ReloadAll();
 
     RelocalizeRegistered();
+#endif
 
     LOG_INFO(Core, "[i18n] language switched to {}", (const char*)newLang);
     return true;
@@ -574,6 +734,13 @@ bool StringTable::SetLanguage(RString newLang)
 
 RString StringTable::Localize(const char* str)
 {
+#if POSEIDON_USE_RUST
+    Result result{this, {}};
+    if (prs_strings_get(_strings, str, Give, &result))
+    {
+        return result.value;
+    }
+#else
     const StringTableItem& item1 = _tableMission[str];
     if (!_tableMission.IsNull(item1))
     {
@@ -591,6 +758,7 @@ RString StringTable::Localize(const char* str)
     {
         return item3.value;
     }
+#endif
 
     RptF("String %s not found", (const char*)str);
 #if _ENABLE_CHEATS
@@ -674,6 +842,11 @@ RString LookupStringtableCsv(RString csvPath, const char* key)
     {
         return RString();
     }
+#if POSEIDON_USE_RUST
+    RString value;
+    prs_strings_get_from_file(StringsHost(), csvPath, key, SetText, &value);
+    return value;
+#else
     // Match LoadStringtable's preference: <stem>.utf8.csv wins when present.
     RString resolved = csvPath;
     if (HasCsvSuffix(csvPath) && !HasUtf8CsvSuffix(csvPath))
@@ -777,6 +950,7 @@ RString LookupStringtableCsv(RString csvPath, const char* key)
         return RString();
     }
     return RString();
+#endif
 }
 
 void ClearStringtable()

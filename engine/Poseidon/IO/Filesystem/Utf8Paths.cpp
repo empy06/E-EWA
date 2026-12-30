@@ -79,6 +79,7 @@ std::string WidePathToUtf8(const wchar_t* path)
     return utf8;
 }
 
+#if !POSEIDON_USE_RUST // see RustFilesystem.cpp
 namespace
 {
 
@@ -180,6 +181,7 @@ bool FileExistsUtf8(const char* path)
     const DWORD attrs = ::GetFileAttributesW(widePath.c_str());
     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
+#endif
 
 std::FILE* OpenFileUtf8(const char* path, const char* mode)
 {
@@ -192,6 +194,7 @@ std::FILE* OpenFileUtf8(const char* path, const char* mode)
     return ::_wfopen(widePath.c_str(), wideMode.c_str());
 }
 
+#if !POSEIDON_USE_RUST // see RustFilesystem.cpp
 std::vector<char> ReadFileUtf8(const char* path)
 {
     const std::wstring widePath = Utf8PathToWide(path);
@@ -245,9 +248,11 @@ bool WriteFileUtf8(const char* path, const void* data, std::size_t size)
     }
     return static_cast<bool>(output);
 }
+#endif
 
 #else
 
+#if !POSEIDON_USE_RUST // see RustFilesystem.cpp
 std::vector<DirectoryEntryUtf8> ListDirectoryEntriesUtf8(const char* dir)
 {
     std::vector<DirectoryEntryUtf8> entries;
@@ -332,12 +337,14 @@ bool FileExistsUtf8(const char* path)
     std::error_code ec;
     return std::filesystem::is_regular_file(std::filesystem::path(path ? path : ""), ec);
 }
+#endif
 
 std::FILE* OpenFileUtf8(const char* path, const char* mode)
 {
     return std::fopen(path, mode);
 }
 
+#if !POSEIDON_USE_RUST // see RustFilesystem.cpp
 std::vector<char> ReadFileUtf8(const char* path)
 {
     std::ifstream input(std::filesystem::path(path ? path : ""), std::ios::binary);
@@ -384,6 +391,7 @@ bool WriteFileUtf8(const char* path, const void* data, std::size_t size)
     }
     return static_cast<bool>(output);
 }
+#endif
 
 #endif
 

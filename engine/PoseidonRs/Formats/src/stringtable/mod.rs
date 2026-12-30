@@ -108,6 +108,11 @@ impl StringTables {
         self.languages = languages;
     }
 
+    /// Assign to `GLanguage`: later loads use this language, but nothing is read again.
+    pub fn assume_language(&mut self, language: &[u8]) {
+        self.language = until_nul(language).to_vec();
+    }
+
     pub fn language(&self) -> &[u8] {
         &self.language
     }

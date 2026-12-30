@@ -9,12 +9,16 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/IO/FileServer.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
 
 #define ENABLE_ACM_CODECS 0
 
+#if !POSEIDON_USE_RUST
 // Abort the current read on failure (the file arg is ignored).
 #define exc(file) \
     {             \
@@ -37,10 +41,54 @@ struct RiffChunk
     DWORD len;
 };
 
+#endif // !POSEIDON_USE_RUST
+
 WaveFile::WaveFile()
 {
     _format = nullptr;
 }
+
+#if POSEIDON_USE_RUST
+
+// _file is at the start of its buffer while these run.
+void WaveFile::New(const QIFStream& file)
+{
+    error = true;
+    _samples = 0;
+
+    _file = file;
+    _file.seekg(0, QIOS::beg);
+    WAVEFORMATEX format;
+    if (_file.fail() || !prs_wav_format(Rust::Bytes(_file.act()), _file.rest(), &format))
+    {
+        return;
+    }
+    CreateFormat(sizeof(WAVEFORMATEX));
+    *_format = format;
+    error = false;
+}
+
+// Must run before Read: moves to the 'data' chunk.
+void WaveFile::StartDataRead()
+{
+    if (error)
+    {
+        return;
+    }
+    prs_wave_data data;
+    if (!prs_wav_data(Rust::Bytes(_file.act()), _file.rest(), &data))
+    {
+        error = true;
+        return;
+    }
+    _samples = data.samples;
+    _dataSize = data.size;
+    _dataRest = data.size;
+    _dataOffset = data.offset;
+    _file.seekg(static_cast<int>(data.offset), QIOS::beg);
+}
+
+#else
 
 void WaveFile::New(const QIFStream& file)
 {
@@ -194,6 +242,8 @@ void WaveFile::StartDataRead()
         }
     }
 }
+
+#endif // POSEIDON_USE_RUST
 
 // Reads from the data chunk; StartDataRead must have descended into it first.
 UINT WaveFile::Read(UINT cbRead, char* Dest)

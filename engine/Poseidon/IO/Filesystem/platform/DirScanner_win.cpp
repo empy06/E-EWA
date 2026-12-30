@@ -1,3 +1,4 @@
+#if !POSEIDON_USE_RUST // see RustFilesystem.cpp
 #include <Poseidon/IO/Filesystem/DirScanner.hpp>
 #include <io.h>
 #include <cstdio>
@@ -93,3 +94,4 @@ bool DirScanner::IsDirectory() const
 }
 
 } // namespace Poseidon
+#endif

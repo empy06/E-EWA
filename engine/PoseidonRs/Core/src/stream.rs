@@ -27,6 +27,12 @@ impl<'a> InStream<'a> {
         Self { buf, pos: 0, fail: false, eof: false }
     }
 
+    /// Continue with a C++ stream in any state.
+    pub const fn resume(buf: &'a [u8], pos: usize, fail: bool, eof: bool) -> Self {
+        assert!(pos <= buf.len());
+        Self { buf, pos, fail, eof }
+    }
+
     /// A stream that was never opened: empty and already failed.
     pub const fn closed() -> Self {
         Self { buf: &[], pos: 0, fail: true, eof: false }

@@ -5,9 +5,46 @@
 #include <cstring>
 #include <algorithm>
 #include <ctype.h>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+FXYData ParseFXY(QIStream& stream, const char* name)
+{
+    Rust::Reply reply;
+    prs_font_parse(Rust::Stream(stream), Rust::Bytes(name), strlen(name), Rust::Reply::Write, &reply);
+
+    FXYData result;
+    result.name = reply.Text();
+    result.maxWidth = reply.Int();
+    result.maxHeight = reply.Int();
+    for (uint32_t n = reply.Count(); n > 0; n--)
+    {
+        result.textureSetNums.insert(reply.Int());
+    }
+    result.nChars = static_cast<int>(reply.Count());
+    result.glyphs.resize(static_cast<size_t>(result.nChars));
+    for (FXYGlyph& glyph : result.glyphs)
+    {
+        glyph.charCode = reply.Int();
+        glyph.setNum = reply.Int();
+        glyph.x = reply.Int();
+        glyph.y = reply.Int();
+        glyph.w = reply.Int();
+        glyph.h = reply.Int();
+        glyph.wTex = reply.Int();
+        glyph.hTex = reply.Int();
+        glyph.textureName = reply.Text();
+    }
+    return result;
+}
+
+#else
 
 static int getiw(QIStream& f)
 {
@@ -90,6 +127,8 @@ FXYData ParseFXY(QIStream& stream, const char* name)
 
     return result;
 }
+
+#endif // POSEIDON_USE_RUST
 
 std::vector<std::string> FXYData::GetTextureNames() const
 {

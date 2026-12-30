@@ -66,6 +66,12 @@ pub trait Input {
     fn read(&mut self, dst: &mut [u8]) -> Result<(), RtmError>;
 }
 
+impl<T: Input + ?Sized> Input for &mut T {
+    fn read(&mut self, dst: &mut [u8]) -> Result<(), RtmError> {
+        (**self).read(dst)
+    }
+}
+
 /// `QIStream`: a short read leaves `dst` alone.
 impl Input for InStream<'_> {
     fn read(&mut self, dst: &mut [u8]) -> Result<(), RtmError> {
@@ -88,6 +94,11 @@ pub struct StdStream<'a> {
 impl<'a> StdStream<'a> {
     pub const fn new(data: &'a [u8]) -> Self {
         Self { rest: data, fail: false }
+    }
+
+    /// Number of bytes not read yet.
+    pub const fn rest(&self) -> usize {
+        self.rest.len()
     }
 }
 

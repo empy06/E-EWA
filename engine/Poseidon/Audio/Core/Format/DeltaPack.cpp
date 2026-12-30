@@ -4,9 +4,49 @@
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <cmath>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+// The tables are in Rust. Skip() only adds up the running total.
+UnpackDelta8::UnpackDelta8() = default;
+UnpackDelta4::UnpackDelta4() = default;
+
+static int Continue(int bits, short* dest, const char* src, int packedSize, int startValue)
+{
+    return prs_delta_unpack(bits, Rust::Bytes(src), packedSize > 0 ? packedSize : 0, dest, startValue);
+}
+
+int UnpackDelta8::Unpack(short* dest, const char* src, int destSize, int startValue)
+{
+    PoseidonAssert((destSize & 1) == 0);
+    return Continue(8, dest, src, destSize / 2, startValue);
+}
+
+int UnpackDelta8::Skip(const char* src, int destSize, int startValue)
+{
+    PoseidonAssert((destSize & 1) == 0);
+    return Continue(8, nullptr, src, destSize / 2, startValue);
+}
+
+int UnpackDelta4::Unpack(short* dest, const char* src, int destSize, int startValue)
+{
+    PoseidonAssert((destSize & 3) == 0);
+    return Continue(4, dest, src, destSize / 4, startValue);
+}
+
+int UnpackDelta4::Skip(const char* src, int destSize, int startValue)
+{
+    PoseidonAssert((destSize & 3) == 0);
+    return Continue(4, nullptr, src, destSize / 4, startValue);
+}
+
+#else
 
 // Delta-4 fixed delta table
 const int UnpackDelta4::_delta[MaxDeltaInv * 2 + 1] = {-8192, -4096, -2048, -1024, -512, -256, -64,
@@ -142,6 +182,8 @@ int UnpackDelta4::Skip(const char* src, int destSize, int startValue)
     }
     return aVal;
 }
+
+#endif // POSEIDON_USE_RUST
 
 // Global instances
 UnpackDelta8 UnpackD8;

@@ -19,9 +19,130 @@
 #include <windows.h>
 #endif
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#endif
+
 namespace Poseidon
 {
 #include <Poseidon/IO/ParamFile/ParamFilePrivate.inc>
+
+#if POSEIDON_USE_RUST
+
+// Makes the entries of a class from what Rust has read.
+class RustConfig
+{
+    // In the order in which they come, for references to base classes.
+    std::vector<ParamClass*> _classes;
+
+    template <class Array>
+    void ReadItems(Array& array)
+    {
+        for (uint32_t i = reply.Count(); i > 0; i--)
+        {
+            switch (reply.Count())
+            {
+                case 1:
+                    array.AddValue(reply.Int());
+                    break;
+                case 2:
+                    array.AddValue(reply.Float());
+                    break;
+                case 3:
+                    array.AddValue(RStringB(reply.Text().c_str()));
+                    break;
+                default:
+                    ReadItems(*static_cast<ParamArrayValueArray*>(array.AddArrayValue()));
+            }
+        }
+        array.Compact();
+    }
+
+    ParamEntry* ReadEntry(ParamClass& parent)
+    {
+        const RStringB name = reply.Text().c_str();
+        ParamEntry* entry = nullptr;
+        switch (reply.Count())
+        {
+            case 0:
+            {
+                ParamClass* cls = new ParamClass(name);
+                cls->_parent = &parent;
+                Read(*cls);
+                return cls;
+            }
+            case 1:
+                entry = new ParamValueInt(name);
+                entry->SetValue(reply.Int());
+                return entry;
+            case 2:
+                entry = new ParamValueFloat(name);
+                entry->SetValue(reply.Float());
+                return entry;
+            case 3:
+                entry = new ParamValue(name);
+                entry->SetValue(RStringB(reply.Text().c_str()));
+                return entry;
+            default:
+            {
+                ParamArray* array = new ParamArray(name);
+                ReadItems(*array);
+                return array;
+            }
+        }
+    }
+
+  public:
+    Rust::Reply reply;
+
+    void ReadMessages()
+    {
+        for (uint32_t i = reply.Count(); i > 0; i--)
+        {
+            ErrorMessage("Config: %s", reply.Text().c_str());
+        }
+    }
+
+    // Adds to the entries that cls has.
+    void Read(ParamClass& cls)
+    {
+        _classes.push_back(&cls);
+        cls._access = static_cast<ParamAccessMode>(reply.Int());
+        if (const uint32_t base = reply.Count())
+        {
+            cls._base = _classes[base - 1];
+        }
+        const uint32_t count = reply.Count();
+        cls._entries.Realloc(cls._entries.Size() + static_cast<int>(count));
+        for (uint32_t i = 0; i < count; i++)
+        {
+            cls._entries.Add(ReadEntry(cls));
+        }
+    }
+};
+
+static std::string ToText(const uint8_t* text, size_t size)
+{
+    return std::string(reinterpret_cast<const char*>(text), size);
+}
+
+// For use while a file is parsed, when its variables are in scope.
+static const prs_evaluator Evaluator = {
+    [](const uint8_t* expression, size_t size)
+    { return ParamFile::DefaultEvalFunctions()->EvaluateFloatInternal(ToText(expression, size).c_str()); },
+    [](const uint8_t* expression, size_t size, prs_write_fn reply, void* context)
+    {
+        const RString result =
+            ParamFile::DefaultEvalFunctions()->EvaluateStringInternal(ToText(expression, size).c_str());
+        reply(context, Rust::Bytes(result.Data()), result.GetLength());
+    },
+    [](const uint8_t* statement, size_t size)
+    { ParamFile::DefaultEvalFunctions()->ExecuteInternal(ToText(statement, size).c_str()); },
+    [](const uint8_t* name, size_t size, float value)
+    { ParamFile::DefaultEvalFunctions()->VarSetFloatInternal(ToText(name, size).c_str(), value, true, true); },
+};
+
+#endif
 
 ParamFile::ParamFile()
 {
@@ -224,6 +345,25 @@ LSError ParamFile::ParsePlainText(const char* name)
 
 void ParamFile::ParsePlainText(QIStream& in)
 {
+#if POSEIDON_USE_RUST
+    ParamFile lines;
+    RustConfig config;
+    prs_config_parse_plain(Rust::Stream(in), Rust::Reply::Write, &config.reply);
+    config.ReadMessages();
+    config.Read(lines);
+    for (int i = 0; i < lines._entries.Size(); i++)
+    {
+        const SRef<ParamEntry>& line = lines._entries[i];
+        if (FindIndex(line->GetName()) < 0)
+        {
+            _entries.Add(line);
+        }
+        else
+        {
+            ErrorMessage("%s: Member already defined.", (const char*)GetContext(line->GetName()));
+        }
+    }
+#else
     int c;
     // parse section content
     int number = 1;
@@ -272,6 +412,8 @@ void ParamFile::ParsePlainText(QIStream& in)
             }
         }
     }
+
+#endif
 
     _entries.Compact();
 }
@@ -898,6 +1040,14 @@ void ParamFile::Parse(QIStream& in)
     _vars = CreateVariables();
     InitEvaluator();
     // variable context defined - in this context all enum values are defined
+#if POSEIDON_USE_RUST
+    RustConfig config;
+    prs_config_parse(Rust::Stream(in), _name, _access, &Evaluator, Rust::Reply::Write, &config.reply);
+    config.ReadMessages();
+    config.Read(*this);
+    DoneEvaluator();
+    SetFile(this);
+#else
     ParamClass::Parse(in, this);
     DoneEvaluator();
     SetFile(this);
@@ -906,6 +1056,7 @@ void ParamFile::Parse(QIStream& in)
         return;
     }
     ErrorMessage("Config %s: some input after EndOfFile.", (const char*)_name);
+#endif
 }
 
 void ParamFile::Reload()
@@ -921,6 +1072,25 @@ void ParamFile::Reload()
 
 void ParamFile::SerializeBin(SerializeBinStream& f)
 {
+#if POSEIDON_USE_RUST
+    if (f.IsLoading())
+    {
+        RustConfig config;
+        const int error =
+            prs_config_load(Rust::Stream(*f.GetInput()), _name, _access, Rust::Reply::Write, &config.reply);
+        _name = config.reply.Text().c_str();
+        config.Read(*this);
+        if (error == SerializeBinStream::EBadVersion)
+        {
+            WarningMessage("Bad version in ParamFile");
+        }
+        if (error != SerializeBinStream::EOK)
+        {
+            f.SetError(static_cast<SerializeBinStream::ErrorCode>(error));
+        }
+        return;
+    }
+#endif
     ParamFileContext context;
     void* oldContext = f.GetContext();
     f.SetContext(&context);
