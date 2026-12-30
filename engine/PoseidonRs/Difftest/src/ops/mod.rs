@@ -14,6 +14,7 @@ mod p3d;
 mod paa;
 mod pbo;
 mod rtm;
+mod stringtable;
 mod wave;
 mod wrp;
 
@@ -54,6 +55,8 @@ pub const OPS: &[Op] = &[
     font::BUCKET,
     csv::READ,
     codepage::DECODE,
+    stringtable::TABLES,
+    stringtable::LANGUAGES,
     fs::PATH,
     fs::NAMES,
     fs::CHANGE,
