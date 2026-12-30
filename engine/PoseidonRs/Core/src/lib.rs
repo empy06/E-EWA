@@ -7,11 +7,13 @@
 pub mod lzss;
 pub mod out_stream;
 pub mod reader;
+pub mod serialize;
 pub mod stream;
 pub mod string_map;
 pub mod text;
 
 pub use out_stream::OutStream;
 pub use reader::{BinaryReader, ReadError, Wire};
+pub use serialize::{save_binary, BinLoader, SerializeError};
 pub use stream::{InStream, SeekDir};
 pub use string_map::{Keyed, StringMap};

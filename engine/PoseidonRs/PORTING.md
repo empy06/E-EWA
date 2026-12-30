@@ -122,4 +122,5 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | LZSS | `IO/Streams/SsCompress` | `Core::lzss` | with `POSEIDON_USE_RUST` |
 | Ordered map | `Foundation/Containers/HashMap` | `Core::string_map` | no |
 | Binary reader | `Asset/Formats/BISBinaryStream` | `Core::reader` | no |
+| Engine serialization | `IO/Streams/SerializeBin` | `Core::serialize` | no |
 | PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
