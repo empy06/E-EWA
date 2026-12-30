@@ -1,0 +1,155 @@
+# Builds the game for Windows with the Rust code in use, and runs the unit tests.
+# The game is under "Artifacts" on the page of the run.
+name: Windows test build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'apps/**'
+      - 'cmake/**'
+      - 'engine/**'
+      - 'tests/unit/**'
+      - 'thirdparty/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'vcpkg.json'
+      - '!**.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VCPKG_COMMIT: bf46e1f06bdc1defac95b83eb8b00f019cae1976
+  VCPKG_DISABLE_METRICS: 1
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\..\vcpkg-cache
+  BUILD_DIR: build/win-x64-clang-rwdi
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up the Visual C++ environment
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $wanted = 'INCLUDE', 'LIB', 'LIBPATH', 'PATH', 'VCToolsInstallDir', 'WindowsSdkDir', 'WindowsSDKVersion'
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            $name, $value = $_ -split '=', 2
+            if ($name -in $wanted) { "$name=$value" >> $env:GITHUB_ENV }
+          }
+          & 'C:\Program Files\LLVM\bin\clang-cl.exe' --version
+          cargo --version
+
+      - name: Get vcpkg
+        run: |
+          $root = "$env:GITHUB_WORKSPACE\..\vcpkg"
+          git clone --quiet https://github.com/microsoft/vcpkg.git $root
+          git -C $root checkout --quiet $env:VCPKG_COMMIT
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          "VCPKG_ROOT=$((Resolve-Path $root).Path)" >> $env:GITHUB_ENV
+
+      - name: Restore built libraries
+        id: libraries
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'cmake/vcpkg-*/**', 'cmake/toolchains/win-x64-clang.cmake') }}
+          restore-keys: vcpkg-
+
+      - name: Configure
+        run: >
+          cmake --preset win-x64-clang-rwdi -DPOSEIDON_USE_RUST=ON
+          -DCMAKE_C_COMPILER_LAUNCHER= -DCMAKE_CXX_COMPILER_LAUNCHER=
+
+      - name: Show logs of libraries that failed
+        if: failure()
+        run: >
+          Get-ChildItem "$env:VCPKG_ROOT\buildtrees\*\*.log" -ErrorAction SilentlyContinue |
+          Where-Object { Select-String -Quiet -Path $_ -Pattern 'error' } | Select-Object -First 8 |
+          ForEach-Object { "=== $_"; Get-Content $_ -Tail 40 }
+
+      # Even if the rest fails, the next run need not build them again.
+      - name: Save built libraries
+        if: always() && steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+
+      - name: Build the game
+        run: cmake --build $env:BUILD_DIR --target PoseidonGameDemo PoseidonGame PoseidonServer -- -k 0
+
+      - name: Collect the files
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item dist/x64-win-rwdi/* package -Exclude *.pdb
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md package
+          @"
+          Test build, not a release. It needs the data of the game, for instance of the free demo:
+          https://store.steampowered.com/app/4819000
+
+          To start it, open a terminal in this folder and run:
+          .\PoseidonGameDemo.exe --window -C "FOLDER OF THE DEMO"
+
+          Source code, under the licence in LICENSE:
+          $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA
+          "@ > package/README.txt
+          Get-ChildItem package
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: poseidon-windows-test
+          path: package
+          if-no-files-found: error
+          retention-days: 30
+
+      # To find the place of a crash. Only needed with a crash report.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: debug-symbols
+          path: dist/x64-win-rwdi/*.pdb
+          retention-days: 30
+
+      - name: Build the unit tests
+        run: >
+          cmake --build $env:BUILD_DIR --target
+          PoseidonTests PoseidonCoreTests PoseidonFoundationTests PoseidonEvaluatorTests -- -k 0
+
+      - name: Run the unit tests
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          # Left out: tests that need the data of the game, and one that can hang.
+          $spec = '~[GameData]~[gamescan]~[external-data]~"ProcessMemoryBudget - concurrent reserve/release stays exact"'
+          $failed = $false
+          foreach ($suite in 'PoseidonCoreTests', 'PoseidonFoundationTests', 'PoseidonEvaluatorTests', 'PoseidonTests') {
+            $exe = Get-ChildItem "$env:BUILD_DIR/tests" -Recurse -Filter "$suite.exe" | Select-Object -First 1
+            Push-Location $exe.DirectoryName
+            & $exe.FullName $spec > "$env:RUNNER_TEMP/$suite.log" 2>&1
+            $code = $LASTEXITCODE
+            Pop-Location
+            "== $suite exit $code"
+            if ($code -ne 0) {
+              $failed = $true
+              Get-Content "$env:RUNNER_TEMP/$suite.log" -Tail 400
+            } else {
+              Get-Content "$env:RUNNER_TEMP/$suite.log" -Tail 4
+            }
+          }
+          if ($failed) { exit 1 }
