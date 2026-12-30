@@ -220,7 +220,8 @@ fn script_variables_survive() {
         save(&mut (), |ar| ar.with_context(&mut evaluator).map("Variables", &mut variables, 1));
     let mut loaded = StringMap::<Variable>::new();
     load(&data, &mut (), |ar| ar.with_context(&mut evaluator).map("Variables", &mut loaded, 1));
-    assert_eq!(evaluator.loaded, 2);
+    // Once in each pass, as the second needs the names.
+    assert_eq!(evaluator.loaded, 4);
     for (name, value) in &values {
         assert_eq!(loaded.get(name.as_bytes()).expect("a variable").value, *value);
     }
@@ -604,8 +605,8 @@ impl Keyed for With<Named> {
 }
 
 #[test]
-fn second_pass_of_a_map_follows_the_table() {
-    // The chain of "o" comes before that of "p", so it gets the reference of the first item.
+fn second_pass_of_a_map_goes_by_key() {
+    // The chain of "o" comes before that of "p", unlike in the file.
     let mut ar = text(
         "class Map { items=2; class Item0 { name=p; class Target { id=1; }; };
          class Item1 { name=o; class Target { id=2; }; }; };",
@@ -614,7 +615,7 @@ fn second_pass_of_a_map_follows_the_table() {
     let mut map = StringMap::<With<Named>>::new();
     ar.both_passes(&mut world, |ar| ar.map("Map", &mut map, 1)).unwrap();
     let found: Vec<_> = map.iter().map(|item| (&item.0.name[..], item.0.target)).collect();
-    assert_eq!(found, [(&b"o"[..], Some(VehicleId(1))), (&b"p"[..], Some(VehicleId(2)))]);
+    assert_eq!(found, [(&b"o"[..], Some(VehicleId(2))), (&b"p"[..], Some(VehicleId(1)))]);
 }
 
 #[test]

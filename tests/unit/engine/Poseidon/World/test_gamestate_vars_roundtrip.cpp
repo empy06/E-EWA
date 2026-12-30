@@ -54,7 +54,66 @@ LSError SerializeVars(ParamArchive& ar)
     ar.SetParams(old);
     return result;
 }
+
+// Like a variable that refers to a unit: the number stands for a reference, which is only
+// loaded in the second pass.
+struct Holder
+{
+    RString name;
+    int target = -1;
+
+    const char* GetKey() const { return name; }
+    LSError Serialize(ParamArchive& ar)
+    {
+        const LSError result = ar.Serialize("name", name, 1);
+        if (result != LSOK || ar.IsLoading() && ar.GetPass() == ParamArchive::PassFirst)
+        {
+            return result;
+        }
+        ParamArchive now = ar;
+        now.FirstPass();
+        return now.Serialize("target", target, 1);
+    }
+};
+typedef MapStringToClass<Holder, AutoArray<Holder>> HolderMap;
 } // namespace
+
+// The second pass used to number the items in the order of the loaded table. If the table had
+// grown while the mission ran, this was not the order in the file, and variables were given the
+// units of others.
+TEST_CASE("references in a large table of variables stay with their variable", "[gameState][vars][save][load]")
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "test_large_variable_table.bin";
+    const int count = 1000;
+    HolderMap saved;
+    for (int i = 0; i < count; i++)
+    {
+        Holder holder;
+        holder.name = RString(("variable_" + std::to_string(i)).c_str());
+        holder.target = i;
+        saved.Add(holder);
+    }
+    ParamArchiveSave save(WorldSerializeVersion);
+    REQUIRE(save.Serialize("Variables", saved, 1) == LSOK);
+    REQUIRE(save.SaveBin(path.string().c_str()));
+
+    HolderMap loaded;
+    ParamArchiveLoad load;
+    REQUIRE(load.LoadBin(path.string().c_str()));
+    load.FirstPass();
+    REQUIRE(load.Serialize("Variables", loaded, 1) == LSOK);
+    load.SecondPass();
+    REQUIRE(load.Serialize("Variables", loaded, 1) == LSOK);
+
+    CHECK(loaded.NItems() == count);
+    int wrong = 0;
+    for (int i = 0; i < count; i++)
+    {
+        wrong += loaded[("variable_" + std::to_string(i)).c_str()].target != i;
+    }
+    CHECK(wrong == 0);
+    std::filesystem::remove(path);
+}
 
 TEST_CASE("GameState scalar var survives ParamArchive save/load", "[gameState][vars][save][load]")
 {

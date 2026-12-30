@@ -169,10 +169,8 @@ impl<C> Archive<'_, C> {
     /// written even if it is empty, and must be there. Loading adds to what is in the map, and
     /// ends at the first error.
     ///
-    /// **The second pass can go wrong**, as in C++: it numbers the items in the order of the
-    /// table again. That is not the order in the file if the map was larger than 480 items
-    /// while the game ran, or was not empty before loading. Items are then given the references
-    /// of others.
+    /// The table can have another order than the file, so the second pass finds each item by its
+    /// key. For that it loads a copy, as in the first pass.
     pub fn map<T: Serialize<C> + Keyed + Default>(
         &mut self,
         name: impl AsRef<[u8]>,
@@ -185,16 +183,26 @@ impl<C> Archive<'_, C> {
         let name = name.as_ref();
         let class = self.require(name)?;
         let mut count = map.len() as i32;
-        self.at(class).value("items", &mut count, min_version)?;
-        if self.is_first_pass() {
-            for i in 0..count {
-                let mut item = T::default();
-                self.map_item(name, class, i as usize, &mut item)?;
-                map.insert(item);
-            }
-        } else {
+        if self.is_saving() {
+            self.at(class).value("items", &mut count, min_version)?;
             for (i, item) in map.iter_mut().enumerate() {
                 self.map_item(name, class, i, item)?;
+            }
+            return Ok(());
+        }
+        let is_second = self.is_second_pass();
+        let mut first = self.at(self.class);
+        first.set_pass(Pass::First);
+        first.at(class).value("items", &mut count, min_version)?;
+        for i in 0..count {
+            let mut item = T::default();
+            first.map_item(name, class, i as usize, &mut item)?;
+            if !is_second {
+                map.insert(item);
+            } else if let Some(item) = map.get_mut(item.key()) {
+                let mut second = first.at(first.class);
+                second.set_pass(Pass::Second);
+                second.map_item(name, class, i as usize, item)?;
             }
         }
         Ok(())

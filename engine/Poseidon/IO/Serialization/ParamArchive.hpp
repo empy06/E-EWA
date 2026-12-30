@@ -493,26 +493,26 @@ public:
 		}
 		else if (_pass == PassSecond)
 		{
-			int ii = 0, nn = value.NItems();
-			if (nn > 0)
+			// The table can have another order than the file, so find each item by its key.
+			ParamArchive arKeys = arCls;
+			arKeys.FirstPass();
+			int nn;
+			PARAM_CHECK(arKeys.Serialize("items", nn, minVersion))
+			for (int ii=0; ii<nn; ii++)
 			{
-				// !!! avoid GetTable when NItems == 0
-				int n = value.NTables();
-				for (int i=0; i<n; i++)
+				char buffer[256];
+				snprintf(buffer, sizeof(buffer), "Item%d", ii);
+				ParamArchive arKey, arItem;
+				if (!arKeys.OpenSubclass(buffer, arKey, true) || !arCls.OpenSubclass(buffer, arItem, true))
+					ON_ERROR(LSNoEntry, name + RString(".") + RString(buffer));
+				Type loaded;
+				PARAM_CHECK(loaded.Serialize(arKey))
+				Type &item = value[loaded.GetKey()];
+				if (value.NotNull(item))
 				{
-					Container &container = value.GetTable(i);
-					int m = container.Size();
-					for (int j=0; j<m; j++)
-					{
-						Type &item = container[j];
-						char buffer[256];
-						snprintf(buffer, sizeof(buffer), "Item%d", ii++);
-						ParamArchive arItem;
-						if (!arCls.OpenSubclass(buffer, arItem, true)) ON_ERROR(LSNoEntry, name + RString(".") + RString(buffer));
-						PARAM_CHECK(item.Serialize(arItem))
-						arCls.CloseSubclass(arItem);
-					}
+					PARAM_CHECK(item.Serialize(arItem))
 				}
+				arCls.CloseSubclass(arItem);
 			}
 		}
 		else
