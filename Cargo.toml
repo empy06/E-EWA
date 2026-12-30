@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "engine/PoseidonRs/Core",
     "engine/Trident",
     "mserver/Archive",
     "mserver/Client",

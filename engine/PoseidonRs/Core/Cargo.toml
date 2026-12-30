@@ -1,0 +1,16 @@
+[package]
+name = "poseidon-core"
+version = "0.1.0"
+edition = "2021"
+description = "Shared foundation for the Rust port of the Poseidon engine: streams, strings, hashing, LZSS"
+license = "GPL-3.0-or-later"
+rust-version = "1.79"
+publish = false
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
