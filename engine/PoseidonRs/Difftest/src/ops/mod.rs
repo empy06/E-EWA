@@ -4,9 +4,11 @@ use std::path::Path;
 
 use crate::dump::Dump;
 
+mod codepage;
 mod csv;
 mod detect;
 mod font;
+mod fs;
 mod lzss;
 mod p3d;
 mod paa;
@@ -14,6 +16,7 @@ mod paramfile;
 mod pbo;
 mod preproc;
 mod rtm;
+mod stringtable;
 mod wave;
 mod wrp;
 
@@ -59,6 +62,12 @@ pub const OPS: &[Op] = &[
     font::FXY,
     font::BUCKET,
     csv::READ,
+    codepage::DECODE,
+    stringtable::TABLES,
+    stringtable::LANGUAGES,
+    fs::PATH,
+    fs::NAMES,
+    fs::CHANGE,
     detect::HEADER,
     detect::PATH,
     preproc::TEXT,
