@@ -12,6 +12,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 poseidon-core = { path = "../Core" }
+poseidon-formats = { path = "../Formats" }
 
 # The only crate in the port that may use unsafe code.
 [lints.rust]

@@ -1749,6 +1749,7 @@ name = "poseidon-ffi"
 version = "0.1.0"
 dependencies = [
  "poseidon-core",
+ "poseidon-formats",
 ]
 
 [[package]]

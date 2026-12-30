@@ -6,8 +6,17 @@
 use std::ffi::c_void;
 
 use poseidon_core::{lzss, InStream, OutStream};
+use poseidon_formats::preproc;
 
 pub type WriteFn = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);
+
+pub type OpenFn = unsafe extern "C" fn(
+    context: *mut c_void,
+    name: *const u8,
+    name_size: usize,
+    reply: WriteFn,
+    reply_context: *mut c_void,
+) -> bool;
 
 #[repr(C)]
 pub struct StreamState {
@@ -77,13 +86,99 @@ pub unsafe extern "C" fn prs_lzss_encode(
     unsafe { write(context, out.as_bytes().as_ptr(), out.as_bytes().len()) };
 }
 
+/// A [`WriteFn`] whose context is a `Vec<u8>`.
+unsafe extern "C" fn append(context: *mut c_void, data: *const u8, size: usize) {
+    // SAFETY: the functions here that pass it on also pass a live Vec<u8>, and the caller of a
+    // WriteFn promises `size` readable bytes.
+    unsafe { (*context.cast::<Vec<u8>>()).extend_from_slice(bytes(data, size)) };
+}
+
+/// # Safety
+/// `name` and `data` must be readable for their sizes, `open` callable with `open_context`, and
+/// `write` with `write_context`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_preprocess(
+    name: *const u8,
+    name_size: usize,
+    data: *const u8,
+    size: usize,
+    relative_includes: bool,
+    open: OpenFn,
+    open_context: *mut c_void,
+    write: WriteFn,
+    write_context: *mut c_void,
+) -> i32 {
+    // SAFETY: promised by the caller.
+    let (name, data) = unsafe { (bytes(name, name_size), bytes(data, size)) };
+    let mut source = |name: &[u8]| {
+        let mut file: Vec<u8> = Vec::new();
+        let reply = (&raw mut file).cast();
+        // SAFETY: promised by the caller; `file` outlives the call.
+        unsafe { open(open_context, name.as_ptr(), name.len(), append, reply) }.then_some(file)
+    };
+    let result = if relative_includes {
+        preproc::preprocess(name, data, &mut source)
+    } else {
+        preproc::preprocess_script(name, data, &mut source)
+    };
+    let (output, error) = match result {
+        Ok(output) => (output, 0),
+        Err(error) => match error.kind.code() {
+            Some(0) => (error.output, -2),
+            code => (error.output, code.unwrap_or(-1)),
+        },
+    };
+    // SAFETY: promised by the caller; the buffer outlives the call.
+    unsafe { write(write_context, output.as_ptr(), output.len()) };
+    error
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    unsafe extern "C" fn append(context: *mut c_void, data: *const u8, size: usize) {
-        // SAFETY: the test passes a Vec<u8> as context, and `data` comes from this crate.
-        unsafe { (*context.cast::<Vec<u8>>()).extend_from_slice(bytes(data, size)) };
+    unsafe extern "C" fn open(
+        _: *mut c_void,
+        name: *const u8,
+        name_size: usize,
+        reply: WriteFn,
+        reply_context: *mut c_void,
+    ) -> bool {
+        // SAFETY: called by prs_preprocess.
+        let found = unsafe { bytes(name, name_size) } == b"cfg/a.hpp";
+        if found {
+            let text = b"#define A 1";
+            // SAFETY: as above.
+            unsafe { reply(reply_context, text.as_ptr(), text.len()) };
+        }
+        found
+    }
+
+    #[test]
+    fn preprocess_through_the_c_interface() {
+        let run = |text: &[u8], relative| {
+            let name = b"cfg/main.cpp";
+            let mut out: Vec<u8> = Vec::new();
+            // SAFETY: all pointers come from live buffers of the stated sizes.
+            let error = unsafe {
+                prs_preprocess(
+                    name.as_ptr(),
+                    name.len(),
+                    text.as_ptr(),
+                    text.len(),
+                    relative,
+                    open,
+                    std::ptr::null_mut(),
+                    append,
+                    (&raw mut out).cast(),
+                )
+            };
+            (error, out)
+        };
+        let include = b"#include \"a.hpp\"\nx = A;";
+        assert_eq!(run(include, true), (0, b"\nx = 1;".to_vec()));
+        assert_eq!(run(include, false).0, 1);
+        assert_eq!(run(b"#ifdef B\n", true).0, -2);
     }
 
     #[test]

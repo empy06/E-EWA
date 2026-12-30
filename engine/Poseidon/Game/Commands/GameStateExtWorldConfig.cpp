@@ -68,6 +68,7 @@ namespace Poseidon
 
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <Poseidon/IO/PreprocC/Preproc.h>
+#include <Poseidon/IO/PreprocC/PreprocC.hpp>
 
 #include <Poseidon/Foundation/Platform/VersionNo.h>
 
@@ -1057,6 +1058,7 @@ GameValue StringLoad(const GameState* state, GameValuePar oper1)
     return RString();
 }
 
+#if !POSEIDON_USE_RUST
 class FilePreprocessor : public Preproc
 {
   protected:
@@ -1078,12 +1080,17 @@ class FilePreprocessor : public Preproc
         }
     }
 };
+#endif
 GameValue StringPreprocess(const GameState* state, GameValuePar oper1)
 {
     RString filename = Poseidon::FindScript(oper1);
-    FilePreprocessor preproc;
     QOStream processed;
+#if POSEIDON_USE_RUST
+    if (PreprocessWithRust(processed, filename, false) == 0)
+#else
+    FilePreprocessor preproc;
     if (preproc.Process(&processed, filename))
+#endif
     {
         return RString(processed.str(), processed.pcount());
     }

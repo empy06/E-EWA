@@ -8,8 +8,55 @@
 #include <string.h>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/PoseidonRs.h>
+#endif
+
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+static bool OpenForRust(void*, const uint8_t* name, size_t nameSize, prs_write_fn reply, void* replyContext)
+{
+    const std::string filename(reinterpret_cast<const char*>(name), nameSize);
+    if (!QIFStreamB::FileExist(filename.c_str()))
+    {
+        return false;
+    }
+    QIFStreamB file;
+    file.AutoOpen(filename.c_str());
+    if (file.rest() > 0)
+    {
+        reply(replyContext, reinterpret_cast<const uint8_t*>(file.act()), file.rest());
+    }
+    return true;
+}
+
+int PreprocessWithRust(QOStream& out, const char* name, bool relativeIncludes)
+{
+    if (!QIFStreamB::FileExist(name))
+    {
+        return prStreamOpenError;
+    }
+    QIFStreamB file;
+    file.AutoOpen(name);
+    const auto write = [](void* context, const uint8_t* data, size_t size)
+    { static_cast<QOStream*>(context)->write(data, static_cast<int>(size)); };
+    return prs_preprocess(reinterpret_cast<const uint8_t*>(name), strlen(name),
+                          reinterpret_cast<const uint8_t*>(file.act()), file.rest() > 0 ? file.rest() : 0,
+                          relativeIncludes, OpenForRust, nullptr, write, &out);
+}
+
+bool CPreprocessorFunctions::Preprocess(QOStream& out, const char* name)
+{
+    if (const int error = PreprocessWithRust(out, name, true))
+    {
+        Poseidon::Foundation::ErrorMessage("Preprocessor failed on file %s - error %d.", name,
+                                           error == -2 ? static_cast<int>(prNoError) : error);
+        return false;
+    }
+    return true;
+}
+#else
 class Preprocessor : public Preproc
 {
     std::vector<std::string> _includeStack;
@@ -70,5 +117,6 @@ bool CPreprocessorFunctions::Preprocess(QOStream& out, const char* name)
     }
     return true;
 }
+#endif // POSEIDON_USE_RUST
 
 } // namespace Poseidon

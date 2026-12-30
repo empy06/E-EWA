@@ -16,6 +16,12 @@ class CPreprocessorFunctions final : public PreprocessorFunctions
     [[nodiscard]] bool Preprocess(QOStream& out, const char* name) override;
 };
 
+#if POSEIDON_USE_RUST
+// Returns 0, or what prs_preprocess returns for an error. relativeIncludes: also look for
+// included files next to the including one, as for configs but not for scripts.
+[[nodiscard]] int PreprocessWithRust(QOStream& out, const char* name, bool relativeIncludes);
+#endif
+
 } // namespace Poseidon
 
 using Poseidon::CPreprocessorFunctions;
