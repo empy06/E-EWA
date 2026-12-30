@@ -3,6 +3,8 @@
 Blender addon for importing Arma: Cold War Assault - Remastered P3D models.
 Supports both MLOD (source) and ODOL v7 (binarized) formats with textures, selections, and proxies.
 
+To make models for the engine, see the separate exporter in [io_export_p3d](io_export_p3d/README.md).
+
 ## Quick Install
 
 ### Option A: Install from ZIP
