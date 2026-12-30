@@ -9,6 +9,7 @@ mod detect;
 mod font;
 mod lzss;
 mod pbo;
+mod preproc;
 mod wave;
 mod wrp;
 
@@ -39,6 +40,9 @@ pub const OPS: &[Op] = &[
     csv::READ,
     detect::HEADER,
     detect::PATH,
+    preproc::TEXT,
+    preproc::GEN,
+    preproc::HOSTILE,
 ];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {

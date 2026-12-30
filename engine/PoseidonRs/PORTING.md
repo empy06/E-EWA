@@ -129,3 +129,4 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
 | CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
 | Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | no |
+| Config and script preprocessor | `IO/PreprocC` | `Formats::preproc` | no |
