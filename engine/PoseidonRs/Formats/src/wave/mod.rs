@@ -148,6 +148,9 @@ impl<D: AsRef<[u8]>> WaveBuffer<D> {
     }
 
     /// Size in bytes after unpacking.
+    ///
+    /// DIVERGENCE: C++ overflows an `int`, which is undefined, from 512 MiB of 4-bit or 1 GiB
+    /// of 8-bit data on. Here the size is right.
     pub const fn unpacked_size(&self) -> usize {
         match self.delta_pack {
             8 => self.size * 2,
