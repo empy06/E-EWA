@@ -5,6 +5,7 @@ use std::path::Path;
 use crate::dump::Dump;
 
 mod lzss;
+mod paramfile;
 mod pbo;
 
 pub struct Op {
@@ -20,7 +21,18 @@ pub struct Op {
     pub run: fn(input: &Path, data: &[u8], out: &mut Dump),
 }
 
-pub const OPS: &[Op] = &[lzss::DECODE, lzss::ENCODE, pbo::READ, pbo::PACK];
+pub const OPS: &[Op] = &[
+    lzss::DECODE,
+    lzss::ENCODE,
+    paramfile::TEXT,
+    paramfile::EVAL,
+    paramfile::BINARY,
+    paramfile::MERGE,
+    paramfile::EDIT,
+    paramfile::EXT,
+    pbo::READ,
+    pbo::PACK,
+];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {
     Ok(())
