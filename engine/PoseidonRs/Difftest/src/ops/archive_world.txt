@@ -1,0 +1,355 @@
+@ 1585 13 0
+type File
+E mode 1 - NONE,ARCADE
+i nextMagazineID 1
+C Radio 1 - Radio
+C Map 1 - Map
+s worldName 1
+4 addons 1
+C Landscape 1 - Landscape
+C FastVehicles 1 - FastVehicles
+C Vehicles 1 - Vehicles_
+C Animals 1 - Animals
+C Buildings 1 - Buildings
+t NearImportance 1
+t FarImportance 1
+C SensorList 1 - SensorList
+C Clock 1 - Clock
+N SimulationTimeMs 13 0
+C GameState 1 - GameState
+f actualOvercast 1
+f wantedOvercast 1
+f actualFog 1
+f wantedFog 1
+f speedOvercast 1
+f weatherTime 1
+f nextWeatherChange 1
+r playerOn 1
+l cameraOn 1
+w realPlayer 1
+C WestCenter 1 - WestCenter
+W VehiclesMap 1
+C Stats 1 - Stats
+s subdirectory 1
+s mission 1
+s filenameReal 1
+type Radio
+b audible 1
+i chatChannel 1
+type Map
+type Landscape
+i lastObjectID 1
+O Objects 1 - Objects
+type Objects
+i id 1
+s type 1
+s shape 1
+E targetSide 1 - NONE,CIV
+b pilotLight 1 0
+t fireStateDelay 1 2
+t lastShotTime 1 2
+t hideRefreshTime 1 2
+t newTargetsTime 1 2
+t trackTargetsTime 1 2
+t trackNearTargetsTime 1 2
+b landContact 1 0
+o Supply 1 - Supply
+type Supply
+f fuelCargo 1
+type FastVehicles
+O Vehicles 1 - Vehicles
+type Vehicles
+m Transform 1
+i id 1
+s type 1
+s shape 1
+v speed 1
+E targetSide 1 - NONE,CIV
+r Parent 1
+type Transform
+v pos 1
+v dir 1
+v up 1
+v aside 1
+type Vehicles_
+C VisibleNear 1 - VisibleNear
+C VisibleFar 1 - VisibleFar
+C InvisibleNear 1 - InvisibleNear
+C InvisibleFar 1 - InvisibleFar
+type VisibleNear
+O Vehicles 1 - Vehicles__
+type Vehicles__
+m Transform 1
+i id 1
+s type 1
+s shape 1
+E targetSide 1 - NONE,WEST
+3 hit 1
+f limitSpeed 1
+t fireStateDelay 1
+t lastShotTime 1
+r lastShot 1
+t hideRefreshTime 1
+t newTargetsTime 1
+t trackTargetsTime 1
+t trackNearTargetsTime 1
+b landContact 1
+b inFormation 1 1
+I Weapons 1 - Weapons
+I Magazines 1 - Magazines
+2 magazineSlots 1
+i currentWeapon 1 1
+C Brain 1 - Brain
+i sensorRowID 1
+s primaryMove 1
+s secondaryMove 1
+f moveTime 1
+f secMoveTime 1
+f ladderPosition 1
+type Transform_
+v pos 1
+v dir 1
+v up 1
+v aside 1
+type Weapons
+s name 1
+type Magazines
+s type 1
+i ammo 1
+f reload 1 0
+i id 1 0
+type Brain
+E side 1 - NONE,WEST
+i idGroup 1
+i id 1
+type VisibleFar
+type InvisibleNear
+type InvisibleFar
+type Animals
+C VisibleNear 1 - VisibleNear_
+C VisibleFar 1 - VisibleFar_
+C InvisibleNear 1 - InvisibleNear_
+C InvisibleFar 1 - InvisibleFar_
+type VisibleNear_
+type VisibleFar_
+type InvisibleNear_
+type InvisibleFar_
+type Buildings
+C VisibleNear 1 - VisibleNear__
+C VisibleFar 1 - VisibleFar__
+C InvisibleNear 1 - InvisibleNear__
+C InvisibleFar 1 - InvisibleFar__
+type VisibleNear__
+type VisibleFar__
+type InvisibleNear__
+type InvisibleFar__
+type SensorList
+I Rows 1 - Rows
+i lastUpdateRow 1
+i lastUpdateCol 1
+type Rows
+r Vehicle 1
+type Clock
+f timeInYear 1
+f changeTime 1
+f timeOfDay 1
+type GameState
+M Variables 1 - Variables
+type Variables
+s name 1
+C data 1 - data
+b readOnly 1
+type data
+i type 1
+i value 1
+type WestCenter
+O Groups 1 - Groups
+C Radio 1 - Radio__
+t lastUpdateTime 1
+E side 1 - NONE,WEST
+f friends0 1
+I Targets 1 - Targets
+i soldier 1
+t guardingValid 1
+t supportValid 1
+type Groups
+C NoTaskFSM 1 - NoTaskFSM
+I Stack 1 - Stack
+I Subgroups 1 - Subgroups
+C MainSubgroup 1 - MainSubgroup
+C Leader 1 - Leader_
+C Center 1 - Center
+C Radio 1 - Radio_
+i expensiveThinkFrac 1
+t expensiveThinkTime 1
+t checkCenterDBase 1
+t lastUpdateTime 1
+t checkTime 1
+E combatModeMinor 1 - NONE,AWARE
+t lastEnemyDetected 1
+f nearestEnemyDist2 1
+t disclosed 1
+i id 1
+s name 1
+s color 1
+I targetList 1 - targetList
+v guardPosition 1
+I Waypoints 1 - Waypoints
+f maxStrength 1
+f forceCourage 1
+f courage 1
+f threshold 1
+t thresholdValid 1
+type NoTaskFSM
+s curState 1
+t timeOut 1
+type Stack
+C Task 1 - Task
+C FSM 1 - FSM
+type Task
+v destination 1
+type FSM
+s curState 1
+t timeOut 1
+i Var0 1
+type Subgroups
+C NoTaskFSM 1 - NoTaskFSM_
+O Units 1 - Units
+C Leader 1 - Leader
+C Group 1 - Group
+E mode 1 - NONE,WAIT
+t refreshTime 1
+E formation 1 - NONE,WEDGE
+f formationCoef 1
+t formationCoefChanged 1
+v direction 1
+t directionChanged 1
+type NoTaskFSM_
+s curState 1
+t timeOut 1
+type Units
+r Person 1
+C Subgroup 1 - Subgroup
+i id 1
+C Info 1 - Info
+f ability 1
+t dangerUntil 1
+i expensiveThinkFrac 1
+t expensiveThinkTime 1
+f nearestEnemyDist2 1
+C Path 1 - Path
+f formationAngle 1
+v formationPos 1
+v watchDirection 1
+v watchDirectionHead 1
+v watchPosition 1
+o watchTarget 1 - watchTarget
+E watchMode 1 - NONE,NO
+v expPosition 1
+E state 1 - NONE,WAIT
+t delay 1
+t _fuelCriticalTime 1
+t _healthCriticalTime 1
+t _dammageCriticalTime 1
+t _ammoCriticalTime 1
+C Planner 1 - Planner
+f completedTime 1
+t waitWithPlan 1
+b noPath 1
+type Subgroup
+E side 1 - NONE,WEST
+i idGroup 1
+i index 1
+type Info
+s identityContext 1 ~
+s name 1
+s face 1
+s speaker 1
+f pitch 1 0
+type Path
+i maxIndex 1
+t searchTime 1
+type watchTarget
+E side 1 - NONE,WEST
+i idGroup 1
+i index 1
+type Planner
+V Points 1
+v destination 1
+type Leader
+E side 1 - NONE,WEST
+i idGroup 1
+i id 1
+type Group
+E side 1 - NONE,WEST
+i id 1
+type MainSubgroup
+E side 1 - NONE,WEST
+i idGroup 1
+i index 1
+type Leader_
+E side 1 - NONE,WEST
+i idGroup 1
+i id 1
+type Center
+E side 1 - NONE,WEST
+type Radio_
+b audible 1
+i chatChannel 1
+type targetList
+r idExact 1
+l idSensor 1
+C group 1 - group
+v position 1
+v posError 1 0
+E side 1 - NONE,CIV,WEST
+b sideChecked 1 1
+s type 1
+f spotability 1 0
+t spotabilityTime 1
+t accuracyTime 1
+f sideAccuracy 1 0
+t sideAccuracyTime 1
+t delay 1 2
+t delaySensor 1 2
+t lastSeen 1 2
+b isKnown 1 0
+t timeReported 1 2
+v posReported 1 0
+f subjectiveCost 1
+type group
+E side 1 - NONE,WEST
+i id 1
+type Waypoints
+v position 1
+C Effects 1 - Effects
+E showWP 1 - NONE,NEVER
+type Effects
+type Radio__
+b audible 1
+i chatChannel 1
+type Targets
+r IdExact 1
+E side 1 - NONE,WEST
+s type 1
+v realPos 1
+v pos 1
+i x 1
+i z 1
+v dir 1
+t timeSide 1
+t timeType 1
+t time 1
+type Stats
+C Mission 1 - Mission
+C Campaign 1 - Campaign
+type Mission
+t start 1
+type Campaign
+C PlayerInfo 1 - PlayerInfo
+I Kills 1 - Kills
+type PlayerInfo
+i index 1
+E rank 1 - NONE,PRIVATE
+type Kills
+s index 1
