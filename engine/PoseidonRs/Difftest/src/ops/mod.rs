@@ -16,6 +16,8 @@ mod paramfile;
 mod pbo;
 mod preproc;
 mod rtm;
+mod script;
+mod script_gen;
 mod stringtable;
 mod wave;
 mod wrp;
@@ -74,6 +76,14 @@ pub const OPS: &[Op] = &[
     preproc::GEN,
     preproc::HOSTILE,
     preproc::DEPTH,
+    script::TEXT,
+    script::GEN,
+    script::HOSTILE,
+    script::OPS,
+    script::SQS,
+    script::TOOL,
+    script::SAVE,
+    script::LOAD,
 ];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {
