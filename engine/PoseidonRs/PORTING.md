@@ -126,3 +126,9 @@ cargo test -p poseidon-core -p poseidon-formats -p poseidon-ffi
 | PBO | `IO/Streams/QBStream`, `IO/PackFiles` | `Formats::pbo` | no |
 | P3D models | `Asset/Formats/P3D`, `World/Model/Model` | `Formats::p3d` | no |
 | RTM animations | `Asset/Formats/RTM/RTMReader` | `Formats::rtm` | no |
+| Textures | `Graphics/Textures/PAADecoder`, `PAAEncoder`, `DXTCompressor` | `Formats::paa` | no |
+| Terrain worlds | `World/Terrain/WrpReader` | `Formats::wrp` | no |
+| WAV and WSS sounds | `Audio/Core/Format` | `Formats::wave` | no |
+| Bitmap fonts | `Graphics/Rendering/Draw/FontData` | `Formats::font` | no |
+| CSV | `Asset/Formats/Common/CsvReader` | `Formats::csv` | no |
+| Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | no |

@@ -4,10 +4,16 @@ use std::path::Path;
 
 use crate::dump::Dump;
 
+mod csv;
+mod detect;
+mod font;
 mod lzss;
 mod p3d;
+mod paa;
 mod pbo;
 mod rtm;
+mod wave;
+mod wrp;
 
 pub struct Op {
     /// Same name as the `ORACLE_OP` in `oracle/ops`.
@@ -22,8 +28,32 @@ pub struct Op {
     pub run: fn(input: &Path, data: &[u8], out: &mut Dump),
 }
 
-pub const OPS: &[Op] =
-    &[lzss::DECODE, lzss::ENCODE, p3d::MLOD, p3d::ODOL, pbo::READ, pbo::PACK, rtm::RTM];
+pub const OPS: &[Op] = &[
+    lzss::DECODE,
+    lzss::ENCODE,
+    pbo::READ,
+    pbo::PACK,
+    paa::PAA_INFO,
+    paa::PAA_DECODE,
+    paa::PAA_MIPMAPS,
+    paa::PAC_INFO,
+    paa::PAC_DECODE,
+    paa::PAC_MIPMAPS,
+    paa::ENCODE,
+    paa::RESIZE,
+    p3d::MLOD,
+    p3d::ODOL,
+    rtm::RTM,
+    wrp::READ,
+    wave::WAV,
+    wave::WSS,
+    wave::BUFFER,
+    font::FXY,
+    font::BUCKET,
+    csv::READ,
+    detect::HEADER,
+    detect::PATH,
+];
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {
     Ok(())
