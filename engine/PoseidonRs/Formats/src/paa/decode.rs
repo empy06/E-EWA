@@ -255,12 +255,13 @@ impl Mip {
     /// Smaller ARGB8888 mipmaps take a path that copies the data unconverted and reads the
     /// first half of each row as ARGB1555, so the picture is garbage. Kept as it is.
     ///
-    /// DIVERGENCE: that copy also writes past the end of its buffer, which can crash C++. It
-    /// reads past the data if that is too short; here that is an error.
+    /// DIVERGENCE: that copy also writes past the end of its buffer, which can crash C++. If the
+    /// data is too short it reads past the end, and the pixels are then whatever follows on the
+    /// heap; here that is an error. Only the unused half of the last row may be missing.
     fn load_argb8888_as_1555(&self, input: &mut InStream<'_>) -> Option<Vec<u8>> {
         let data_size = get_u24(input);
-        let data = input.take(data_size)?.get(..self.pixel_count() * 4)?;
-        let rows = data.chunks_exact(self.width * 4);
+        let used = self.pixel_count() * 4 - self.width * 2;
+        let rows = input.take(data_size)?.get(..used)?.chunks(self.width * 4);
         let pixels = rows.flat_map(|row| row[..self.width * 2].chunks_exact(2));
         Some(pixels.flat_map(|p| argb1555_to_rgba(u16::from_le_bytes([p[0], p[1]]))).collect())
     }

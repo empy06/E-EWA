@@ -61,9 +61,10 @@ static void Decode(const Oracle::Input& in, Oracle::Dump& out)
     DumpImage(out, DecodePAAFile(in.path));
 }
 
-// Whether `DecodePAAFileMip` would read past the end of its copy of the mipmap's data. It does so
-// for an ARGB8888 mipmap in a .paa whose data is there but too short, and the pixels are then
-// whatever follows on the heap. Finds the mipmap as the decoder does.
+// Whether `DecodePAAFileMip` would return pixels from past the end of its copy of the mipmap's
+// data. It does so for an ARGB8888 mipmap in a .paa whose data is there but too short. It uses
+// only the first half of each row, so the last half row may be missing. Finds the mipmap as the
+// decoder does.
 static bool ReadsPastData(const Oracle::Input& in, int level)
 {
     if (!in.path.ends_with(".paa") || in.data.size() < 2 || memcmp(in.data.data(), "\x88\x88", 2) != 0)
@@ -90,7 +91,7 @@ static bool ReadsPastData(const Oracle::Input& in, int level)
     mip.SeekLevel(stream);
     stream.seekg(4, QIOS::cur);
     const int size = fgeti24(stream);
-    return size < mip._w * mip._h * 4 && size <= stream.rest();
+    return size < mip._w * mip._h * 4 - mip._w * 2 && size <= stream.rest();
 }
 
 // One level for each input, picked by its bytes. The decoder can write past its pixel buffer
@@ -103,8 +104,8 @@ static void Mipmaps(const Oracle::Input& in, Oracle::Dump& out)
     {
         sum += static_cast<uint8_t>(c);
     }
-    const int levels[] = {1, 2, 3, 40};
-    const int level = levels[sum % 4];
+    const int levels[] = {1, 2, 3, 1, 2, 4, 6, 40};
+    const int level = levels[sum % 8];
     out.Int("level", level);
     DecodedImage image = DecodePAAFileMip(in.path, level);
     if (ReadsPastData(in, level))

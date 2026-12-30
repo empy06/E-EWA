@@ -78,7 +78,7 @@ fn decode_first(path: &Path, data: &[u8], out: &mut Dump) {
 fn decode_mipmaps(path: &Path, data: &[u8], out: &mut Dump) {
     // One level only: see the C++ side.
     let sum: usize = data.iter().copied().map(usize::from).sum();
-    let level = [1, 2, 3, 40][sum % 4];
+    let level = [1, 2, 3, 1, 2, 4, 6, 40][sum % 8];
     out.int("level", level as i64);
     dump_image(decode_mip(data, is_paa(path), level), out);
 }
@@ -255,21 +255,25 @@ fn textures() -> anyhow::Result<Vec<Vec<u8>>> {
     let average: (&[u8; 4], &[u8]) = (b"AVGC", &[10, 20, 30, 255]);
     let offsets = [0; 64];
     let tags = [average, (b"FLAG", &[1, 0, 0, 0]), (b"OFFS", &offsets), (b"WHAT", b"skipped")];
-    let shapes = [[(16, 8), (8, 4), (4, 2), (2, 2)], [(13, 9), (7, 5), (3, 3), (5, 2)]];
+    let shapes: [&[(usize, usize)]; 3] = [
+        &[(16, 8), (8, 4), (4, 2), (2, 2)],
+        &[(13, 9), (7, 5), (3, 3), (5, 2)],
+        &[(9, 8), (16, 16), (6, 3), (12, 5), (32, 8), (2, 7), (10, 10)],
+    ];
     let mut noise = |len: usize, values: usize| -> Vec<u8> {
         (0..len).map(|_| (rng.below(values) * 255 / (values - 1)) as u8).collect()
     };
     for shape in shapes {
         for magic in [None, Some(0x4444), Some(0x1555), Some(0x8080)] {
             let mut file = FakeFile::new(magic, &tags[..], &[]);
-            for (width, height) in shape {
+            for &(width, height) in shape {
                 file.mip(false, width, height, &lzw(&noise(width * height * 2, 16)));
             }
             seeds.push(file.finish());
         }
         for magic in [0x8888, 0xff01, 0xff02, 0xff03, 0xff04, 0xff05] {
             let mut file = FakeFile::new(Some(magic), &tags[..1], &[]);
-            for (width, height) in shape {
+            for &(width, height) in shape {
                 let blocks = width.div_ceil(4) * height.div_ceil(4);
                 let size = match magic {
                     0x8888 => width * height * 4,
@@ -290,7 +294,7 @@ fn textures() -> anyhow::Result<Vec<Vec<u8>>> {
         // The short palette leaves some indices without a colour.
         for (used, packed) in [(256, false), (256, true), (12, false), (12, true)] {
             let mut file = FakeFile::new(None, &tags[..3], &palette[..used]);
-            for (width, height) in shape {
+            for &(width, height) in shape {
                 let indices: Vec<_> =
                     (0..width * height).map(|i| (i / 3 * 7 % 16 + rng.below(2)) as u8).collect();
                 let data = if packed { lzw(&indices) } else { run_lengths(&indices, &mut rng) };
@@ -316,6 +320,12 @@ fn textures() -> anyhow::Result<Vec<Vec<u8>>> {
         let mut file = FakeFile::new(Some(magic), &[], &[]);
         file.mip(false, 8, 8, &[1; 20]);
         file.mip(false, 4, 4, &[1; 64]);
+        seeds.push(file.finish());
+    }
+    // Smaller ARGB8888 mipmaps on either side of the shortfall that C++ gets away with.
+    for missing in [2, 15, 16, 17, 18] {
+        let mut file = FakeFile::new(Some(0x8888), &[], &[]);
+        (0..7).for_each(|_| file.mip(false, 8, 8, &noise(256 - missing, 256)));
         seeds.push(file.finish());
     }
     // A 16-bit mipmap with the marker, which that loader takes for the size.

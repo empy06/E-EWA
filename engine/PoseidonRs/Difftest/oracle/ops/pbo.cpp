@@ -67,8 +67,8 @@ ORACLE_OP(pbo_read)
             out.Int("offset", info.startOffset);
             out.Int("time", info.time);
             out.Int("length", info.length);
-            if (info.compressedMagic != 0 && (info.startOffset < 0 || info.length < 0 ||
-                                              int64_t{info.startOffset} + info.length > fileSize))
+            if (info.compressedMagic != 0 &&
+                (info.startOffset < 0 || info.length < 0 || int64_t{info.startOffset} + info.length > fileSize))
             {
                 // C++ would decode uninitialised memory after the end of the file.
                 out.Int("past end", 1);
