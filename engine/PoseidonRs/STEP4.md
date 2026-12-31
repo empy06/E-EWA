@@ -4,9 +4,9 @@ How the fourth step of the port is divided, and how each piece is checked. [PORT
 for every step, and [STEP3.md](STEP3.md) how modules with state meet C++. This file adds what is different here:
 threads, time, loss, and input from strangers.
 
-**State:** N0 is done: the checks of voice packets, the fake network, and the faults it found in the C++. N4 is ported,
-reviewed and merged. N1 is ported, reviewed and merged. N2 is ported; limits are being added to the C++ before its
-review.
+**State:** round 0 and round 1 are done. N0: the checks of voice packets, the fake network, and the faults it found in
+the C++. N1 (messages), N2 (packets) and N4 (services) are ported, reviewed and merged, after faults in the C++ that
+their porters and reviewers found were fixed there first. Next is round 2: N3, N5, N6.
 
 ## What the 58,000 lines are
 
@@ -167,6 +167,20 @@ N4, services:
   All kept.
 - `atoi` out of range gives the Linux result everywhere; a double out of the range of int64 gives the smallest int64
   (`DIVERGENCE`).
+
+N2, packets:
+- Incoming data has limits that a normal connection stays far below, the same in C++ and Rust: serial numbers above
+  `MAX_SERIAL` (0x7f000000) are refused; ordered messages that wait for their predecessor may take 8 MiB, 256 bytes
+  more for each, and what comes above that counts as not received and is sent again; at most 4096 urgent messages
+  wait before a "ping" gets no answer. A chain of waiting messages is delivered without recursion, in the old order.
+- A channel left without an address by a failed reconnect stays open until its owner closes it, and then reports its
+  cancelled messages, as in C++. At shutdown, the message being sent is reported before the cancelled ones.
+- Kept: a failed reconnect keeps the address it took; `origin` is clamped to the size of the table; acknowledgement
+  statistics are truncated to 32 bits; ordered messages are always guaranteed; empty answers to pings are delivered
+  without the DUMMY flag; a resend that is cancelled loses "was sent".
+- With 0 as `ackWindow` in the settings, C++ does not get past the last entry (`DIVERGENCE`).
+- Closing a peer from one of its own callbacks waits for itself, in both.
+- The net ops do not print message ids: C++ takes them from one counter for the whole process.
 
 To be filled by the porters. Problems that others in a game could exploit are reported to the coordinator and fixed
 in both languages soon after the port of the piece, before this file describes them.

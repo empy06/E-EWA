@@ -15,7 +15,7 @@ next to it.
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
 | 3. Sound, input and graphics | 65,000 | Ported and connected; the test with the real game is due. The window, the start-up and a few parts that belong to later steps stay C++, see [STEP3.md](engine/PoseidonRs/STEP3.md) |
-| 4. Networking | 58,000 | Started, see [STEP4.md](engine/PoseidonRs/STEP4.md): services and messages are merged, packets are ported. 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
+| 4. Networking | 58,000 | Started, see [STEP4.md](engine/PoseidonRs/STEP4.md): messages, packets and services are in Rust; joining games, voice and rules are next. 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
 
@@ -101,6 +101,16 @@ All drawing is in Rust and gives the right pictures (see `ddbd76f` above). Not t
   where the 3 to 4% of `efb3fe3` come from.
 - **`--strict`** in a mission: a logged error that C++ does not log ends the game.
 
+**Networking** (from `bafbb11` on): how messages are packed and how packets are delivered now run in Rust, as do the
+server list, squad files and bans. Joining and leaving are still C++. With a Windows build that has passed:
+
+- Host a game and join it from a second copy on the same PC (or a second PC on the network), with the Rust option on
+  in both. Play ten minutes: soldiers and vehicles that move smoothly for the other player, chat, and leaving and
+  joining again.
+- The same with the dedicated server (`PoseidonServer`).
+- Voice chat between the two, if there is a microphone.
+- That the server list shows the game.
+
 Still open from earlier builds; this one will do:
 
 - **Listen to it:** clicks, gaps, and whether close sounds are missing in a firefight. Measuring does not
@@ -134,7 +144,7 @@ separate shapes for bullets and sight.
 ## Next
 
 1. The test of step 3 with the real game, see [To try next](#to-try-next).
-2. Step 4 of the port, networking, in the order of [STEP4.md](engine/PoseidonRs/STEP4.md). The groundwork is done.
+2. Step 4 of the port, networking, in the order of [STEP4.md](engine/PoseidonRs/STEP4.md). Rounds 0 and 1 are done; round 2 is next.
 3. The rest of the look at the Windows build: options pages, languages, the editor.
 4. The exporter, from what the first models showed: turn weapons by 90 degrees (the original soldiers
    hold a rifle whose barrel points along the model's left side), seats 0.4 m higher, names for
