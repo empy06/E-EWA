@@ -37,6 +37,7 @@ using Poseidon::Foundation::Time;
 // note: due to compression used most used string should be listed first
 
 using namespace Poseidon;
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 static RStringB* GetNetStrings(int& count)
 {
     static RStringB NetStrings[] = {
@@ -230,6 +231,8 @@ static IdStringTable& GetNetIdMoves()
     static IdStringTable NetIdMoves(strings, count);
     return NetIdMoves;
 }
+
+#endif // !POSEIDON_USE_RUST
 
 // Message format
 
@@ -494,6 +497,8 @@ void NetworkMessageFormat::Clear()
     _errors.Clear();
 }
 
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
+
 // val1.GetVal is called to check if we know type
 // if not, dynamic_cast will PoseidonAssert
 
@@ -604,11 +609,15 @@ float RefNetworkDataTyped<Matrix3>::CalculateError(NetworkMessageErrorType type,
     }
 }
 
+#endif // !POSEIDON_USE_RUST
+
 // specialized constructor
 template <>
 NetworkDataTyped<AutoArray<char>>::NetworkDataTyped(void* val, int size) : value((char*)val, size)
 {
 }
+
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 const int MaxAbsInt16 = 0x4000;
 // we want to have 0.5 represented exactly
@@ -921,6 +930,8 @@ float RefNetworkDataTyped<NetworkMessage>::CalculateError(NetworkMessageErrorTyp
     return errValue;
 }
 
+#endif // !POSEIDON_USE_RUST
+
 NetworkMessageFormat& MagazineNetworkInfo::CreateFormat(NetworkMessageClass cls, NetworkMessageFormat& format)
 {
     format.Add("type", NDTString, NCTDefault, DEFVALUE(RString, ""), DOC_MSG("Magazine type"));
@@ -960,6 +971,8 @@ TMError MagazineNetworkInfo::TransferMsgSimple(NetworkMessageContext& ctx)
 
     return TMOK;
 }
+
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 template <>
 float RefNetworkDataTyped<AutoArray<NetworkMessage>>::CalculateError(
@@ -1169,6 +1182,8 @@ float RefNetworkData::CalculateError(NetworkMessageErrorType type, const RefNetw
     }
 }
 
+#endif // !POSEIDON_USE_RUST
+
 NetworkDataWithFormat::NetworkDataWithFormat(NetworkDataType type, NetworkCompressionType compression,
                                              const RefNetworkData& data)
 {
@@ -1191,6 +1206,8 @@ int RefNetworkDataWithFormat::CalculateSize(NetworkCompressionType compression,
     Fail("Not implemented");
     return 0;
 }
+
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 // size calculation - simple types
 // Calculate size of serialized and compressed value
@@ -1543,3 +1560,5 @@ int RefNetworkData::CalculateSize(NetworkCompressionType compression, const Netw
             return 0;
     }
 }
+
+#endif // !POSEIDON_USE_RUST
