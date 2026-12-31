@@ -115,6 +115,28 @@ fn text_without_an_end() {
     assert_eq!(reader.text(NONE), None);
     assert_eq!(reader.byte(NONE), Some(b'a'));
     assert_eq!(reader.text(NONE), None);
+    // The next reader of the same data knows it too.
+    assert_eq!(reader.no_nul_from(), 0);
+    let mut reader = Reader::resume(b"abc", 1, reader.no_nul_from());
+    assert_eq!(reader.text(NONE), None);
+    assert_eq!((reader.pos(), reader.no_nul_from()), (1, 0));
+}
+
+#[test]
+fn fixed_sizes() {
+    let known = |kind, compression| fixed_size(kind, Compression(compression));
+    assert_eq!(known(Kind::Bool, 0), Some(1));
+    assert_eq!(known(Kind::Int, 0), Some(4));
+    assert_eq!(known(Kind::Float, 2), Some(4));
+    assert_eq!(known(Kind::Float, 4), Some(1));
+    assert_eq!(known(Kind::Matrix, 11), Some(10));
+    assert_eq!(known(Kind::Vector, 1), Some(0));
+    // These depend on the value.
+    for (kind, compression) in [(Kind::Int, 1), (Kind::Float, 7), (Kind::Text, 0), (Kind::Ids, 0)] {
+        assert_eq!(known(kind, compression), None);
+    }
+    // There is something to report about this one.
+    assert_eq!(known(Kind::Bool, 1), None);
 }
 
 #[test]

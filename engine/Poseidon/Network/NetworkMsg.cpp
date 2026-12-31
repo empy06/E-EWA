@@ -268,6 +268,9 @@ void NetworkMessageFormatBase::Init(NetworkMessageIndices* indices)
 
 void NetworkMessageFormatBase::Clear()
 {
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     _items.Clear();
     _map.Clear();
 }
@@ -423,6 +426,9 @@ NetworkMessageFormat& NetworkMessageFormatBase::CreateFormat(NetworkMessageClass
 
 TMError NetworkMessageFormatBase::TransferMsg(NetworkMessageContext& ctx)
 {
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     NET_ERROR(dynamic_cast<const IndicesMsgFormat*>(ctx.GetIndices()))
     const IndicesMsgFormat* indices = static_cast<const IndicesMsgFormat*>(ctx.GetIndices());
 
@@ -434,6 +440,9 @@ int NetworkMessageFormat::Add(const char* name, NetworkDataType type, NetworkCom
                               const RefNetworkData& defValue, const char* description, NetworkMessageErrorType errType,
                               float errCoef)
 {
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     // add to items
     int index = _items.Add();
     NetworkMessageFormatItem& item = _items[index];
@@ -461,6 +470,9 @@ int NetworkMessageFormat::Add(const char* name, NetworkDataType type, NetworkCom
                               const char* description, NetworkMessageErrorType errType, float errCoef)
 {
     NET_ERROR(defValue == 0);
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     // add to items
     int index = _items.Add();
     NetworkMessageFormatItem& item = _items[index];
@@ -496,8 +508,6 @@ void NetworkMessageFormat::Clear()
     base::Clear();
     _errors.Clear();
 }
-
-#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 // val1.GetVal is called to check if we know type
 // if not, dynamic_cast will PoseidonAssert
@@ -609,19 +619,17 @@ float RefNetworkDataTyped<Matrix3>::CalculateError(NetworkMessageErrorType type,
     }
 }
 
-#endif // !POSEIDON_USE_RUST
-
 // specialized constructor
 template <>
 NetworkDataTyped<AutoArray<char>>::NetworkDataTyped(void* val, int size) : value((char*)val, size)
 {
 }
 
-#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
-
 const int MaxAbsInt16 = 0x4000;
 // we want to have 0.5 represented exactly
 // we also want to keep some reserve range in case small overflow will occur
+
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 inline int EncodeFloat16(float x)
 {
@@ -638,11 +646,15 @@ inline int EncodeFloat16(float x)
     return r;
 }
 
+#endif // !POSEIDON_USE_RUST
+
 __forceinline float DecodeFloat16(short x)
 {
     const float coef = 1.0 / MaxAbsInt16;
     return x * coef;
 }
+
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 void EncodedMatrix3::Encode(const Matrix3& m)
 {
@@ -710,6 +722,8 @@ void EncodedMatrix3::Decode(Matrix4& m) const
 
     m.SetDirectionAndUp(dir, up);
 }
+
+#endif // !POSEIDON_USE_RUST
 
 Vector3 EncodedMatrix3::DirectionUp() const
 {
@@ -930,8 +944,6 @@ float RefNetworkDataTyped<NetworkMessage>::CalculateError(NetworkMessageErrorTyp
     return errValue;
 }
 
-#endif // !POSEIDON_USE_RUST
-
 NetworkMessageFormat& MagazineNetworkInfo::CreateFormat(NetworkMessageClass cls, NetworkMessageFormat& format)
 {
     format.Add("type", NDTString, NCTDefault, DEFVALUE(RString, ""), DOC_MSG("Magazine type"));
@@ -971,8 +983,6 @@ TMError MagazineNetworkInfo::TransferMsgSimple(NetworkMessageContext& ctx)
 
     return TMOK;
 }
-
-#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 template <>
 float RefNetworkDataTyped<AutoArray<NetworkMessage>>::CalculateError(
@@ -1181,8 +1191,6 @@ float RefNetworkData::CalculateError(NetworkMessageErrorType type, const RefNetw
             return 0;
     }
 }
-
-#endif // !POSEIDON_USE_RUST
 
 NetworkDataWithFormat::NetworkDataWithFormat(NetworkDataType type, NetworkCompressionType compression,
                                              const RefNetworkData& data)

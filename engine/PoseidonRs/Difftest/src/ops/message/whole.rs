@@ -9,6 +9,9 @@ use crate::dump::Dump;
 /// What `message_formats` says about `GMsgFormats`.
 const GAME: &str = include_str!("formats.txt");
 
+/// `NMTMessages`
+const MESSAGES: i32 = 3;
+
 /// `NMTMagazine`
 const MAGAZINE: usize = 108;
 
@@ -213,7 +216,7 @@ fn describe(values: &mut Values, table: &Table, entry: &Entry) -> String {
     }
 }
 
-fn read(bytes: &[u8], table: &Table, format: usize, out: &mut Dump) {
+fn read_message(reader: &mut Reader, table: &Table, format: usize) -> String {
     // The format, and those of messages in it.
     let mut formats = vec![format];
     let (mut items, mut ends) = (Vec::new(), Vec::new());
@@ -234,12 +237,17 @@ fn read(bytes: &[u8], table: &Table, format: usize, out: &mut Dump) {
         ends.push(items.len() as u32);
         done += 1;
     }
-    let mut reader = Reader::new(bytes, 0);
     let mut values = Vec::new();
-    decode(&mut reader, &Formats { items: &items, ends: &ends }, &mut values);
+    decode(reader, &Formats { items: &items, ends: &ends }, &mut values);
     let mut values = values.into_iter();
-    out.text("read", describe_message(&mut values, table, format).as_bytes());
+    let text = describe_message(&mut values, table, format);
     assert!(values.next().is_none());
+    text
+}
+
+fn read(bytes: &[u8], table: &Table, format: usize, out: &mut Dump) {
+    let mut reader = Reader::new(bytes, 0);
+    out.text("read", read_message(&mut reader, table, format).as_bytes());
     out.int("pos", reader.pos() as i64);
     note_problems(&mut reader.problems, out);
 }
@@ -327,8 +335,11 @@ fn with_checksum(values: &Flat) -> Vec<u8> {
     writer.data
 }
 
-fn steps(script: &mut Script, table: &Table, types: usize, out: &mut Dump) {
-    while !script.done() {
+fn steps(script: &mut Script, table: &Table, types: usize, most: usize, out: &mut Dump) {
+    for _ in 0..most {
+        if script.done() {
+            break;
+        }
         let format = usize::from(script.byte()) % types;
         let start = script.pos;
         let a = make_message(script, table, format);
@@ -360,8 +371,7 @@ fn steps(script: &mut Script, table: &Table, types: usize, out: &mut Dump) {
         out.text("packet", hex(&packet).as_bytes());
         out.int("packet size", packet.len() as i64 - 4);
         let head = [
-            // `NMTMessages`
-            (Value::Int(3), Compression::SMALL_UNSIGNED),
+            (Value::Int(MESSAGES), Compression::SMALL_UNSIGNED),
             (Value::Time(9), Compression::NONE),
             (Value::Count(2), Compression::NONE),
             kind,
@@ -401,33 +411,101 @@ fn steps(script: &mut Script, table: &Table, types: usize, out: &mut Dump) {
 
 pub fn game(_: &Path, data: &[u8], out: &mut Dump) {
     let table = game_formats();
-    steps(&mut Script::new(data.to_vec()), &table, table.len(), out);
+    steps(&mut Script::new(data.to_vec()), &table, table.len(), usize::MAX, out);
 }
 
 pub fn any(_: &Path, data: &[u8], out: &mut Dump) {
     let script = &mut Script::new(data.to_vec());
     let mut table = game_formats();
     const TYPES: u8 = 4;
-    for format in 0..TYPES {
-        let count = script.below(12);
-        let mut entry = || {
-            let mut kind = Kind::from_code(script.below(17).into()).expect("a kind");
-            if format == TYPES - 1 && matches!(kind, Kind::Object | Kind::Objects) {
-                kind = Kind::Int;
-            }
-            let compression = script.below(32);
-            let compression = if compression < 14 { compression } else { compression % 3 };
-            let nested =
-                if format < TYPES - 1 { format + 1 + script.below(TYPES - 1 - format) } else { 0 };
-            let measure =
-                if script.below(4) == 0 { 0 } else { make_measure(script, kind, nested.into()) };
-            let coef = (1.0 + f32::from(script.byte())) / 16.0;
-            Entry { kind, compression: compression.into(), nested: nested.into(), measure, coef }
-        };
-        let entries = (0..count).map(|_| entry()).collect();
-        table[usize::from(format)] = entries;
+    while !script.done() {
+        for format in 0..TYPES {
+            let count = script.below(12);
+            let mut entry = || {
+                let mut kind = Kind::from_code(script.below(17).into()).expect("a kind");
+                if format == TYPES - 1 && matches!(kind, Kind::Object | Kind::Objects) {
+                    kind = Kind::Int;
+                }
+                let compression = script.below(32);
+                let compression = if compression < 14 { compression } else { compression % 3 };
+                let nested = if format < TYPES - 1 {
+                    format + 1 + script.below(TYPES - 1 - format)
+                } else {
+                    0
+                };
+                let measure = if script.below(4) == 0 {
+                    0
+                } else {
+                    make_measure(script, kind, nested.into())
+                };
+                let coef = (1.0 + f32::from(script.byte())) / 16.0;
+                Entry {
+                    kind,
+                    compression: compression.into(),
+                    nested: nested.into(),
+                    measure,
+                    coef,
+                }
+            };
+            let entries = (0..count).map(|_| entry()).collect();
+            table[usize::from(format)] = entries;
+        }
+        steps(script, &table, TYPES.into(), 3, out);
     }
-    steps(script, &table, TYPES.into(), out);
+}
+
+/// `DecodeMessage`: the messages of a packet up to the first one that has no type or format.
+fn read_packet(reader: &mut Reader, table: &Table, size: usize, out: &mut Dump) -> Option<()> {
+    let mut kind = reader.int(Compression::SMALL_UNSIGNED)?;
+    let time = reader.time(Compression::NONE)?;
+    let packet = kind == MESSAGES;
+    let count = if packet { reader.int(Compression::SMALL_UNSIGNED)? } else { 1 };
+    if packet && !decode_count_fits(count, size - reader.pos()) {
+        return None;
+    }
+    for _ in 0..count {
+        if packet {
+            kind = reader.int(Compression::SMALL_UNSIGNED)?;
+        }
+        let format = usize::try_from(kind).ok().filter(|&format| format < table.len())?;
+        let text = read_message(reader, table, format);
+        out.text("message", format!("{format}@{time}{text}").as_bytes());
+    }
+    Some(())
+}
+
+pub fn packet(_: &Path, data: &[u8], out: &mut Dump) {
+    let script = &mut Script::new(data.to_vec());
+    let table = game_formats();
+    let mut read = |bytes: &[u8]| {
+        let mut reader = Reader::new(bytes, 0);
+        read_packet(&mut reader, &table, bytes.len(), out);
+        out.int("pos", reader.pos() as i64);
+        note_problems(&mut reader.problems, out);
+    };
+    while !script.done() {
+        let count = usize::from(2 + script.below(6));
+        let mut values = Vec::new();
+        for _ in 0..count {
+            let format = usize::from(script.byte()) % table.len();
+            values.push((Value::Int(format as i32), Compression::SMALL_UNSIGNED));
+            let message = make_message(script, &table, format);
+            flatten_all(&message, &table, format, &mut values);
+        }
+        let head = [
+            (Value::Int(MESSAGES), Compression::SMALL_UNSIGNED),
+            (Value::Time(script.int()), Compression::NONE),
+            (Value::Count(count), Compression::NONE),
+        ];
+        let mut bytes = with_checksum(&[&head[..], &values].concat());
+        read(&bytes);
+
+        let end = script.bits() as usize % (bytes.len() + 1);
+        bytes[end..].iter_mut().filter(|byte| **byte == 0).for_each(|byte| *byte = 1);
+        read(&bytes);
+        script.damage(&mut bytes);
+        read(&bytes);
+    }
 }
 
 pub fn bytes(_: &Path, data: &[u8], out: &mut Dump) {

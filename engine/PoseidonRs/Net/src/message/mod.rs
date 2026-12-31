@@ -27,7 +27,7 @@ pub use error::{Field, Measure, Mistakes};
 pub use names::Names;
 pub use read::{decode, Formats, Item, Reader, Sink};
 pub use rotation::Rotation;
-pub use size::size;
+pub use size::{fixed_size, size};
 pub use write::Writer;
 
 use poseidon_core::math::{Matrix3, Vector3};

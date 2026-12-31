@@ -68,7 +68,11 @@ extern "C"
         uint16_t format; /* for nested messages, where in the list it is; UINT16_MAX if there is none */
     } prs_message_item;
 
-    /* Reads a message from *pos on. The first format is its own, the others are those of nested ones;
+    /* The size of all values of this item, or -1 if that depends on the value: then prs_message_size says it. */
+    int32_t prs_message_item_size(prs_message_item item);
+
+    /* Reads a message from *pos on. No string ends at or after *no_nul_from: SIZE_MAX if that is not known yet.
+     * Keep it for the next call with the same data. The first format is its own, the others are those of nested ones;
      * ends[i] says where the items of format i end. read gets an array of uint32_t once. In it are for
      *   numbers:             their bits; vectors, matrices and ids have several (see above)
      *   text:                0 for none, or 1 and where it starts in data, or 2 or 3 and the number of a
@@ -78,17 +82,17 @@ extern "C"
      *   nested messages:     0 for none, or 1 and the values
      *   NDTData:             0 for none, or 1, kind, compression and the value. That is the number of the
      *                        format for nested messages */
-    void prs_message_read(const uint8_t* data, size_t size, size_t* pos, const prs_message_item* items,
-                          const uint32_t* ends, size_t formats, prs_write_fn read, void* context,
-                          prs_message_problem_fn problem);
+    void prs_message_read(const uint8_t* data, size_t size, size_t* pos, size_t* no_nul_from,
+                          const prs_message_item* items, const uint32_t* ends, size_t formats, prs_write_fn read,
+                          void* context, prs_message_problem_fn problem);
 
     /* The kind of a single char, for prs_message_get. */
 #define PRS_KIND_BYTE 17
 
     /* A single value that is not an array, like the words of prs_message_read. Those that cannot be read
      * do not change. */
-    bool prs_message_get(const uint8_t* data, size_t size, size_t* pos, uint8_t kind, uint8_t compression,
-                         uint32_t* words, prs_message_problem_fn problem);
+    bool prs_message_get(const uint8_t* data, size_t size, size_t* pos, size_t* no_nul_from, uint8_t kind,
+                         uint8_t compression, uint32_t* words, prs_message_problem_fn problem);
 
     typedef struct prs_message_field
     {
@@ -107,7 +111,8 @@ extern "C"
 
     /* The difference of two states of the first field, without its coef. The values are as for
      * prs_message_write, but there are none for sentences, NDTData and arrays of messages, except
-     * magazines: a count and for each the ammunition, creator and id. */
+     * magazines: a count and for each the ammunition, creator and id. The game does not use this: it still compares
+     * single items, for which a call costs more than the comparison. */
     float prs_message_error(const prs_message_field* fields, size_t count, const prs_message_value* a, size_t size_a,
                             const prs_message_value* b, size_t size_b, float time, prs_message_mistakes* mistakes);
 
@@ -119,7 +124,6 @@ extern "C"
     /* EncodedMatrix3, which is rotation. A matrix is its three axes, up the second and direction the third. */
     void prs_rotation_encode(const float matrix[9], void* rotation, prs_message_problem_fn problem);
     void prs_rotation_decode(const void* rotation, float matrix[9]);
-    void prs_rotation_axes(const void* rotation, float up[3], float direction[3]);
 
 #ifdef __cplusplus
 }

@@ -3,7 +3,7 @@
 #include <Poseidon/Core/Global.hpp>
 
 // Whole messages: random values as bytes, their size, damaged bytes as values, and the difference
-// of two states.
+// of two states. Also packets of several.
 
 namespace Oracle
 {
@@ -18,12 +18,13 @@ class Component : public NetworkComponent
     {
         return type < 0 || type >= NMTN ? nullptr : GMsgFormats[type];
     }
-    void OnMessage(int, NetworkMessage*, NetworkMessageType) override {}
+    void OnMessage(int, NetworkMessage* message, NetworkMessageType type) override;
     void OnSimulate() override {}
     unsigned CleanUpMemory() override { return 0; }
     const char* GetDebugName() const override { return "oracle"; }
     bool DXSendMsg(int, NetworkMessageRaw& raw, DWORD&, NetMsgFlags) override
     {
+        packet.assign(raw.GetData(), raw.GetSize());
         sent = Hex(raw.GetData(), raw.GetSize());
         return true;
     }
@@ -31,10 +32,12 @@ class Component : public NetworkComponent
     void EnqueueMsgNonGuaranteed(int, NetworkMessage*, NetworkMessageType) override {}
     NetworkObject* GetObject(NetworkId&) override { return nullptr; }
 
-    std::string sent;
+    std::string packet, sent; // the same as bytes and in hexadecimal
+    std::vector<std::string> received;
 
     using NetworkComponent::CalculateMessageSize;
     using NetworkComponent::CalculateMsgSize;
+    using NetworkComponent::DecodeMessage;
     using NetworkComponent::DecodeMsg;
     using NetworkComponent::EncodeMsg;
     using NetworkComponent::SendMsgQueue;
@@ -265,6 +268,23 @@ std::string Describe(const NetworkMessage& message, int type)
     return text + "}";
 }
 
+void Component::OnMessage(int, NetworkMessage* message, NetworkMessageType type)
+{
+    received.push_back(std::to_string(type) + "@" + Describe(message->time.toInt()) + Describe(*message, type));
+}
+
+void ReadPacket(std::string bytes, Dump& out)
+{
+    NetworkMessageRaw raw(bytes.data(), static_cast<int>(bytes.size()));
+    Component& component = GetComponent();
+    component.received.clear();
+    component.DecodeMessage(1, raw);
+    for (const std::string& message : component.received)
+        out.Text("message", message);
+    out.Int("pos", raw.GetPos());
+    Errors::Get().Note(out);
+}
+
 void Read(std::string bytes, int type, Dump& out)
 {
     NetworkMessageRaw raw(bytes.data(), static_cast<int>(bytes.size()));
@@ -291,11 +311,11 @@ void NoteSorted(Dump& out)
     Errors::Get().Note(out);
 }
 
-void Steps(Script& script, int types, Dump& out)
+void Steps(Script& script, int types, int most, Dump& out)
 {
     Component& component = GetComponent();
     Errors::Get().lines.clear();
-    while (!script.Done())
+    for (; most > 0 && !script.Done(); most--)
     {
         const int type = script.Byte() % types;
         NetworkMessageFormat* format = GMsgFormats[type];
@@ -384,34 +404,71 @@ ORACLE_OP(message_formats)
 ORACLE_OP(message_game)
 {
     Script script(in.data);
-    Steps(script, NMTN, out);
+    Steps(script, NMTN, INT_MAX, out);
 }
 
-// Formats that the script makes up take the place of the first ones.
+// Formats that the script makes up take the place of the first ones, and change after some messages.
 ORACLE_OP(message_any)
 {
     GetComponent();
     Script script(in.data);
     constexpr int types = 4;
-    for (int type = 0; type < types; type++)
+    static NetworkMessageFormat formats[types];
+    while (!script.Done())
     {
-        NetworkMessageFormat* format = new NetworkMessageFormat;
-        for (int i = script.Below(12); i > 0; i--)
+        for (int type = 0; type < types; type++)
         {
-            NetworkMessageFormatItem item;
-            item.type = static_cast<NetworkDataType>(script.Below(NDTData + 1));
-            if (type == types - 1 && (item.type == NDTObject || item.type == NDTObjectArray))
-                item.type = NDTInteger;
-            const int compression = script.Below(32);
-            item.compression = static_cast<NetworkCompressionType>(compression < 14 ? compression : compression % 3);
-            item.defValue = RefNetworkDataTyped<int>(type < types - 1 ? type + 1 + script.Below(types - 1 - type) : 0);
-            const NetworkMessageErrorType measure = script.Below(4) == 0 ? ET_NONE : MakeMeasure(script, item);
-            const float coef = (1 + script.Byte()) / 16.0f;
-            format->Add("item", item.type, item.compression, item.defValue, "", measure, coef);
+            NetworkMessageFormat* format = &formats[type];
+            format->Clear();
+            for (int i = script.Below(12); i > 0; i--)
+            {
+                NetworkMessageFormatItem item;
+                item.type = static_cast<NetworkDataType>(script.Below(NDTData + 1));
+                if (type == types - 1 && (item.type == NDTObject || item.type == NDTObjectArray))
+                    item.type = NDTInteger;
+                const int compression = script.Below(32);
+                item.compression =
+                    static_cast<NetworkCompressionType>(compression < 14 ? compression : compression % 3);
+                item.defValue =
+                    RefNetworkDataTyped<int>(type < types - 1 ? type + 1 + script.Below(types - 1 - type) : 0);
+                const NetworkMessageErrorType measure = script.Below(4) == 0 ? ET_NONE : MakeMeasure(script, item);
+                const float coef = (1 + script.Byte()) / 16.0f;
+                format->Add("item", item.type, item.compression, item.defValue, "", measure, coef);
+            }
+            GMsgFormats[type] = format;
         }
-        GMsgFormats[type] = format;
+        Steps(script, types, 3, out);
     }
-    Steps(script, types, out);
+}
+
+// Packets of several messages, some of whose strings may not end.
+ORACLE_OP(message_packet)
+{
+    Component& component = GetComponent();
+    Errors::Get().lines.clear();
+    Script script(in.data);
+    while (!script.Done())
+    {
+        NetworkMessageQueue queue;
+        for (int i = 2 + script.Below(6); i > 0; i--)
+        {
+            NetworkMessageQueueItem& item = queue[queue.Add()];
+            const int type = script.Byte() % NMTN;
+            item.type = static_cast<NetworkMessageType>(type);
+            item.msg = new NetworkMessage(MakeMessage(script, type));
+        }
+        Glob.time = Time(script.Int());
+        component.SendMsgQueue(1, queue, 0, queue.Size(), NMFNone);
+        Errors::Get().lines.clear();
+        std::string bytes = component.packet;
+        ReadPacket(bytes, out);
+
+        const size_t end = script.Bits() % (bytes.size() + 1);
+        std::replace(bytes.begin() + end, bytes.end(), '\0', '\1');
+        ReadPacket(bytes, out);
+        script.Damage(bytes);
+        ReadPacket(bytes, out);
+    }
 }
 
 // Bytes that are no message at all.

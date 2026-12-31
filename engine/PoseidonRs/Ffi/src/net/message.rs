@@ -149,6 +149,14 @@ pub unsafe extern "C" fn prs_message_size(
     sum
 }
 
+/// -1 if it depends on the value.
+#[no_mangle]
+pub extern "C" fn prs_message_item_size(item: Item) -> i32 {
+    let kind = Kind::from_code(item.kind.into());
+    kind.map_or(Some(0), |kind| fixed_size(kind, Compression(item.compression.into())))
+        .unwrap_or(-1)
+}
+
 /// The words `prs_message_read` gives to C++.
 struct Words<'a> {
     words: Vec<u32>,
@@ -166,6 +174,8 @@ fn vector_words(value: Vector3) -> [u32; 3] {
 }
 
 impl<'a> Sink<'a> for Words<'a> {
+    // Nearly nothing is left of it where the kind of value is known.
+    #[inline(always)]
     fn add(&mut self, value: Value<'a>) {
         match value {
             Value::Nothing => self.words.push(0),
@@ -204,6 +214,7 @@ pub unsafe extern "C" fn prs_message_read(
     data: *const u8,
     size: usize,
     pos: &mut usize,
+    no_nul_from: &mut usize,
     items: *const Item,
     ends: *const u32,
     formats: usize,
@@ -218,10 +229,10 @@ pub unsafe extern "C" fn prs_message_read(
         let items = if count == 0 { &[] } else { std::slice::from_raw_parts(items, count) };
         (bytes(data, size), Formats { items, ends })
     };
-    let mut reader = Reader::new(data, *pos);
+    let mut reader = Reader::resume(data, *pos, *no_nul_from);
     let mut words = Words { words: WORDS.take(), data };
     decode(&mut reader, &formats, &mut words);
-    *pos = reader.pos();
+    (*pos, *no_nul_from) = (reader.pos(), reader.no_nul_from());
     let mut words = words.words;
     // SAFETY: promised by the caller; the words are not changed meanwhile.
     unsafe { read(context, words.as_ptr().cast(), words.len() * size_of::<u32>()) };
@@ -240,6 +251,7 @@ pub unsafe extern "C" fn prs_message_get(
     data: *const u8,
     size: usize,
     pos: &mut usize,
+    no_nul_from: &mut usize,
     kind: u8,
     compression: u8,
     words: *mut u32,
@@ -247,7 +259,7 @@ pub unsafe extern "C" fn prs_message_get(
 ) -> bool {
     // SAFETY: promised by the caller.
     let data = unsafe { bytes(data, size) };
-    let mut reader = Reader::new(data, *pos);
+    let mut reader = Reader::resume(data, *pos, *no_nul_from);
     let compression = Compression(compression.into());
     let word = |value: Option<u32>| {
         // SAFETY: the caller has at least one.
@@ -275,7 +287,7 @@ pub unsafe extern "C" fn prs_message_get(
         }
         _ => word(reader.byte(compression).map(u32::from)),
     };
-    *pos = reader.pos();
+    (*pos, *no_nul_from) = (reader.pos(), reader.no_nul_from());
     report(&reader.problems, problem);
     done
 }
@@ -336,14 +348,4 @@ pub extern "C" fn prs_rotation_encode(
 #[no_mangle]
 pub extern "C" fn prs_rotation_decode(rotation: &Rotation, matrix: &mut Matrix3) {
     *matrix = rotation.matrix();
-}
-
-#[no_mangle]
-pub extern "C" fn prs_rotation_axes(
-    rotation: &Rotation,
-    up: &mut Vector3,
-    direction: &mut Vector3,
-) {
-    *up = rotation.direction_up();
-    *direction = rotation.direction();
 }

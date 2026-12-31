@@ -26,6 +26,7 @@ pub const OPS: &[Op] = &[
     },
     op("message_game", whole::game),
     op("message_any", whole::any),
+    op("message_packet", whole::packet),
     op("message_bytes", whole::bytes),
     op("message_single", single::values),
     Op {

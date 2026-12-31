@@ -1,9 +1,9 @@
 use std::f32::consts::PI;
 
-use poseidon_core::math::round;
+use poseidon_core::math::{round, Matrix3, Vector3};
 
 use super::write::sign_last;
-use super::{Compression, Names, Problem, Value};
+use super::{Compression, Id, Kind, Names, Problem, Value};
 
 /// `CalculateSize`: how many bytes [`Writer::put`](super::Writer::put) would write. For floats of a
 /// range it is what they would take if they were compressed, which they are not. Of what has no such
@@ -43,6 +43,25 @@ pub fn size(value: &Value, compression: Compression, problems: &mut Vec<Problem>
         Value::Count(n) => count(n),
         Value::Data(kind, compression) => unsigned(kind as u32) + unsigned(compression.0 as u32),
     }
+}
+
+/// The size that all values of this kind have, unless it depends on the value or there is something
+/// to report.
+pub fn fixed_size(kind: Kind, compression: Compression) -> Option<i32> {
+    let value = match (kind, compression) {
+        (Kind::Bool, _) => Value::Bool(false),
+        (Kind::Int, Compression::NONE) => Value::Int(0),
+        (Kind::Float, Compression::FLOAT_MOSTLY_0_TO_1 | Compression::FLOAT_ANGLE) => return None,
+        (Kind::Float, _) => Value::Float(0.0),
+        (Kind::Time, _) => Value::Time(0),
+        (Kind::Vector, _) => Value::Vector(Vector3::default()),
+        (Kind::Matrix, _) => Value::Matrix(Matrix3::default()),
+        (Kind::Id, _) => Value::Id(Id::default()),
+        _ => return None,
+    };
+    let mut problems = Vec::new();
+    let size = size(&value, compression, &mut problems);
+    problems.is_empty().then_some(size)
 }
 
 fn sum<T>(values: &[T], size: impl FnMut(&T) -> i32) -> i32 {

@@ -14,7 +14,12 @@ pub struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     pub fn new(data: &'a [u8], pos: usize) -> Self {
-        Self { data, pos: pos.min(data.len()), no_nul_from: data.len(), problems: Vec::new() }
+        Self::resume(data, pos, usize::MAX)
+    }
+
+    /// Goes on where another reader of `data` stopped, with its [`Self::no_nul_from`].
+    pub fn resume(data: &'a [u8], pos: usize, no_nul_from: usize) -> Self {
+        Self { data, pos: pos.min(data.len()), no_nul_from, problems: Vec::new() }
     }
 
     pub fn data(&self) -> &'a [u8] {
@@ -25,16 +30,22 @@ impl<'a> Reader<'a> {
         self.pos
     }
 
+    pub fn no_nul_from(&self) -> usize {
+        self.no_nul_from
+    }
+
     fn remaining(&self) -> usize {
         self.data.len() - self.pos
     }
 
+    #[inline]
     fn take(&mut self, size: usize) -> Option<&'a [u8]> {
         let bytes = self.data[self.pos..].get(..size)?;
         self.pos += size;
         Some(bytes)
     }
 
+    #[inline]
     fn array<const N: usize>(&mut self) -> Option<[u8; N]> {
         self.take(N)?.try_into().ok()
     }
@@ -48,22 +59,26 @@ impl<'a> Reader<'a> {
         }
     }
 
+    #[cold]
     fn unsupported<T>(&mut self, compression: Compression) -> Option<T> {
         self.problems.push(Problem::Unsupported(compression));
         None
     }
 
     /// Any byte but 0 is true.
+    #[inline]
     pub fn bool(&mut self, compression: Compression) -> Option<bool> {
         self.byte(compression).map(|byte| byte != 0)
     }
 
+    #[inline]
     pub fn byte(&mut self, compression: Compression) -> Option<u8> {
         self.plain(compression)?;
         self.array().map(|[byte]| byte)
     }
 
     /// Bits that do not fit are ignored, as is a number that does not end.
+    #[inline]
     fn unsigned(&mut self) -> Option<u32> {
         let mut value = 0;
         let mut shift = 0;
@@ -79,12 +94,14 @@ impl<'a> Reader<'a> {
         }
     }
 
+    #[inline]
     fn signed(&mut self) -> Option<i32> {
         let value = self.unsigned()?;
         let number = (value >> 1) as i32;
         Some(if value & 1 == 0 { number } else { -number })
     }
 
+    #[inline]
     pub fn int(&mut self, compression: Compression) -> Option<i32> {
         match compression {
             Compression::NONE => self.array().map(i32::from_le_bytes),
@@ -94,6 +111,7 @@ impl<'a> Reader<'a> {
         }
     }
 
+    #[inline]
     pub fn float(&mut self, compression: Compression) -> Option<f32> {
         if compression.is_plain_float() {
             self.array().map(f32::from_le_bytes)
@@ -131,6 +149,7 @@ impl<'a> Reader<'a> {
         }
     }
 
+    #[inline]
     pub fn time(&mut self, compression: Compression) -> Option<i32> {
         self.plain(compression)?;
         self.array().map(i32::from_le_bytes)
@@ -166,6 +185,7 @@ impl<'a> Reader<'a> {
             && self.floats([&mut aside.z, &mut up.z, &mut direction.z])
     }
 
+    #[inline]
     pub fn id(&mut self, value: &mut Id, compression: Compression) -> bool {
         let mut int = |value: &mut i32| match self.int(Compression::NONE) {
             Some(number) => {
@@ -288,6 +308,7 @@ fn data<'a>(reader: &mut Reader<'a>, to: &mut impl Sink<'a>) {
     }
 }
 
+#[inline(always)]
 fn value<'a>(
     reader: &mut Reader<'a>,
     kind: Kind,
@@ -310,11 +331,7 @@ fn value<'a>(
             reader.matrix(&mut value, compression);
             to.add(Value::Matrix(value));
         }
-        Kind::Id => {
-            let mut value = Id::default();
-            reader.id(&mut value, compression);
-            to.add(Value::Id(value));
-        }
+        Kind::Id => to.add(id(reader, compression)),
         Kind::Bytes => {
             let count = reader.count();
             if compression.is_plain() {
@@ -324,9 +341,13 @@ fn value<'a>(
                 to.add(Value::ZeroBytes(count));
             }
         }
-        Kind::Ints => array(reader, Kind::Int, compression, to),
-        Kind::Floats => array(reader, Kind::Float, compression, to),
-        Kind::Ids => array(reader, Kind::Id, compression, to),
+        Kind::Ints => {
+            array(reader, to, |r| Value::Int(r.int(compression).unwrap_or_default()));
+        }
+        Kind::Floats => {
+            array(reader, to, |r| Value::Float(r.float(compression).unwrap_or_default()));
+        }
+        Kind::Ids => array(reader, to, |reader| id(reader, compression)),
         Kind::Texts => {
             let count = reader.count();
             to.add(Value::Count(count));
@@ -355,13 +376,18 @@ fn value<'a>(
     }
 }
 
+fn id<'a>(reader: &mut Reader, compression: Compression) -> Value<'a> {
+    let mut id = Id::default();
+    reader.id(&mut id, compression);
+    Value::Id(id)
+}
+
 fn array<'a>(
     reader: &mut Reader<'a>,
-    kind: Kind,
-    compression: Compression,
     to: &mut impl Sink<'a>,
+    element: impl Fn(&mut Reader<'a>) -> Value<'a>,
 ) {
     let count = reader.count();
     to.add(Value::Count(count));
-    (0..count).for_each(|_| value(reader, kind, compression, to));
+    (0..count).for_each(|_| to.add(element(reader)));
 }
