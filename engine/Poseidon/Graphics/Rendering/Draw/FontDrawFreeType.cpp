@@ -15,6 +15,10 @@
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
@@ -144,6 +148,24 @@ void Engine::DrawTextFreeType3D(Vector3Par pos, Vector3Par up, Vector3Par dir, C
     // so pixels_per_world = Height / (2 * cTop * z) — no cNear factor.
     Camera* cam = GScene->GetCamera();
     float dist = (pos - cam->Position()).Size();
+#if POSEIDON_USE_RUST
+    prs_text_view view{Width(), Height(), cam->Left(), cam->Top(), {}, {}};
+    const Matrix4 inverse = cam->GetInvTransform();
+    for (int i = 0; i < 3; i++)
+    {
+        for (int axis = 0; axis < 3; axis++)
+        {
+            view.inverse[axis][i] = inverse(i, axis);
+            view.transform[axis][i] = cam->Transform()(i, axis);
+        }
+        view.inverse[3][i] = inverse.Position()[i];
+        view.transform[3][i] = cam->Position()[i];
+    }
+    float sizeHEq = prs_text_space_scale(&view, dist, up.Size(), font->MaxHeight());
+    float snapped[] = {pos.X(), pos.Y(), pos.Z()};
+    prs_text_snap(&view, snapped);
+    const Vector3 posSnapped(snapped[0], snapped[1], snapped[2]);
+#else
     if (dist < 0.01f)
         dist = 0.01f;
     float cTop = cam->Top();
@@ -173,6 +195,7 @@ void Engine::DrawTextFreeType3D(Vector3Par pos, Vector3Par up, Vector3Par dir, C
             posSnapped = pos + cam->Rotate(localDelta);
         }
     }
+#endif
 
     int pixelSize = font->FTPixelSizeForSizeH(sizeHEq);
     float renderScale = static_cast<float>(font->FTReferencePx()) / static_cast<float>(pixelSize);
@@ -242,6 +265,41 @@ void Engine::DrawTextFreeType3D(Vector3Par pos, Vector3Par up, Vector3Par dir, C
 
     Vector3 normal = dir.CrossProduct(up).Normalized();
 
+#if POSEIDON_USE_RUST
+    std::vector<prs_text_quad> pixels;
+    pixels.reserve(quads.size());
+    for (const auto& q : quads)
+    {
+        pixels.push_back({q.x, q.y, q.w, q.h, q.u0, q.v0, q.u1, q.v1, q.atlasPage});
+    }
+    const prs_text_plane plane{{up.X(), up.Y(), up.Z()}, {dir.X(), dir.Y(), dir.Z()}, {x1c, y1c, x2c, y2c}};
+    Rust::Reply reply;
+    prs_text_clip(pixels.data(), pixels.size(), invMH, &plane, Rust::Reply::Write, &reply);
+    std::vector<prs_text_space_letter> letters;
+    reply.Array(letters);
+    const float area = dir.CrossProduct(up).Size();
+    for (const prs_text_space_letter& letter : letters)
+    {
+        const int page = pixels[letter.index].page;
+        if (page >= static_cast<int>(textures.size()) || !textures[page])
+            continue;
+        Texture* texture = textures[page].GetRef();
+        const float uvArea = (letter.right - letter.left) * (letter.bottom - letter.top);
+        PrepareTexture(texture, z2, spec, uvArea > 0 ? area / uvArea : area);
+        shape->Face(shape->BeginFaces()).SetTexture(texture);
+        for (int i = 0; i < 4; i++)
+        {
+            shape->SetPos(i) = Vector3(letter.corners[i][0], letter.corners[i][1], letter.corners[i][2]);
+            shape->SetNorm(i) = normal;
+            shape->SetUV(i, i % 2 ? letter.right : letter.left, i < 2 ? letter.top : letter.bottom);
+        }
+        shape->FindSections();
+        lShape->SetAutoCenter(false);
+        lShape->CalculateMinMax(true);
+        objText3DFT->SetPosition(posSnapped);
+        objText3DFT->Draw(0, clip & ClipAll, *objText3DFT);
+    }
+#else
     for (const auto& q : quads)
     {
         if (q.atlasPage >= static_cast<int>(textures.size()) || !textures[q.atlasPage])
@@ -325,6 +383,7 @@ void Engine::DrawTextFreeType3D(Vector3Par pos, Vector3Par up, Vector3Par dir, C
         objText3DFT->SetPosition(posSnapped);
         objText3DFT->Draw(0, clip & ClipAll, *objText3DFT);
     }
+#endif
 }
 
 float Engine::GetText3DWidthFreeType(Font* font, const char* text)

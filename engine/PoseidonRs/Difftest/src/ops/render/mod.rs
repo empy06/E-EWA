@@ -18,6 +18,11 @@ mod math;
 mod mesh;
 mod scene;
 mod table;
+// Pictures and text (G4).
+mod image;
+mod text;
+mod texture;
+mod texture_names;
 
 pub const OPS: &[Op] = &[
     shadow::SHADOW,
@@ -29,6 +34,18 @@ pub const OPS: &[Op] = &[
     mesh::MESH,
     light::LIGHT,
     table::TABLE,
+    // Pictures and text (G4).
+    image::IMAGE,
+    image::DDS,
+    image::PAA_DDS,
+    image::PAC_DDS,
+    texture::PAA,
+    texture::PAC,
+    texture::PIXELS,
+    texture_names::NAMES,
+    texture_names::PICTURES,
+    text::TEXT,
+    text::FONT_NAMES,
 ];
 
 /// Reads a script, or writes one: with `recorded`, every number asked for is made up and kept.

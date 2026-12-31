@@ -467,6 +467,202 @@ extern "C"
     int32_t prs_texture_levels(const prs_texture_size* texture, const prs_appearance* seen,
                                const prs_detail_settings* settings, uint32_t spec, int32_t* top);
 
+    /* Pictures and text (G4). */
+
+    /* Pictures. Formats are those of Poseidon::PixelFormat; what is not one of them counts as unknown. */
+
+    /* A Poseidon::ImageContainer, by the extension of the path. */
+    uint8_t prs_image_container(const char* path, size_t size);
+    size_t prs_image_data_size(int32_t width, int32_t height, uint8_t format);
+    /* target must have room for prs_image_data_size of its format. False if there is no such conversion or source is
+       too short; target is then left as it is. */
+    bool prs_image_convert(const uint8_t* source, size_t source_size, int32_t width, int32_t height, uint8_t from,
+                           uint8_t to, uint8_t* target);
+    /* A BMP file of a picture with three bytes per pixel. top_down is whether it starts with the highest row. */
+    void prs_bmp_write(int32_t width, int32_t height, const uint8_t* rgb, bool top_down, prs_write_fn write,
+                       void* context);
+    /* 1 to write only a PNG file of this name, 2 for only a BMP file, 0 for both with their extensions added. */
+    uint8_t prs_screenshot_files(const char* path, size_t size);
+
+    typedef struct
+    {
+        int32_t width, height;
+        const uint8_t* data;
+        size_t size;
+    } prs_dds_level;
+
+    /* Reply: format, width and height, then for each level width, height and data. */
+    void prs_dds_read(const uint8_t* data, size_t size, prs_write_fn write, void* context);
+    void prs_dds_from_paa(const uint8_t* data, size_t size, bool is_paa, prs_write_fn write, void* context);
+    /* Writes nothing for a picture that is not valid. */
+    void prs_dds_write(uint8_t format, int32_t width, int32_t height, const prs_dds_level* levels, size_t level_count,
+                       prs_write_fn write, void* context);
+
+    /* Textures. Formats are those of Poseidon::PacFormat. */
+
+    typedef struct
+    {
+        int16_t width, height;
+        int32_t start; /* where in the file, or -1 */
+    } prs_texture_level;
+
+    typedef struct
+    {
+        bool is_paa, is_alpha, is_transparent;
+        uint8_t format;
+        uint32_t average;
+        int32_t transparent; /* the number of a colour, or -1 */
+        int32_t level_count;
+        int32_t levels_seen; /* levels that got the format of the file, also if the file is damaged */
+        int32_t color_count;
+        uint32_t colors[256];
+    } prs_texture_header_t;
+
+    /* Levels that have a size already keep it. For a damaged file this returns false and sets only levels and
+       levels_seen. */
+    bool prs_texture_header(const char* name, size_t name_size, const uint8_t* data, size_t size,
+                            prs_texture_level* levels, size_t level_count, prs_texture_header_t* header);
+
+    typedef struct
+    {
+        int32_t width, height, pitch;
+        uint8_t source; /* format of the file */
+        uint8_t format; /* format that is wanted */
+        bool is_paa;
+        int32_t transparent;
+        const uint32_t* colors;
+        size_t color_count;
+    } prs_texture_target;
+
+    /* Loads the level at which stream is. memory must have room for pitch * height bytes, or for all blocks of a
+       DXT format. Returns 0, or 1 at the end of the levels and -1 for damaged data; memory then has the pixels
+       from before the damage. What nothing is written to stays as it was.
+       stream is not left at the end of the level. */
+    int32_t prs_texture_load(prs_stream* stream, const prs_texture_target* target, uint8_t* memory);
+    /* Sets pitch, which must have the value from before. False if this is to be reported as a bad format. */
+    bool prs_texture_pitch(uint8_t format, int16_t width, int32_t align, int16_t* pitch);
+    /* Mixes with into data. False if the format is not supported. */
+    bool prs_texture_interpolate(uint8_t format, uint8_t* data, const uint8_t* with, int32_t width, int32_t height,
+                                 int32_t pitch, float factor);
+    /* ARGB8888 at a place from 0 to 1, or by column and row. 0 if the format is not supported. */
+    uint32_t prs_texture_pixel(uint8_t format, const uint8_t* data, int32_t width, int32_t height, float u, float v);
+    uint32_t prs_texture_pixel_at(uint8_t format, const uint8_t* data, int32_t width, int32_t height, int32_t x,
+                                  int32_t y);
+    /* 0 if the path names no file, 1 for an unknown extension, 2 for PAC and PAA, 3 for other pictures. */
+    uint8_t prs_texture_loader(const char* path, size_t size);
+
+    /* The number in "folder/name.number.extension", or -1. */
+    int32_t prs_texture_animated_number(const char* name, size_t size);
+    /* How many bytes are before the number and behind it. If there is no number, this returns false, and all bytes
+       are before it. */
+    bool prs_texture_animated_name(const char* name, size_t size, size_t* prefix, size_t* postfix);
+
+    typedef struct
+    {
+        const char* data;
+        size_t size;
+    } prs_render_text;
+
+    /* The number of the pattern for the surface of a texture, or -1. */
+    int32_t prs_texture_surface(const char* path, size_t size, const prs_render_text* patterns, size_t count);
+    /* Reply: the files to look for in place of the texture. */
+    void prs_texture_loose_paths(const char* path, size_t size, prs_write_fn write, void* context);
+
+    /* Decoded pictures with four bytes per pixel, RGBA. */
+
+    /* 0 for a size that a texture cannot have. */
+    int32_t prs_picture_level_count(int32_t width, int32_t height);
+    uint32_t prs_picture_average(const uint8_t* rgba, size_t size);
+    /* memory must have room for as many pixels of the PacFormat. False if the format is not supported. */
+    bool prs_picture_to_texture(const uint8_t* rgba, size_t size, uint8_t format, uint8_t* memory);
+
+    /* Text. Picture fonts have one byte per character. */
+
+    /* The number of the prefix for the name of a font, or -1. */
+    int32_t prs_text_font(const char* name, size_t size, const prs_render_text* prefixes, size_t count);
+    /* Reply: the files that can be the font, the best one first. */
+    void prs_text_font_paths(const char* path, size_t size, prs_write_fn write, void* context);
+
+    /* A Poseidon::CharInfo: the size of a character, and where it is in its texture. */
+    typedef struct
+    {
+        int32_t height, width;
+        const void* texture; /* not used */
+        int32_t x, y, texture_width, texture_height;
+    } prs_text_glyph;
+
+    typedef struct
+    {
+        int32_t width, height;
+        int32_t text_height; /* of the part of the screen for text */
+        float top_fov, left_fov;
+    } prs_text_screen;
+
+    typedef struct
+    {
+        int32_t glyph; /* -1 if nothing is to be drawn */
+        float advance; /* to the next character, but only if this one has a texture */
+        float width, height;
+        float left, top, right, bottom; /* in pixels of the texture */
+    } prs_text_letter;
+
+    /* Reply: an array of prs_text_letter. */
+    void prs_text_layout(const prs_text_glyph* glyphs, size_t count, const char* text, size_t size,
+                         const prs_text_screen* screen, float font_height, float text_size, prs_write_fn write,
+                         void* context);
+    /* In pixels. scale is for the width. */
+    float prs_text_width(const prs_text_glyph* glyphs, size_t count, const char* text, size_t size, float scale);
+
+    /* A text in the world, and the part of it that may be seen: left, top, right and bottom, in heights of the
+       font. */
+    typedef struct
+    {
+        float up[3], direction[3];
+        float window[4];
+    } prs_text_plane;
+
+    typedef struct
+    {
+        int32_t index; /* of the glyph or quad */
+        float position[3];
+        float corners[4][3];            /* from position: at the top left and right, at the bottom left and right */
+        float left, top, right, bottom; /* in the texture; in pixels for picture fonts */
+    } prs_text_space_letter;
+
+    /* Reply: an array of prs_text_space_letter. */
+    void prs_text_space_layout(const prs_text_glyph* glyphs, size_t count, int32_t max_height, const char* text,
+                               size_t size, const float start[3], const prs_text_plane* plane, prs_write_fn write,
+                               void* context);
+    /* In heights of the font. */
+    float prs_text_space_width(const prs_text_glyph* glyphs, size_t count, int32_t max_height, const char* text,
+                               size_t size);
+
+    typedef struct
+    {
+        int32_t width, height; /* of the screen */
+        float left, top;       /* of the camera */
+        /* From the world to the camera and back: the axes x, y and z and the position. */
+        float inverse[4][3], transform[4][3];
+    } prs_text_view;
+
+    /* Pixels of the screen for each pixel of the font. up is the height of a line. */
+    float prs_text_space_scale(const prs_text_view* view, float distance, float up, int32_t max_height);
+    /* Moves position to a whole pixel of the screen. */
+    void prs_text_snap(const prs_text_view* view, float position[3]);
+
+    /* The same members as Poseidon::ui::GlyphQuad. */
+    typedef struct
+    {
+        float x, y, width, height;
+        float left, top, right, bottom;
+        int32_t page;
+    } prs_text_quad;
+
+    /* Cuts off what cannot be seen. scale makes heights of the font out of pixels. Reply: an array of
+       prs_text_space_letter without position. */
+    void prs_text_clip(const prs_text_quad* quads, size_t count, float scale, const prs_text_plane* plane,
+                       prs_write_fn write, void* context);
+
 #ifdef __cplusplus
 }
 #endif

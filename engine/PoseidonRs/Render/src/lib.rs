@@ -16,3 +16,8 @@ pub mod detail;
 pub mod light;
 pub mod mesh;
 pub mod transform;
+
+// Pictures and text (G4).
+pub mod image;
+pub mod text;
+pub mod texture;

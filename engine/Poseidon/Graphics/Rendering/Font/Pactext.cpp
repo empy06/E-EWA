@@ -17,6 +17,11 @@
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Types/Memtype.h>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/Render.h>
+#include <algorithm>
+#endif
 
 namespace Poseidon
 {
@@ -357,6 +362,80 @@ PacLevelMem::PacLevelMem()
 {
 }
 
+#if POSEIDON_USE_RUST
+
+static int Load(QIStream& in, void* mem, const PacPalette& pal, const PacLevelMem& mip, bool isPaa)
+{
+    prs_texture_target target{};
+    target.width = mip._w;
+    target.height = mip._h;
+    target.pitch = mip._pitch;
+    target.source = static_cast<uint8_t>(mip.SrcFormat());
+    target.format = static_cast<uint8_t>(mip.DstFormat());
+    target.is_paa = isPaa;
+    target.transparent = pal._transparentColor;
+    target.colors = reinterpret_cast<const uint32_t*>(pal._palette);
+    target.color_count = pal._palette ? pal._nColors : 0;
+    static_assert(sizeof(DWORD) == sizeof(uint32_t));
+    Rust::Stream stream(in);
+    const int ret = prs_texture_load(stream, &target, static_cast<uint8_t*>(mem));
+    if (ret < 0)
+    {
+        Fail("Texture load failed.");
+    }
+    return ret;
+}
+
+int PacLevelMem::LoadPac(QIStream& in, void* mem, const PacPalette* pal) const
+{
+    return Load(in, mem, *pal, *this, false);
+}
+
+int PacLevelMem::LoadPaa(QIStream& in, void* mem, const PacPalette* pal) const
+{
+    return Load(in, mem, *pal, *this, true);
+}
+
+void PacLevelMem::Interpolate(void* data, void* withData, const PacLevelMem& with, float factor)
+{
+    if (DstFormat() != with.DstFormat())
+    {
+        Fail("Interpolated surface format does not match.");
+        return;
+    }
+    if (!prs_texture_interpolate(static_cast<uint8_t>(DstFormat()), static_cast<uint8_t*>(data),
+                                 Rust::Bytes(withData), _w, _h, _pitch, factor))
+    {
+        Fail("Unsupported interpolation format.");
+    }
+}
+
+void PacLevelMem::SetDestFormat(PacFormat dFormat, int align)
+{
+    _dFormat = dFormat;
+    PoseidonAssert(_w > 0 && _h > 0);
+    int16_t pitch = _pitch;
+    if (!prs_texture_pitch(static_cast<uint8_t>(dFormat), _w, align, &pitch))
+    {
+        Fail("Texture format");
+    }
+    _pitch = pitch;
+}
+
+PackedColor PacLevelMem::GetPixel(void* data, float u, float v) const
+{
+    return PackedColor(
+        static_cast<DWORD>(prs_texture_pixel(static_cast<uint8_t>(DstFormat()), Rust::Bytes(data), _w, _h, u, v)));
+}
+
+PackedColor PacLevelMem::GetPixelInt(void* data, int u, int v) const
+{
+    return PackedColor(
+        static_cast<DWORD>(prs_texture_pixel_at(static_cast<uint8_t>(DstFormat()), Rust::Bytes(data), _w, _h, u, v)));
+}
+
+#else
+
 // general LZW decompression routine
 
 #define N 4096
@@ -481,8 +560,12 @@ static int DecodeLZW(QIStream& in, char* dst, long lensb, int byteW, int pitch, 
     return 0;
 }
 
+#endif // POSEIDON_USE_RUST
+
 #define MAGIC_W_LZW 1234
 #define MAGIC_H_LZW 8765
+
+#if !POSEIDON_USE_RUST
 
 int PacLevelMem::LoadPacP8(QIStream& in, void* mem, const PacPalette* pal) const
 {
@@ -1361,6 +1444,8 @@ void PacLevelMem::SetDestFormat(PacFormat dFormat, int align)
     }
 }
 
+#endif // !POSEIDON_USE_RUST
+
 int PacLevelMem::Init(QIStream& in, PacFormat sFormat)
 {
     // return<0 - error
@@ -1441,6 +1526,8 @@ void PacLevelMem::SeekLevel(QIStream& in) const
     }
     Fail("Start point now known");
 }
+
+#if !POSEIDON_USE_RUST
 
 PackedColor PacLevelMem::GetPixel(void* data, float u, float v) const
 {
@@ -1664,6 +1751,8 @@ PackedColor PacLevelMem::GetPixelInt(void* data, int u, int v) const
     }
 }
 
+#endif // !POSEIDON_USE_RUST
+
 // general memory management
 
 SystemHeap::SystemHeap() : _alocated(nullptr), _size(0) {}
@@ -1775,6 +1864,59 @@ TextureSourcePac::TextureSourcePac()
 
 TextureSourcePac::~TextureSourcePac() = default;
 
+#if POSEIDON_USE_RUST
+
+bool TextureSourcePac::Init(const char* name, PacLevelMem* mips, int maxMips)
+{
+    _name = name;
+    QIFStream in;
+    GFileServer->Open(in, name);
+    if (in.fail())
+    {
+        return false;
+    }
+    std::vector<prs_texture_level> levels(maxMips);
+    for (int i = 0; i < maxMips; i++)
+    {
+        levels[i] = {mips[i]._w, mips[i]._h, mips[i]._start};
+    }
+    prs_texture_header_t header{};
+    const bool ok = prs_texture_header(name, strlen(name), Rust::Bytes(in.act()), in.rest(), levels.data(),
+                                       levels.size(), &header);
+    for (int i = 0; i < maxMips; i++)
+    {
+        mips[i]._w = levels[i].width;
+        mips[i]._h = levels[i].height;
+        mips[i]._start = levels[i].start;
+        if (i < header.levels_seen)
+        {
+            mips[i]._sFormat = static_cast<PacFormat>(header.format);
+        }
+    }
+    if (!ok)
+    {
+        Fail("Texture init failed.");
+        return false;
+    }
+    _isPaa = header.is_paa;
+    _format = static_cast<PacFormat>(header.format);
+    _mipmaps = header.level_count;
+    _pal._nColors = header.color_count;
+    if (header.color_count > 0)
+    {
+        _pal._palette = new DWORD[header.color_count];
+        std::copy_n(header.colors, header.color_count, _pal._palette);
+    }
+    _pal._averageColor32 = PackedColor(static_cast<DWORD>(header.average));
+    _pal._averageColor = Color((long)_pal._averageColor32);
+    _pal._transparentColor = header.transparent;
+    _pal._isAlpha = header.is_alpha;
+    _pal._isTransparent = header.is_transparent;
+    return true;
+}
+
+#else
+
 static PacFormat BasicFormat(const char* name)
 {
     const char* ext = strrchr(name, '.');
@@ -1880,6 +2022,8 @@ bool TextureSourcePac::Init(const char* name, PacLevelMem* mips, int maxMips)
     return true;
 }
 
+#endif // POSEIDON_USE_RUST
+
 int TextureSourcePac::GetMipmapCount() const
 {
     return _mipmaps;
@@ -1968,6 +2112,20 @@ TextureSourcePacFactory* GTextureSourcePacFactory = &STextureSourcePacFactory;
 
 ITextureSourceFactory* SelectTextureSourceFactory(const char* name)
 {
+#if POSEIDON_USE_RUST
+    switch (name ? prs_texture_loader(name, strlen(name)) : 0)
+    {
+        case 0:
+            return nullptr;
+        case 2:
+            return GTextureSourcePacFactory;
+        case 3:
+            return GTextureSourceJPEGFactory;
+        default:
+            LOG_ERROR(Graphics, "Unrecognized texture type: '{}'", name);
+            return nullptr;
+    }
+#else
     if (!name || !name[0])
     {
         return nullptr;
@@ -1999,5 +2157,6 @@ ITextureSourceFactory* SelectTextureSourceFactory(const char* name)
     }
     LOG_ERROR(Graphics, "Unrecognized texture type '{}': '{}'", ext, name);
     return nullptr;
+#endif
 }
 } // namespace Poseidon

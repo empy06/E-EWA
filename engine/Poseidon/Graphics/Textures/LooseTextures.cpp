@@ -5,11 +5,17 @@
 
 #include <cstring>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
 namespace Graphics
 {
+
+#if !POSEIDON_USE_RUST
 
 static bool HasExtCi(const char* name, const char* ext)
 {
@@ -58,6 +64,8 @@ static RString SwapExt(const char* name, const char* newExt)
     return RString(buf);
 }
 
+#endif // !POSEIDON_USE_RUST
+
 RString ResolveLooseTexturePath(const char* name)
 {
     if (!name || !name[0])
@@ -65,6 +73,17 @@ RString ResolveLooseTexturePath(const char* name)
     if (!AppConfig::Instance().LooseTextures())
         return RString(name);
 
+#if POSEIDON_USE_RUST
+    Rust::Reply reply;
+    prs_texture_loose_paths(name, strlen(name), Rust::Reply::Write, &reply);
+    for (uint32_t count = reply.Count(); count > 0; count--)
+    {
+        const std::string path = reply.Text();
+        if (QIFStreamB::FileExist(path.c_str()))
+            return RString(path.c_str());
+    }
+    return RString(name);
+#else
     // Override the engine's baked texture extensions only.  PNG / TGA
     // direct refs pass through unchanged.
     const bool baked =
@@ -90,6 +109,7 @@ RString ResolveLooseTexturePath(const char* name)
         return jpeg;
 
     return RString(name);
+#endif
 }
 
 } // namespace Graphics

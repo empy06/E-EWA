@@ -4,18 +4,23 @@
 //! value.
 
 mod frame;
+mod image;
+mod light;
 mod matrix;
+mod mesh;
 mod pass;
 mod shadow;
+mod text;
+mod texture;
 mod window;
 
 pub use frame::*;
+pub use image::*;
+pub use light::*;
 pub use matrix::*;
+pub use mesh::*;
 pub use pass::*;
 pub use shadow::*;
+pub use text::*;
+pub use texture::*;
 pub use window::*;
-
-mod light;
-mod mesh;
-pub use light::*;
-pub use mesh::*;

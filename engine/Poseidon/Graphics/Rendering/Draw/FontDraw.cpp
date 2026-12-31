@@ -21,9 +21,30 @@
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/Render.h>
+#include <cstddef>
+#endif
 
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+// The characters of a picture font, where they are.
+template <class Infos>
+static const prs_text_glyph* Glyphs(const Infos& infos)
+{
+    static_assert(sizeof(CharInfo) == sizeof(prs_text_glyph) && sizeof(CharInfo::nameTex) == sizeof(void*) &&
+                  offsetof(CharInfo, height) == offsetof(prs_text_glyph, height) &&
+                  offsetof(CharInfo, width) == offsetof(prs_text_glyph, width) &&
+                  offsetof(CharInfo, xTex) == offsetof(prs_text_glyph, x) &&
+                  offsetof(CharInfo, yTex) == offsetof(prs_text_glyph, y) &&
+                  offsetof(CharInfo, wTex) == offsetof(prs_text_glyph, texture_width) &&
+                  offsetof(CharInfo, hTex) == offsetof(prs_text_glyph, texture_height));
+    return reinterpret_cast<const prs_text_glyph*>(infos.Data());
+}
+#endif
+
 void Engine::DrawText(const Point2DAbs& pos, float size, Font* font, PackedColor color, const char* text)
 {
     DrawText(pos, size, Rect2DClipAbs, font, color, text);
@@ -72,10 +93,19 @@ void Engine::DrawText(const Point2DAbs& pos, float sizeEx, const Rect2DAbs& clip
     GetAspectSettings(as);
     if (font->Height() <= 0 || font->_nChars <= 0)
         return;
+#if POSEIDON_USE_RUST
+    const prs_text_screen screen{Width(), Height(), Height2D(), as.topFOV, as.leftFOV};
+    Rust::Reply reply;
+    prs_text_layout(Glyphs(font->_infos), font->_infos.Size(), text, strlen(text), &screen, font->Height(), sizeEx,
+                    Rust::Reply::Write, &reply);
+    std::vector<prs_text_letter> letters;
+    reply.Array(letters);
+#else
     float sizeH = h * sizeEx * (1.0 / 600) / font->Height();
     float sizeW = sizeH * Width() * as.topFOV / (Height() * as.leftFOV);
     const int spaceChar = 'o' - Font::StartChar;
     const int spaceWidth = (spaceChar >= 0 && spaceChar < font->_nChars) ? font->_infos[spaceChar].width : 0;
+#endif
 
     Draw2DPars pars;
     pars.spec = NoZBuf | IsAlpha | ClampU | ClampV | IsAlphaFog;
@@ -83,6 +113,27 @@ void Engine::DrawText(const Point2DAbs& pos, float sizeEx, const Rect2DAbs& clip
     pars.SetU(0, 1);
     pars.SetV(0, 1);
 
+#if POSEIDON_USE_RUST
+    for (const prs_text_letter& letter : letters)
+    {
+        if (letter.glyph >= 0)
+        {
+            Ref<Texture> texture = _fonts.Load(font, font->_infos[letter.glyph].nameTex);
+            PoseidonAssert(texture);
+            pars.mip = TextBank()->UseMipmap(texture, 0, 0);
+            if (!pars.mip.IsOK())
+            {
+                continue; // and stay at this position
+            }
+            float invTW = 1.0 / (texture ? texture->AWidth() : 1);
+            float invTH = 1.0 / (texture ? texture->AHeight() : 1);
+            pars.SetU(letter.left * invTW, letter.right * invTW);
+            pars.SetV(letter.top * invTH, letter.bottom * invTH);
+            Draw2D(pars, Rect2DAbs(posA.x, posA.y, letter.width, letter.height), clip);
+        }
+        posA.x += letter.advance;
+    }
+#else
     for (int c; (c = *text++) != 0;)
     {
         c &= 0xff;
@@ -136,6 +187,7 @@ void Engine::DrawText(const Point2DAbs& pos, float sizeEx, const Rect2DAbs& clip
 
         posA.x += toInt(font->_infos[c].width * sizeW);
     }
+#endif
 }
 
 void Engine::Draw3D(Vector3Par pos, Vector3Par down, Vector3Par dir, ClipFlags clip, PackedColor color, int spec,
@@ -344,6 +396,46 @@ void Engine::DrawText3D(Vector3Par pos, Vector3Par up, Vector3Par dir, ClipFlags
 
     float z2 = GScene->GetCamera()->Position().Distance2(pos);
 
+#if POSEIDON_USE_RUST
+    const prs_text_plane plane{{up.X(), up.Y(), up.Z()}, {dir.X(), dir.Y(), dir.Z()}, {x1c, y1c, x2c, y2c}};
+    const float start[] = {pos.X(), pos.Y(), pos.Z()};
+    Rust::Reply reply;
+    prs_text_space_layout(Glyphs(font->_infos), font->_infos.Size(), font->_maxHeight, text, strlen(text), start, &plane,
+                          Rust::Reply::Write, &reply);
+    std::vector<prs_text_space_letter> letters;
+    reply.Array(letters);
+    const Vector3 normal = dir.CrossProduct(up).Normalized();
+    const float area = dir.CrossProduct(up).Size();
+    for (const prs_text_space_letter& letter : letters)
+    {
+        Ref<Texture> texture = _fonts.Load(font, font->_infos[letter.index].nameTex);
+        float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+        if (texture)
+        {
+            float invTW = 1.0 / texture->AWidth();
+            float invTH = 1.0 / texture->AHeight();
+            u0 = texture->UToPhysical(letter.left * invTW);
+            v0 = texture->VToPhysical(letter.top * invTH);
+            u1 = texture->UToPhysical(letter.right * invTW);
+            v1 = texture->VToPhysical(letter.bottom * invTH);
+            float uvArea = (u1 - u0) * (v1 - v0);
+            PrepareTexture(texture, z2, spec, area / uvArea);
+        }
+        Poly& face = shape->Face(shape->BeginFaces());
+        face.SetTexture(texture);
+        for (int i = 0; i < 4; i++)
+        {
+            shape->SetPos(i) = Vector3(letter.corners[i][0], letter.corners[i][1], letter.corners[i][2]);
+            shape->SetNorm(i) = normal;
+            shape->SetUV(i, i % 2 ? u1 : u0, i < 2 ? v0 : v1);
+        }
+        shape->FindSections();
+        lShape->SetAutoCenter(false);
+        lShape->CalculateMinMax(true);
+        objText3D->SetPosition(Vector3(letter.position[0], letter.position[1], letter.position[2]));
+        objText3D->Draw(0, clip & ClipAll, *objText3D);
+    }
+#else
     float fontMH = font->_maxHeight;
     float invMH = 1.0 / fontMH;
     float y1cf = y1c * fontMH;
@@ -443,6 +535,7 @@ void Engine::DrawText3D(Vector3Par pos, Vector3Par up, Vector3Par dir, ClipFlags
         xPos += wp;
         lPos += wp * dir;
     }
+#endif
 }
 
 Vector3 Engine::GetText3DWidth(Vector3Par dir, Font* font, const char* text)
@@ -452,6 +545,9 @@ Vector3 Engine::GetText3DWidth(Vector3Par dir, Font* font, const char* text)
         return GetText3DWidthFreeType(font, text) * dir;
     }
 
+#if POSEIDON_USE_RUST
+    return prs_text_space_width(Glyphs(font->_infos), font->_infos.Size(), font->_maxHeight, text, strlen(text)) * dir;
+#else
     float width = 0;
     for (int c; (c = *text++) != 0;)
     {
@@ -469,6 +565,7 @@ Vector3 Engine::GetText3DWidth(Vector3Par dir, Font* font, const char* text)
     }
     float invMH = 1.0 / font->_maxHeight;
     return width * invMH * dir;
+#endif
 }
 
 Vector3 CCALL Engine::GetText3DWidthF(Vector3Par dir, Font* font, const char* text, ...)
@@ -599,6 +696,9 @@ float Engine::GetTextWidth(float sizeEx, Font* font, const char* text)
         return ui::MeasureScreenTextWidth(*fr, screenScale, w, text);
     }
 
+#if POSEIDON_USE_RUST
+    const float x = prs_text_width(Glyphs(font->_infos), font->_infos.Size(), text, strlen(text), sizeW);
+#else
     float x = 0;
     const int spaceChar = 'o' - Font::StartChar;
     const int spaceWidth = (spaceChar >= 0 && spaceChar < font->_nChars) ? font->_infos[spaceChar].width : 0;
@@ -619,6 +719,7 @@ float Engine::GetTextWidth(float sizeEx, Font* font, const char* text)
         }
         x += toInt(font->_infos[c].width * sizeW);
     }
+#endif
     return x / w;
 }
 } // namespace Poseidon

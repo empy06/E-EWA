@@ -19,6 +19,14 @@ namespace ScreenshotWriter
 // other/none → both PNG and BMP (base path + .png / .bmp)
 inline void WriteRGB(const char* path, int w, int h, const uint8_t* rgb)
 {
+#if POSEIDON_USE_RUST
+    const uint8_t files = prs_screenshot_files(path, strlen(path));
+    const std::string name(path);
+    if (files != 2)
+        PNGWriter::WriteRGB((files == 0 ? name + ".png" : name).c_str(), w, h, rgb);
+    if (files != 1)
+        BMPWriter::WriteBMP((files == 0 ? name + ".bmp" : name).c_str(), w, h, rgb, true);
+#else
     const char* ext = strrchr(path, '.');
     const char* lastSep = strrchr(path, '/');
     const char* lastBSep = strrchr(path, '\\');
@@ -57,6 +65,7 @@ inline void WriteRGB(const char* path, int w, int h, const uint8_t* rgb)
         writePNG((base + ".png").c_str());
         writeBMP((base + ".bmp").c_str());
     }
+#endif
 }
 
 } // namespace ScreenshotWriter
