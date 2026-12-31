@@ -24,7 +24,9 @@
 //! - A report about a message comes after it has been sent, and before the channel is checked. The
 //!   owner may close the channel there, which is how players are thrown out.
 //! - Closing a peer reports everything that was not sent, and then waits for both threads. So this
-//!   must not be done in a call to the owner, nor holding a lock that the owner takes.
+//!   must not be done in a call to the owner, nor holding a lock that the owner takes. The same
+//!   lock must not be held for [`Peer::cancel_all`]: both first let the report come about the
+//!   message that is being sent.
 //!
 //! Unlike in C++, the lock is free while a packet is handed to the network. A channel that is
 //! closed at that time still sends this one packet; so it does in C++, where closing one channel

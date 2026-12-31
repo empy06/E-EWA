@@ -29,6 +29,8 @@ struct Wire {
     outgoing: Mutex<Vec<(Address, Vec<u8>)>>,
     finished: AtomicU32,
     broken: AtomicBool,
+    /// Sending takes until this is false again.
+    slow: AtomicBool,
 }
 
 struct End(Arc<Wire>);
@@ -43,6 +45,9 @@ impl Udp for End {
 
     fn send(&self, to: Address, packet: &[u8]) -> bool {
         lock(&self.0.outgoing).push((to, packet.to_vec()));
+        while self.0.slow.load(Ordering::Relaxed) {
+            thread::yield_now();
+        }
         !self.0.broken.load(Ordering::Relaxed)
     }
 
@@ -228,6 +233,56 @@ fn an_address_that_is_taken_leaves_the_channel_without_messages() {
     assert_eq!(end.peer.address(second), Some(address(2)));
     end.step();
     assert_eq!(end.sent(), []);
+}
+
+#[test]
+fn channels_without_an_address_report_when_they_are_closed() {
+    let end = Computer::new();
+    let channels = [1, 2, 3, 4].map(|it| end.peer.create_channel(address(it)).unwrap());
+    let message = Outgoing { data: b"x", tag: Some(1), ..Outgoing::default() };
+    for channel in channels {
+        end.peer.send(channel, &message);
+    }
+    for channel in &channels[1..] {
+        assert!(!end.peer.reconnect(*channel, address(1)));
+    }
+    let reports = || std::mem::take(&mut *lock(&end.log.sent));
+    end.peer.close(&end.log);
+    assert_eq!(reports(), [(channels[0], 1, Status::Cancelled)]);
+    assert_eq!(end.peer.address(channels[2]), Some(address(1)));
+    end.peer.send(channels[2], &Outgoing { tag: Some(2), ..message });
+    end.peer.close_channel(channels[2], &end.log);
+    let expected = [1, 2].map(|tag| (channels[2], tag, Status::Cancelled));
+    assert_eq!(reports(), expected);
+    end.peer.close_rest(&end.log);
+    let expected = [1, 3].map(|it: usize| (channels[it], 1, Status::Cancelled));
+    assert_eq!(reports(), expected);
+}
+
+/// What is being sent is reported before all that will not be.
+#[test]
+fn closing_waits_for_the_message_that_is_being_sent() {
+    for close in [Peer::close, Peer::cancel_all] {
+        let end = Computer::new();
+        let channel = end.peer.create_channel(address(1)).unwrap();
+        for tag in 1..=2 {
+            let message = Outgoing { data: b"x", tag: Some(tag), ..Outgoing::default() };
+            end.peer.send(channel, &message);
+        }
+        end.wire.slow.store(true, Ordering::Relaxed);
+        thread::scope(|scope| {
+            scope.spawn(|| end.peer.send_once(&mut Turn::default(), &end.log));
+            while lock(&end.wire.outgoing).is_empty() {
+                thread::yield_now();
+            }
+            scope.spawn(|| close(&end.peer, &end.log));
+            thread::sleep(std::time::Duration::from_millis(30));
+            assert_eq!(*lock(&end.log.sent), []);
+            end.wire.slow.store(false, Ordering::Relaxed);
+        });
+        let expected = [(channel, 1, Status::Sent), (channel, 2, Status::Cancelled)];
+        assert_eq!(*lock(&end.log.sent), expected);
+    }
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, ThreadId};
 
 use super::link::{
     Arrival, Bandwidth, Latency, Link, Moment, Prepared, Queue, Statistics, Waiting,
@@ -56,6 +57,8 @@ struct State {
     /// The latest time that anyone with the lock saw.
     now: u64,
     closed: bool,
+    /// The thread that is sending a message now, until it has reported that.
+    sender: Option<ThreadId>,
 }
 
 /// The lock, with the time.
@@ -120,6 +123,7 @@ impl Peer {
             next_channel: 1,
             now,
             closed: false,
+            sender: None,
         };
         let (listening, sending) = (AtomicBool::new(true), AtomicBool::new(true));
         Self { shared, udp, clock, listening, sending, state: Mutex::new(state) }
@@ -134,6 +138,19 @@ impl Peer {
             state.now = now;
         }
         Locked { now: state.now, state, params, ids: &self.shared.next_id }
+    }
+
+    /// Waits until the thread that sends has reported about its message. In C++ it has the lock of
+    /// the peer for so long.
+    fn lock_between_messages(&self) -> Locked<'_> {
+        loop {
+            let locked = self.lock();
+            if locked.state.sender.map_or(true, |it| it == thread::current().id()) {
+                return locked;
+            }
+            drop(locked);
+            self.clock.sleep(1);
+        }
     }
 
     fn with<T>(&self, channel: ChannelId, run: impl FnOnce(&mut Link, &Moment) -> T) -> Option<T> {
@@ -193,10 +210,14 @@ impl Peer {
     }
 
     /// Closes everything, and waits for the threads to end. Not for use in a call to the owner.
+    ///
+    /// Channels without an address after a failed [`reconnect`](Self::reconnect) stay open, as in
+    /// C++, where the peer does not know them any more. What they did not send is reported by
+    /// [`close_channel`](Self::close_channel) or [`close_rest`](Self::close_rest).
     pub fn close(&self, owner: &dyn Owner) {
         self.sending.store(false, Ordering::Relaxed);
         self.listening.store(false, Ordering::Relaxed);
-        let mut locked = self.lock();
+        let mut locked = self.lock_between_messages();
         if std::mem::replace(&mut locked.state.closed, true) {
             return;
         }
@@ -204,12 +225,19 @@ impl Peer {
         channels.push(ChannelId::BROADCAST);
         let reports: Vec<_> =
             channels.into_iter().map(|channel| (channel, locked.close(channel))).collect();
-        locked.state.links.clear();
         drop(locked);
         for (channel, reports) in reports {
             Self::report(owner, channel, reports);
         }
         self.udp.finish();
+    }
+
+    /// Closes the channels that [`close`](Self::close) left, as deleting them does in C++.
+    pub fn close_rest(&self, owner: &dyn Owner) {
+        let channels: Vec<_> = self.lock().state.links.keys().copied().collect();
+        for channel in channels {
+            self.close_channel(channel, owner);
+        }
     }
 
     /// The largest message that can be sent.
@@ -242,7 +270,7 @@ impl Peer {
 
     /// Drops what waits to be sent on all channels but the broadcast channel.
     pub fn cancel_all(&self, owner: &dyn Owner) {
-        let mut locked = self.lock();
+        let mut locked = self.lock_between_messages();
         let channels: Vec<_> = locked.state.by_address.values().copied().collect();
         let mut reports = Vec::new();
         for channel in channels {
@@ -410,8 +438,20 @@ impl Peer {
 
     /// Sends one message, if there is one. Returns when.
     fn send_next(&self, turn: &mut Turn, owner: &dyn Owner) -> Option<u64> {
-        let mut waiting = Waiting::default();
         let mut locked = self.lock();
+        locked.state.sender = Some(thread::current().id());
+        let sent = self.send_from(locked, turn, owner);
+        lock(&self.state).sender = None;
+        sent
+    }
+
+    fn send_from<'a>(
+        &'a self,
+        mut locked: Locked<'a>,
+        turn: &mut Turn,
+        owner: &dyn Owner,
+    ) -> Option<u64> {
+        let mut waiting = Waiting::default();
         locked.for_each(|link, _| link.count_waiting(&mut waiting));
         locked.with(ChannelId::BROADCAST, |link, _| link.count_waiting(&mut waiting));
 
@@ -451,13 +491,7 @@ impl Peer {
             false => Status::Failed,
         });
 
-        let mut locked = self.lock();
-        let report = if locked.state.closed {
-            message.report()
-        } else {
-            locked.with(channel, |link, _| link.was_sent(message)).flatten()
-        };
-        drop(locked);
+        let report = self.with(channel, |link, _| link.was_sent(message)).flatten();
         Self::report(owner, channel, report);
         self.with(channel, |link, at| link.check(&Moment { now: time, ..*at }));
         Some(time)

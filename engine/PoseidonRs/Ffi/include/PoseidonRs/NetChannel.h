@@ -102,10 +102,13 @@ extern "C"
     } prs_net_state;
 
     typedef struct prs_net_peer prs_net_peer;
-    /* Starts the threads. */
     prs_net_peer* prs_net_peer_open(const prs_net_udp* udp, const prs_net_owner* owner);
-    /* Not to be called by the owner's functions, nor with a lock that they take. */
+    /* Starts the threads, which call the owner. */
+    void prs_net_peer_start(prs_net_peer* peer);
+    /* Not to be called by the owner's functions, nor with a lock that they take. Channels that lost
+       their address in prs_net_reconnect stay open. */
     void prs_net_peer_close(prs_net_peer* peer);
+    /* Closes the rest, too. */
     void prs_net_peer_free(prs_net_peer* peer);
     void prs_net_peer_cancel_all(prs_net_peer* peer);
     uint32_t prs_net_max_message_data(const prs_net_peer* peer);

@@ -160,6 +160,7 @@ pub extern "C" fn prs_net_progress_free(progress: Box<Arc<Progress>>) {
 
 pub struct NetPeer {
     peer: Peer,
+    udp: NetUdp,
     owner: NetOwner,
 }
 
@@ -184,10 +185,17 @@ unsafe extern "C" fn send_all(peer: *mut c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn prs_net_peer_open(udp: &NetUdp, owner: &NetOwner) -> *mut NetPeer {
     let peer = Peer::new(SHARED.clone(), Box::new(*udp), Box::new(*udp));
-    let peer = Box::into_raw(Box::new(NetPeer { peer, owner: *owner }));
+    Box::into_raw(Box::new(NetPeer { peer, udp: *udp, owner: *owner }))
+}
+
+/// # Safety
+/// `peer` must come from `prs_net_peer_open`. Only once.
+#[no_mangle]
+pub unsafe extern "C" fn prs_net_peer_start(peer: *mut NetPeer) {
+    // SAFETY: promised by the caller.
+    let udp = unsafe { (*peer).udp };
     // SAFETY: promised by the caller. Whoever frees the peer closes it, which ends the threads.
     unsafe { (udp.start)(udp.port, listen, send_all, peer.cast()) };
-    peer
 }
 
 #[no_mangle]
@@ -202,6 +210,7 @@ pub unsafe extern "C" fn prs_net_peer_free(peer: *mut NetPeer) {
     // SAFETY: promised by the caller.
     let open = unsafe { &*peer };
     open.peer.close(&open.owner);
+    open.peer.close_rest(&open.owner);
     // SAFETY: promised by the caller. The threads that also had it are over.
     drop(unsafe { Box::from_raw(peer) });
 }

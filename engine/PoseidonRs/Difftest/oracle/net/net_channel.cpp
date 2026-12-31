@@ -110,26 +110,32 @@ class End
         return channel;
     }
 
-    // Closes everything. A channel that lost its place to another goes first, as the peer does not
-    // know it any more.
+    // Closes everything. The peer does not know channels that lost their place to another, so they
+    // stay open. Half of them are closed afterwards, and the others when this is deleted.
     void Shut()
     {
-        for (bool again = true; again;)
+        std::vector<int> lost;
+        for (const int channel : channels)
         {
-            again = false;
-            for (const int channel : std::vector(channels))
-            {
-                if (Find(Other(channel)) != channel)
-                {
-                    Close(channel);
-                    Forget(channel);
-                    again = true;
-                }
-            }
+            if (Find(Other(channel)) != channel)
+                lost.push_back(channel);
         }
         Finish();
+        Note(_name + Text(" has %d channels left", static_cast<int>(lost.size())));
+        for (size_t i = 0; i < lost.size(); i++)
+        {
+            Note(_name + Text(" %d ", lost[i]) + State(lost[i]));
+            Outgoing message;
+            message.data = "late";
+            message.tag = LastWords - 1;
+            Send(lost[i], message);
+            if (i % 2 == 0)
+                Close(lost[i]);
+        }
         channels.clear();
     }
+
+    uint64_t lastSent[2] = {}; // when the last message with a tag was sent: with channel 0, others
 
   protected:
     void Received(int channel, Place from, unsigned flags, unsigned serial, uint64_t time, const void* data,
@@ -190,8 +196,11 @@ class End
     }
     void Sent(int channel, uint64_t tag, int status, bool wasSent, unsigned serial)
     {
-        Note(_name + Text(" sent %llu on %d: %d %d %u", static_cast<unsigned long long>(tag), channel, status, wasSent,
-                          serial));
+        const uint64_t time = status >= 2 && status <= 4 ? TimeOf(channel, serial) : 0;
+        if (time)
+            lastSent[channel != 0] = time;
+        Note(_name + Text(" sent %llu on %d: %d %d %u at %llu", static_cast<unsigned long long>(tag), channel, status,
+                          wasSent, serial, static_cast<unsigned long long>(time)));
         if (tag >= LastWords && status != 7)
         {
             Forget(channel);
@@ -225,8 +234,12 @@ class LegacyEnd : public End
     }
     ~LegacyEnd() override
     {
-        if (_peer)
-            LegacyEnd::Finish();
+        if (!_peer)
+            return;
+        LegacyEnd::Finish();
+        // As deleting them does, but in a certain order, and while there still is a peer.
+        for (const auto& [number, channel] : _channels)
+            channel->close();
     }
 
     bool Good() const { return _peer.NotNull(); }
@@ -292,12 +305,7 @@ class LegacyEnd : public End
         message->send(out.urgent);
     }
     void CancelAll() override { _peer->cancelAllMessages(); }
-    void Finish() override
-    {
-        _pool->deletePeer(_peer);
-        _peer = nullptr;
-        _channels.clear();
-    }
+    void Finish() override { _pool->deletePeer(_peer); }
     Place Other(int channel) override
     {
         sockaddr_in address;
@@ -398,6 +406,7 @@ class RustEnd : public End
             const prs_net_udp udp = _udp->Calls();
             const prs_net_owner owner = {this, OnReceived, OnSent};
             _peer = prs_net_peer_open(&udp, &owner);
+            prs_net_peer_start(_peer);
         }
     }
     ~RustEnd() override
@@ -491,6 +500,7 @@ struct Stage
     uint32_t contents = 0;
     uint64_t tag = 0;
     uint32_t crowdSerial = 100, crowdCount = 0;
+    int closed = 0;
     NetworkParams params = defaultNetworkParams;
 
     explicit Stage(Script& s) : script(s), ends(2 + s.Below(3)), inRust(s.Byte())
@@ -594,7 +604,26 @@ struct Stage
             return;
         Note(Text("%c is closed", 'a' + computer));
         FakeNet::On on(computer);
-        ends[computer]->Shut();
+        End& end = *ends[computer];
+        if (++closed % 2 && end.channels.size() > 1)
+        {
+            // Some of them lose their place, with messages that are not sent yet.
+            const Place taken = end.Other(end.channels[0]);
+            for (size_t i = 0; i < end.channels.size(); i++)
+            {
+                if (i)
+                    Note(Text("%d moves: %d", end.channels[i], end.Reconnect(end.channels[i], taken)));
+                Outgoing message;
+                message.data = "last";
+                for (const int flags : {0, MSG_VIM_FLAG})
+                {
+                    message.flags = flags;
+                    message.tag = ++tag;
+                    end.Send(end.channels[i], message);
+                }
+            }
+        }
+        end.Shut();
         Note("late" + ends[computer]->LateStatus());
         ends[computer].reset();
     }
@@ -862,6 +891,49 @@ struct Stage
             FakeNet::Inject(from.ip, from.port, to.ip, to.port, FakeNet::Forge(Hash(random, i)));
     }
 
+    // Messages that are exactly as far apart as the statistics keep them apart, or 20 us more or
+    // less. One send takes 20 us, and the thread sleeps for 5 ms when there is nothing to send.
+    void Beats()
+    {
+        int computer = Computer();
+        for (int i = 0; i < static_cast<int>(ends.size()) && !(inRust >> computer & 1); i++)
+            computer = (computer + 1) % static_cast<int>(ends.size());
+        if (!ends[computer] || ends[computer]->channels.empty())
+            return;
+        End& end = *ends[computer];
+        static const unsigned windows[] = {100000, 130000, 300000, 700000};
+        params.outWindow = windows[script.Below(4)];
+        UseParams();
+        const int rounds = 20 + script.Byte() / 4;
+        Note(Text("%c beats %d times", 'a' + computer, rounds));
+        FakeNet::On on(computer);
+        Outgoing beat, other; // to the channel, and to nobody, to make time pass
+        beat.data = other.data = std::string(1, 0);
+        other.to = {FakeNet::Address(200), FirstPort};
+        for (int i = 0; i < rounds && !end.channels.empty(); i++)
+        {
+            const uint64_t before = end.lastSent[1];
+            beat.tag = ++tag;
+            end.Send(end.channels[0], beat);
+            FakeNet::Wait(6000);
+            if (end.channels.empty())
+                break;
+            Note(end.State(end.channels[0]));
+            if (end.lastSent[1] == before)
+                continue;
+            other.tag = ++tag;
+            end.Send(0, other);
+            FakeNet::Wait(6000);
+            other.tag = 0;
+            const uint64_t next = end.lastSent[1] + 50000 + (i % 4 ? 0 : 20 * (i / 4 % 3 - 1));
+            for (uint64_t missing = (next - end.lastSent[0] - 20) % 5000; missing >= 20; missing -= 20)
+                end.Send(0, other);
+            const uint64_t now = getSystemTime();
+            if (next > now + 2500)
+                FakeNet::Wait(next - now - 2500);
+        }
+    }
+
     void Wait()
     {
         const int kind = script.Byte();
@@ -938,6 +1010,8 @@ ORACLE_OP(net_channel)
             }
         }
     }
+    if (script.Below(4) == 0)
+        stage.Beats();
     const uint64_t end = FakeNet::Time() + 200 * Second;
     while (!script.Done() && FakeNet::Time() < end)
         stage.Step(rough, hostile);
