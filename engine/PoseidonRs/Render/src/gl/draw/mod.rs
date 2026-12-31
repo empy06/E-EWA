@@ -10,7 +10,7 @@
 //! C++ keeps what needs a camera, a mesh or the line texture to call these functions, and the
 //! settings of the player. Left out because nothing calls it: `PrepareDetailTex`,
 //! `PrepareSingleTex*`, `StencilExclusion` and `DrawPoints` with a list of vertices; and variables
-//! that nobody reads.
+//! that nobody reads. Also left out: the lines that C++ writes to the debug log for each draw.
 
 mod flat;
 mod pass;
