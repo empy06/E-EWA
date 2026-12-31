@@ -9,6 +9,91 @@
 
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+// poseidon-audio plays the frames; here they are taken from the client.
+class VoNSpeakerOpenAL : public IVoiceSpeakerBackend
+{
+  public:
+    VoNSpeakerOpenAL() : _rust(prs_speaker_new()) {}
+    ~VoNSpeakerOpenAL() override { prs_speaker_free(_rust); }
+    VoNSpeakerOpenAL(const VoNSpeakerOpenAL&) = delete;
+    VoNSpeakerOpenAL& operator=(const VoNSpeakerOpenAL&) = delete;
+
+    void init() override
+    {
+        if (!OpenALRuntime::EnsureLoaded())
+        {
+            LOG_WARN(Audio, "VoN# spk NO-OPENAL (drain-only fallback, audio inaudible)");
+            return;
+        }
+        switch (prs_speaker_init(_rust, AL()))
+        {
+            case 1: LOG_WARN(Audio, "VoN# spk NO-SOURCE (drain-only fallback, audio inaudible)"); break;
+            case 2: LOG_WARN(Audio, "VoN# spk NO-BUFFERS (drain-only fallback, audio inaudible)"); break;
+            default: break;
+        }
+    }
+
+    void destroy() override { prs_speaker_destroy(_rust, AL()); }
+
+    void setChannel(VoNChatChannel channel) override
+    {
+        prs_speaker_set_direct(_rust, AL(), channel == VoNChatChannel::Direct);
+    }
+
+    void setPosition(float x, float y, float z) override
+    {
+        const float position[3] = {x, y, z};
+        prs_speaker_set_position(_rust, AL(), &position);
+    }
+
+    void stopStream() override { prs_speaker_stop(_rust, AL()); }
+
+    bool feed(VoNClient* client, uint32_t channel) override
+    {
+        if (!client && !sourceForTests())
+            return false;
+
+        size_t room = prs_speaker_begin_feed(_rust, AL());
+        int16_t decoded[FRAME_SAMPLES];
+        bool gotData = false;
+        for (; room > 0 && client->pullSpeaker(channel, decoded, FRAME_SAMPLES) == FRAME_SAMPLES; --room)
+        {
+            prs_speaker_queue(_rust, AL(), &decoded);
+            gotData = true;
+        }
+        const prs_speaker_events events = prs_speaker_end_feed(_rust, AL(), gotData);
+
+        LogError(channel, "recycle", events.recycle_error);
+        LogError(channel, "queue", events.queue_error);
+        LogError(channel, events.started ? "play" : "resume", events.play_error);
+        if (events.started)
+            LOG_DEBUG(Audio, "VoN# spk start ch={} queued={}", channel, events.queued);
+        if (events.resumes > 0 && (events.resumes <= 3 || events.resumes % 20 == 0))
+            LOG_DEBUG(Audio, "VoN# spk resume ch={} queued={} n={}", channel, events.queued, events.resumes);
+        if (events.drained)
+            LOG_DEBUG(Audio, "VoN# spk stop ch={} (drain timeout)", channel);
+        return events.plays;
+    }
+
+    bool isActive() const override { return prs_speaker_is_active(_rust); }
+    float level() const override { return prs_speaker_level(_rust); }
+    unsigned int sourceForTests() const { return prs_speaker_source(_rust); }
+
+  private:
+    static constexpr int FRAME_SAMPLES = 320;
+
+    static const prs_openal* AL() { return OpenALRuntime::RustApi(); }
+
+    static void LogError(uint32_t channel, const char* stage, int error)
+    {
+        if (error != AL_NO_ERROR)
+            LOG_WARN(Audio, "VoN# spk AL-ERROR ch={} stage={} err={:#x}", channel, stage, static_cast<unsigned>(error));
+    }
+
+    prs_speaker* _rust;
+};
+#else
 class VoNSpeakerOpenAL : public IVoiceSpeakerBackend
 {
   public:
@@ -285,5 +370,6 @@ class VoNSpeakerOpenAL : public IVoiceSpeakerBackend
   public:
     ALuint sourceForTests() const { return source; }
 };
+#endif
 
 } // namespace Poseidon

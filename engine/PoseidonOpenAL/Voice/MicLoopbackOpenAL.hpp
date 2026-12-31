@@ -11,13 +11,20 @@
 
 #include <Poseidon/Audio/Voice/VoiceBackend.hpp>
 
+#if POSEIDON_USE_RUST
+struct prs_loopback;
+#endif
 
 namespace Poseidon
 {
 class MicLoopbackOpenAL : public IVoiceLoopbackBackend
 {
   public:
+#if POSEIDON_USE_RUST
+    MicLoopbackOpenAL();
+#else
     MicLoopbackOpenAL() = default;
+#endif
     ~MicLoopbackOpenAL() override;
 
     MicLoopbackOpenAL(const MicLoopbackOpenAL&) = delete;
@@ -34,15 +41,23 @@ class MicLoopbackOpenAL : public IVoiceLoopbackBackend
     // the modal is mounted.
     void tick(VoNCapture& capture) override;
 
+#if POSEIDON_USE_RUST
+    bool isOpen() const override;
+#else
     bool isOpen() const override { return _source != 0; }
+#endif
 
   private:
+#if POSEIDON_USE_RUST
+    prs_loopback* _rust;
+#else
     static constexpr int kBufferCount      = 4;
     static constexpr int kSamplesPerBuffer = 1024;   // ~64 ms at 16 kHz
 
     unsigned int          _source = 0;
     std::vector<unsigned> _bufferPool;        // free buffer IDs
     int                   _sampleRate = 0;
+#endif
 };
 
 } // namespace Poseidon

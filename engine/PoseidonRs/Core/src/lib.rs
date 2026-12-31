@@ -10,6 +10,7 @@ pub mod out_stream;
 pub mod path;
 pub mod reader;
 pub mod serialize;
+pub mod sort;
 pub mod stream;
 pub mod string_map;
 pub mod text;

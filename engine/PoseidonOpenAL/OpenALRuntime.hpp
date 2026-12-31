@@ -12,6 +12,11 @@
 #endif
 
 #include <string>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Audio.h>
+
+#include <cstddef>
+#endif
 
 namespace OpenALRuntime
 {
@@ -215,6 +220,64 @@ inline const Api& GetApi()
 {
     return detail::GetApiStorage();
 }
+
+#if POSEIDON_USE_RUST
+// The same functions for Rust.
+inline const prs_openal* RustApi()
+{
+#define SAME_PLACE(cpp, rust) static_assert(offsetof(Api, cpp) == offsetof(prs_openal, rust))
+    SAME_PLACE(alAuxiliaryEffectSloti, effect_slot_i);
+    SAME_PLACE(alBufferData, buffer_data);
+    SAME_PLACE(alDeleteAuxiliaryEffectSlots, delete_effect_slots);
+    SAME_PLACE(alDeleteBuffers, delete_buffers);
+    SAME_PLACE(alDeleteEffects, delete_effects);
+    SAME_PLACE(alDeleteSources, delete_sources);
+    SAME_PLACE(alDistanceModel, distance_model);
+    SAME_PLACE(alDopplerFactor, doppler_factor);
+    SAME_PLACE(alEffectf, effect_f);
+    SAME_PLACE(alEffectfv, effect_fv);
+    SAME_PLACE(alEffecti, effect_i);
+    SAME_PLACE(alGenAuxiliaryEffectSlots, gen_effect_slots);
+    SAME_PLACE(alGenBuffers, gen_buffers);
+    SAME_PLACE(alGenEffects, gen_effects);
+    SAME_PLACE(alGenSources, gen_sources);
+    SAME_PLACE(alGetError, get_error);
+    SAME_PLACE(alGetSourcef, get_source_f);
+    SAME_PLACE(alGetSource3f, get_source_3f);
+    SAME_PLACE(alGetSourcei, get_source_i);
+    SAME_PLACE(alListener3f, listener_3f);
+    SAME_PLACE(alListenerf, listener_f);
+    SAME_PLACE(alListenerfv, listener_fv);
+    SAME_PLACE(alSource3f, source_3f);
+    SAME_PLACE(alSource3i, source_3i);
+    SAME_PLACE(alSourcePause, source_pause);
+    SAME_PLACE(alSourcePlay, source_play);
+    SAME_PLACE(alSourceQueueBuffers, source_queue_buffers);
+    SAME_PLACE(alSourceRewind, source_rewind);
+    SAME_PLACE(alSourceStop, source_stop);
+    SAME_PLACE(alSourceUnqueueBuffers, source_unqueue_buffers);
+    SAME_PLACE(alSourcef, source_f);
+    SAME_PLACE(alSourcei, source_i);
+    SAME_PLACE(alcCaptureCloseDevice, capture_close_device);
+    SAME_PLACE(alcCaptureOpenDevice, capture_open_device);
+    SAME_PLACE(alcCaptureSamples, capture_samples);
+    SAME_PLACE(alcCaptureStart, capture_start);
+    SAME_PLACE(alcCaptureStop, capture_stop);
+    SAME_PLACE(alcCloseDevice, close_device);
+    SAME_PLACE(alcCreateContext, create_context);
+    SAME_PLACE(alcDestroyContext, destroy_context);
+    SAME_PLACE(alcGetIntegerv, get_integers);
+    SAME_PLACE(alcGetString, get_string);
+    SAME_PLACE(alcIsExtensionPresent, is_extension_present);
+    SAME_PLACE(alcMakeContextCurrent, make_context_current);
+    SAME_PLACE(alcOpenDevice, open_device);
+    SAME_PLACE(alcProcessContext, process_context);
+    SAME_PLACE(alcSuspendContext, suspend_context);
+#undef SAME_PLACE
+    static_assert(sizeof(Api) == sizeof(prs_openal));
+    return reinterpret_cast<const prs_openal*>(&detail::GetApiStorage());
+}
+#endif
 
 #undef OPENAL_RUNTIME_FUNCTIONS
 } // namespace OpenALRuntime

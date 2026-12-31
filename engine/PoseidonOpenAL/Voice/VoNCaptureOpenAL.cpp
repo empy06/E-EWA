@@ -4,6 +4,78 @@
 
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+VoNCaptureOpenAL::VoNCaptureOpenAL() : _rust(prs_capture_new()) {}
+
+VoNCaptureOpenAL::~VoNCaptureOpenAL()
+{
+    close();
+    prs_capture_free(_rust);
+}
+
+bool VoNCaptureOpenAL::open(const char* deviceName, int sampleRate, int bufferSamples)
+{
+    close();
+    return OpenALRuntime::EnsureLoaded() &&
+           prs_capture_open(_rust, OpenALRuntime::RustApi(), deviceName, sampleRate, bufferSamples);
+}
+
+void VoNCaptureOpenAL::close()
+{
+    prs_capture_close(_rust, OpenALRuntime::RustApi());
+}
+
+void VoNCaptureOpenAL::start()
+{
+    prs_capture_start(_rust, OpenALRuntime::RustApi());
+}
+
+void VoNCaptureOpenAL::stop()
+{
+    prs_capture_stop(_rust, OpenALRuntime::RustApi());
+}
+
+int VoNCaptureOpenAL::availableSamples() const
+{
+    return prs_capture_available(_rust, OpenALRuntime::RustApi());
+}
+
+int VoNCaptureOpenAL::read(int16_t* buffer, int maxSamples)
+{
+    return prs_capture_read(_rust, OpenALRuntime::RustApi(), buffer, maxSamples);
+}
+
+float VoNCaptureOpenAL::lastFramePeak() const
+{
+    return prs_capture_get_info(_rust).peak;
+}
+
+bool VoNCaptureOpenAL::isOpen() const
+{
+    return prs_capture_get_info(_rust).open;
+}
+
+bool VoNCaptureOpenAL::isCapturing() const
+{
+    return prs_capture_get_info(_rust).capturing;
+}
+
+int VoNCaptureOpenAL::sampleRate() const
+{
+    return prs_capture_get_info(_rust).sample_rate;
+}
+
+std::vector<std::string> VoNCaptureOpenAL::ListDevices()
+{
+    std::vector<std::string> result;
+    if (!OpenALRuntime::EnsureLoaded())
+        return result;
+    const auto add = [](void* names, const uint8_t* data, size_t size)
+    { static_cast<std::vector<std::string>*>(names)->emplace_back(reinterpret_cast<const char*>(data), size); };
+    prs_capture_devices(OpenALRuntime::RustApi(), add, &result);
+    return result;
+}
+#else
 VoNCaptureOpenAL::~VoNCaptureOpenAL()
 {
     close();
@@ -97,5 +169,6 @@ std::vector<std::string> VoNCaptureOpenAL::ListDevices()
     }
     return result;
 }
+#endif
 
 } // namespace Poseidon

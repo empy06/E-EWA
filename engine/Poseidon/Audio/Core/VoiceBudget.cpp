@@ -10,12 +10,108 @@
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Types/RemoveLinks.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Audio.h>
+#endif
 
 namespace Poseidon
 {
 
 namespace audio
 {
+
+#if POSEIDON_USE_RUST
+
+namespace
+{
+
+IWave* Wave(void* voice)
+{
+    return static_cast<IWave*>(voice);
+}
+
+// What Rust needs to know of the waves in a list, and may do with them.
+prs_voice_calls Calls(LinkArray<IWave>& sounds)
+{
+    prs_voice_calls calls;
+    calls.list = &sounds;
+    calls.count = [](void* list) -> size_t { return static_cast<LinkArray<IWave>*>(list)->Size(); };
+    calls.at = [](void* list, size_t index) -> void*
+    {
+        IWave* wave = (*static_cast<LinkArray<IWave>*>(list))[static_cast<int>(index)];
+        PoseidonAssert(wave);
+        return wave;
+    };
+    calls.volume = [](void* voice) { return Wave(voice)->GetVolume(); };
+    calls.position = [](void* voice, float(*position)[3])
+    {
+        const Vector3 wavePos = Wave(voice)->GetPosition();
+        for (int i = 0; i < 3; i++)
+        {
+            (*position)[i] = wavePos[i];
+        }
+    };
+    calls.distance_2d = [](void* voice) { return Wave(voice)->Distance2D(); };
+    calls.is_sticky = [](void* voice) { return Wave(voice)->GetSticky(); };
+    calls.is_waiting = [](void* voice) { return Wave(voice)->IsWaiting(); };
+    calls.is_terminated = [](void* voice) { return Wave(voice)->IsTerminated(); };
+    calls.is_stopped = [](void* voice) { return Wave(voice)->IsStopped(); };
+    calls.accommodation_enabled = [](void* voice) { return Wave(voice)->AccommodationEnabled(); };
+    calls.set_accommodation = [](void* voice, float accom) { Wave(voice)->SetAccommodation(accom); };
+    calls.play = [](void* voice) { Wave(voice)->Play(); };
+    calls.pause = [](void* voice) { Wave(voice)->Pause(); };
+    calls.stop = [](void* voice) { Wave(voice)->Stop(); };
+    calls.skip = [](void* voice, float deltaT) { Wave(voice)->Skip(deltaT); };
+    calls.advance = [](void* voice, float deltaT) { Wave(voice)->Advance(deltaT); };
+    return calls;
+}
+
+} // namespace
+
+VoiceBudget3DResult ApplyVoiceBudget3D(LinkArray<IWave>& sounds, const VoiceBudget3DInput& in)
+{
+    prs_budget_input input{};
+    for (int i = 0; i < 3; i++)
+    {
+        input.listener[i] = in.listenerPos[i];
+    }
+    input.ear_accommodation = in.earAccommodation;
+    input.sound_volume = in.soundVolume;
+    input.delta_t = in.deltaT;
+    input.max_audible = in.maxAudibleBudget;
+    input.game_paused = in.gamePaused;
+    const prs_voice_calls calls = Calls(sounds);
+    const prs_budget_result done = prs_voice_budget_3d(&calls, &input);
+
+    VoiceBudget3DResult result;
+    result.audibleCount = done.audible;
+    result.evictedThisFrame = done.evicted;
+    result.pausedThisFrame = done.paused;
+    result.totalLoudness = done.total_loudness;
+    result.nLoud = done.loud;
+    return result;
+}
+
+Voice2DResult ApplyVoice2D(LinkArray<IWave>& sounds, const Voice2DInput& in)
+{
+    prs_budget_input input{};
+    input.ear_accommodation = in.earAccommodation;
+    input.sound_volume = in.soundVolume;
+    input.delta_t = in.deltaT;
+    input.game_paused = in.gamePaused;
+    const prs_voice_calls calls = Calls(sounds);
+    const prs_budget_result done = prs_voice_budget_2d(&calls, &input);
+
+    Voice2DResult result;
+    result.activeCount = done.audible;
+    result.pausedThisFrame = done.paused;
+    result.totalLoudness = done.total_loudness;
+    return result;
+}
+
+} // namespace audio
+
+#else
 
 namespace
 {
@@ -203,5 +299,7 @@ Voice2DResult ApplyVoice2D(LinkArray<IWave>& sounds, const Voice2DInput& in)
 }
 
 } // namespace audio
+
+#endif
 
 } // namespace Poseidon

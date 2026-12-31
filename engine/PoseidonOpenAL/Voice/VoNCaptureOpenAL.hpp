@@ -8,13 +8,20 @@
 
 // OpenAL C type — keep at global scope.
 struct ALCdevice;
+#if POSEIDON_USE_RUST
+struct prs_capture;
+#endif
 
 namespace Poseidon
 {
 class VoNCaptureOpenAL : public IVoiceCaptureBackend
 {
   public:
+#if POSEIDON_USE_RUST
+    VoNCaptureOpenAL();
+#else
     VoNCaptureOpenAL() = default;
+#endif
     ~VoNCaptureOpenAL() override;
 
     VoNCaptureOpenAL(const VoNCaptureOpenAL&) = delete;
@@ -35,19 +42,31 @@ class VoNCaptureOpenAL : public IVoiceCaptureBackend
     // the device isn't open.  Used by the Audio screen's input-level
     // meter to give the user immediate "is my mic working" feedback
     // without going through the VoN encode + network path.
+#if POSEIDON_USE_RUST
+    float lastFramePeak() const override;
+
+    bool isOpen() const override;
+    bool isCapturing() const override;
+    int sampleRate() const override;
+#else
     float lastFramePeak() const override { return _lastFramePeak; }
 
     bool isOpen() const override { return _device != nullptr; }
     bool isCapturing() const override { return _capturing; }
     int sampleRate() const override { return _sampleRate; }
+#endif
 
     static std::vector<std::string> ListDevices();
 
   private:
+#if POSEIDON_USE_RUST
+    prs_capture* _rust;
+#else
     ALCdevice* _device = nullptr;
     int _sampleRate = 0;
     bool _capturing = false;
     float _lastFramePeak = 0.0f;
+#endif
 };
 
 } // namespace Poseidon
