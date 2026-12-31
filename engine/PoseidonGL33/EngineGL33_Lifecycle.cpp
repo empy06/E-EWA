@@ -175,7 +175,11 @@ void EngineGL33::InitDraw(bool clear, PackedColor color)
     base::InitDraw();
 
     _frameOpen = true;
+#if POSEIDON_USE_RUST
+    prs_gl33_clear_draws(RustGL33());
+#else
     _drawItems.clear();
+#endif
 
     TLMaterial invalidMat;
     invalidMat.diffuse = Color(-1, -1, -1, -1);
@@ -194,12 +198,28 @@ void EngineGL33::FinishDraw()
     {
         // Safety: if the frame ended while the world viewport was still
         // cropped (no 2D draw followed the 3D pass), restore it + bars.
+#if POSEIDON_USE_RUST
+        prs_gl33_end_crop(&_host);
+        // The active pass debug group must not span the swap.
+        prs_gl33_close_debug_group(RustGL33());
+#else
         EndWorldViewport();
         // The active pass debug group must not span the swap.
         ClosePassDebugGroup();
+#endif
         base::FinishDraw();
         base::DrawFinishTexts();
 
+#if POSEIDON_USE_RUST
+        prs_gl33_close_queues(&_host);
+
+        [[maybe_unused]] const prs_gl33_counts counts = prs_gl33_take_counts(RustGL33());
+        LOG_DEBUG(
+            Graphics,
+            "GL33: frame meshDraws={} totalIndices={} addVertCalls={} totalVerts={} queueFanCalls={} totalFanTris={}",
+            counts.mesh_draws, counts.mesh_indices, counts.vertex_calls, counts.vertices, counts.fans,
+            counts.fan_indices);
+#else
         CloseAllQueues(_queueNo);
 
         LOG_DEBUG(
@@ -213,9 +233,12 @@ void EngineGL33::FinishDraw()
         _dbgTotalVertices = 0;
         _dbgQueueFanCalls = 0;
         _dbgTotalFanTris = 0;
+#endif
 
         _frameOpen = false;
+#if !POSEIDON_USE_RUST
         DiscardVB();
+#endif
 
         if (_textBank)
             _textBank->FinishFrame();
@@ -233,6 +256,9 @@ void EngineGL33::DrawTestPattern(const char* name)
     if (!_glContext || !_frameOpen)
         return;
 
+#if POSEIDON_USE_RUST
+    prs_gl33_draw_test_pattern(&_host, name, strlen(name));
+#else
     auto makeTL = [](float x, float y, float z, DWORD col) -> TLVertex
     {
         TLVertex v;
@@ -435,6 +461,7 @@ void EngineGL33::DrawTestPattern(const char* name)
         }
         return;
     }
+#endif
 }
 
 void EngineGL33::Pause() {}
@@ -442,6 +469,10 @@ void EngineGL33::Restore() {}
 
 void EngineGL33::PreReset(bool hard)
 {
+#if POSEIDON_USE_RUST
+    prs_gl33_free_queues(RustGL33());
+    prs_gl33_bind_white(RustGL33());
+#else
     FreeAllQueues(_queueNo);
 
     // Detach engine textures from units 0/1 by re-binding the 1x1 white
@@ -456,6 +487,7 @@ void EngineGL33::PreReset(bool hard)
     {
         GL33Bind::Tex2D(i, placeholder);
     }
+#endif
     glFlush();
 
     if (hard)
@@ -467,7 +499,9 @@ void EngineGL33::PreReset(bool hard)
 
     DestroyVB();
     DestroyVBTL();
+#if !POSEIDON_USE_RUST
     _lastQueueSource = nullptr;
+#endif
 }
 
 void EngineGL33::PostReset()
@@ -520,7 +554,11 @@ void EngineGL33::ResetForRemount()
     // state are engine-level (not mod content) and MUST stay intact: a full
     // ResetHard tears them down and leaves the VS material-constant binding null
     // for the first post-reload draw (UploadVSMaterialConstants then faults).
+#if POSEIDON_USE_RUST
+    prs_gl33_free_queues(RustGL33());
+#else
     FreeAllQueues(_queueNo);
+#endif
     if (_textBank)
     {
         _textBank->ReleaseAllTextures();
@@ -1001,7 +1039,11 @@ void EngineGL33::ListRefreshRates(FindArray<int>& ret)
 
 void EngineGL33::DestroySurfaces()
 {
+#if POSEIDON_USE_RUST
+    prs_gl33_delete_samplers(RustGL33());
+#else
     DestroySamplerStates();
+#endif
     DeinitPixelShaders();
     DeinitVertexShaders();
     DestroyVB();
@@ -1043,6 +1085,10 @@ void EngineGL33::InitGL()
 
     _frameOpen = false;
 
+#if POSEIDON_USE_RUST
+    // First of all, so that nothing is drawn without a texture.
+    prs_gl33_make_white(RustGL33());
+#else
     // Initialize queue storage
     static StaticStorage<WORD> TriangleQueueStorageNo[MaxTriQueues];
     for (int i = 0; i < MaxTriQueues; i++)
@@ -1065,6 +1111,7 @@ void EngineGL33::InitGL()
     GL33Bind::Tex2D(0, _fallbackWhiteTex);
     GL33Bind::Tex2D(1, _fallbackWhiteTex);
     GL33Bind::ActiveUnit(0);
+#endif
 
     CreateVB();
     CreateVBTL();
@@ -1085,16 +1132,24 @@ void EngineGL33::ShutdownGL()
     DeinitVertexShaders();
     DeinitPixelShaders();
     DestroyGammaTarget();
+#if POSEIDON_USE_RUST
+    prs_gl33_delete_samplers(RustGL33());
+#else
     DestroySamplerStates();
+#endif
     DestroyVBTL();
     DestroyVB();
 
+#if POSEIDON_USE_RUST
+    prs_gl33_delete_white(RustGL33());
+#else
     if (_fallbackWhiteTex)
     {
         GL33Bind::OnTexDeleted(_fallbackWhiteTex);
         glDeleteTextures(1, &_fallbackWhiteTex);
         _fallbackWhiteTex = 0;
     }
+#endif
 }
 
 // TextureDestroyed is mandated by the Engine interface (callers in the

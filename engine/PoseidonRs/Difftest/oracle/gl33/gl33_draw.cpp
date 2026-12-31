@@ -2,6 +2,7 @@
 
 #include <Poseidon/Graphics/Rendering/Frame/Frame.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/UI/Settings/Presentation.hpp>
 
 #include <fstream>
 
@@ -359,17 +360,15 @@ void ChangeLook(Engine& engine, Script& script)
         case 9:
         case 10:
         {
-            AspectSettings aspect;
-            engine.GetAspectSettings(aspect);
+            auto& aspect = AspectRatio::Live();
             const bool all = script.Choice(3) == 0;
-            aspect.worldLeft = all ? 0 : Between(script, 0, 0.6f);
-            aspect.worldTop = all ? 0 : Between(script, 0, 0.6f);
-            // Sometimes nothing is left.
-            aspect.worldRight = all ? 1 : Between(script, 0.5f, 1);
-            aspect.worldBottom = all ? 1 : Between(script, 0.5f, 1);
-            aspect.uiTopLeftX = Between(script, 0, 0.2f);
-            aspect.uiTopLeftY = Between(script, 0, 0.2f);
-            engine.SetAspectSettings(aspect);
+            aspect.overrideEnabled = aspect.manualRect = true;
+            aspect.rectL = all ? 0 : Between(script, 0, 0.6f);
+            aspect.rectT = all ? 0 : Between(script, 0, 0.6f);
+            // Sometimes less than a pixel is left.
+            aspect.rectR = all ? 1 : Between(script, 0.5f, 1);
+            aspect.rectB = all ? 1 : Between(script, 0.5f, 1);
+            Presentation::Apply(engine.Width(), engine.Height());
             break;
         }
         case 11:

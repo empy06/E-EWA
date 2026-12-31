@@ -8,6 +8,17 @@
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Core/MatrixConversion.hpp>
 
+#if POSEIDON_USE_RUST
+
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+
+void EngineGL33::SetFogColor(ColorVal /*fog*/)
+{
+    prs_gl33_set_fog_color(RustGL33(), Rust::Same(_fogColor));
+}
+
+#else
+
 void EngineGL33::SetFogColor(ColorVal /*fog*/)
 {
     if (!_glContext)
@@ -23,11 +34,40 @@ void EngineGL33::SetFogColor(ColorVal /*fog*/)
     UploadPSFogColor(_fogColor);
 }
 
+#endif // POSEIDON_USE_RUST
+
 void EngineGL33::SetGamma(float gamma)
 {
     saturate(gamma, 1e-3f, 1e3f);
     _gamma = gamma;
 }
+
+#if POSEIDON_USE_RUST
+
+void EngineGL33::SetBias(int bias)
+{
+    if (prs_gl33_set_bias(RustGL33(), bias))
+        UpdateProjection();
+}
+
+void EngineGL33::BeginShadowPass()
+{
+    prs_gl33_flush_queues(&_host, true);
+}
+
+void EngineGL33::EndShadowPass()
+{
+    prs_gl33_flush_queues(&_host, true);
+}
+
+void EngineGL33::GetZCoefs(float& zAdd, float& zMult)
+{
+    const auto c = Poseidon::render::zbias::SoftwareCoefs(GetBias());
+    zMult = c.zMult;
+    zAdd = c.zAdd;
+}
+
+#else
 
 void EngineGL33::SetBias(int bias)
 {
@@ -72,6 +112,8 @@ void EngineGL33::GetZCoefs(float& zAdd, float& zMult)
     zMult = c.zMult;
     zAdd = c.zAdd;
 }
+
+#endif // POSEIDON_USE_RUST
 
 bool EngineGL33::CanZBias() const
 {

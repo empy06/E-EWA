@@ -13,6 +13,168 @@
 
 #include <glad/gl.h>
 
+#if POSEIDON_USE_RUST
+
+#include <Poseidon/Core/Global.hpp>
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+#include <Poseidon/World/Scene/Camera/Camera.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
+
+#include <SDL3/SDL.h>
+
+
+static_assert(sizeof(DrawItem) == sizeof(prs_gl33_draw_item));
+static_assert(offsetof(DrawItem, specFlags) == offsetof(prs_gl33_draw_item, flags));
+static_assert(offsetof(DrawItem, vertexBuffer) == offsetof(prs_gl33_draw_item, mesh));
+static_assert(offsetof(DrawItem, backendTexture1Handle) == offsetof(prs_gl33_draw_item, texture1));
+
+// What Rust asks for while it draws. All of it may use the backend itself.
+struct EngineGL33::HostCalls
+{
+    static void Settings(void* from, prs_gl33_settings* result)
+    {
+        const EngineGL33& engine = *static_cast<EngineGL33*>(from);
+        result->width = engine._w;
+        result->height = engine._h;
+        result->is_multitexturing = engine.IsMultitexturing();
+        result->shadow_alpha_ref = static_cast<uint8_t>((engine._shadowFactor * 7) >> 4);
+        result->pass_kind_hint = static_cast<uint8_t>(engine.GetPassKindHint());
+        result->has_sun = GScene && GScene->MainLight();
+        if (result->has_sun)
+            result->sun = Rust::Same(GScene->MainLight()->SunDirection());
+        result->time = Glob.time.toFloat();
+    }
+
+    static bool TheScene(void* from, prs_gl33_scene* result)
+    {
+        if (!GScene)
+            return false;
+        const EngineGL33& engine = *static_cast<EngineGL33*>(from);
+        const Camera* camera = GScene->GetCamera();
+        const Matrix4 inverse = camera->InverseScaled();
+        result->inverse = *Rust::Same(&inverse);
+        result->projection = *Rust::Same(&camera->ProjectionNormal());
+        result->camera = Rust::Same(camera->Position());
+        result->fog_start = GScene->GetFogMinRange();
+        result->fog_end = GScene->GetFogMaxRange();
+        result->fog_color = Rust::Same(engine._fogColor);
+        result->sun_direction = Rust::Same(GScene->MainLight()->Direction());
+        result->has_shadows = engine._shadowTuning.enabled;
+        result->sun = engine._shadowSunFactor;
+        result->darkness = engine._shadowTuning.darkness;
+        result->fade_range = engine._shadowTuning.fadeRange;
+        result->bias = engine._shadowTuning.biasBase;
+        return true;
+    }
+
+    static void Crop(void* from, prs_gl33_crop* result)
+    {
+        const EngineGL33& engine = *static_cast<EngineGL33*>(from);
+        const prs_gl33_size window = engine.WindowSize();
+        const AspectSettings& aspect = engine._aspectSettings;
+        *result = {window.width,    window.height,     aspect.worldLeft,
+                   aspect.worldTop, aspect.worldRight, aspect.worldBottom};
+    }
+
+    static size_t SecondTexture(void* from, uint8_t kind)
+    {
+        TextBankGL33* bank = static_cast<EngineGL33*>(from)->_textBank;
+        if (!bank)
+            return PRS_GL33_NO_TEXTURE;
+        TextureGL33* texture = kind == 0   ? bank->GetDetailTexture()
+                               : kind == 1 ? bank->GetSpecularTexture()
+                                           : bank->GetGrassTexture();
+        if (!texture)
+            return PRS_GL33_NO_TEXTURE;
+        bank->UseMipmap(texture, 0, 0);
+        return texture->_texture;
+    }
+};
+
+prs_gl33_host EngineGL33::MakeHost()
+{
+    return {RustGL33(),
+            this,
+            &gPerfDrawCalls,
+            HostCalls::Settings,
+            HostCalls::TheScene,
+            HostCalls::Crop,
+            HostCalls::SecondTexture};
+}
+
+prs_gl33_picture EngineGL33::PictureOf(const MipInfo& mip, int specFlags)
+{
+    const auto* texture = reinterpret_cast<const TextureGL33*>(mip._texture);
+    if (!texture)
+        return {PRS_GL33_NO_TEXTURE, static_cast<uint32_t>(specFlags), false};
+    return {texture->_texture, static_cast<uint32_t>(specFlags), texture->IsAlpha()};
+}
+
+prs_gl33_size EngineGL33::WindowSize() const
+{
+    prs_gl33_size size = {_w, _h};
+    if (_sdlWindow)
+        SDL_GetWindowSizeInPixels(_sdlWindow, &size.width, &size.height);
+    return size;
+}
+
+size_t EngineGL33::GetDrawItemCount() const
+{
+    size_t count;
+    prs_gl33_draws(RustGL33(), &count);
+    return count;
+}
+
+const std::vector<DrawItem>* EngineGL33::GetRecordedDraws() const
+{
+    size_t count;
+    const auto* draws = reinterpret_cast<const DrawItem*>(prs_gl33_draws(RustGL33(), &count));
+    _drawItems.assign(draws, draws + count);
+    return &_drawItems;
+}
+
+bool EngineGL33::GetGLViewport(int outRect[4]) const
+{
+    return prs_gl33_viewport(RustGL33(), outRect);
+}
+
+void EngineGL33::Init3DState()
+{
+    if (!_glContext)
+        return;
+
+    _texLoc = TexLocalVidMem;
+
+    // How far vertices may be outside of the screen. OpenGL cuts them itself.
+    const int maxBand = 1024 * 4;
+    _minGuardX = -maxBand;
+    _maxGuardX = static_cast<int>(_w + static_cast<float>(maxBand));
+    _minGuardY = -maxBand;
+    _maxGuardY = static_cast<int>(_h + static_cast<float>(maxBand));
+
+    _pixelSize = 32;
+    _depthBpp = 32;
+
+    prs_gl33_start_state(RustGL33(), WindowSize());
+
+    // For work on the shaders: files in this folder replace them.
+    if (const char* envDir = std::getenv("CWR_SHADER_OVERRIDE_DIR"))
+        SetShaderOverrideDir(envDir);
+    InitVertexShaders();
+    InitPixelShaders();
+
+    // Does nothing unless the game was started by RenderDoc.
+    RdcCapture::Init();
+
+    prs_gl33_start_passes(&_host);
+    prs_gl33_start_material(RustGL33());
+
+    ApplyPendingRenderScale();
+    BindFrameRenderTarget();
+}
+
+#else
+
 void EngineGL33::CreateSamplerStates()
 {
     glGenSamplers(8, _samplerObjects);
@@ -734,3 +896,5 @@ void EngineGL33::SetMultiTexturing(VFormatSet format)
     // early-out path above.
     _lastTexture1Handle = boundHandle;
 }
+
+#endif // POSEIDON_USE_RUST

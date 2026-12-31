@@ -33,11 +33,7 @@ void EngineGL33::DoSetMaterial(const TLMaterial& mat, const LightList& lights, c
             lamps[count++] = Rust::Lamp(*light);
     }
     const LightSun* sun = GScene->MainLight();
-    const prs_gl33_material_light light = {
-        Rust::Same(sun->Diffuse()),
-        Rust::Same(sun->Ambient()),
-        sun->NightEffect(),
-        {_frameState.cameraPos[0], _frameState.cameraPos[1], _frameState.cameraPos[2]}};
+    const prs_gl33_material_light light = {Rust::Same(sun->Diffuse()), Rust::Same(sun->Ambient()), sun->NightEffect()};
     const prs_vec3 direction = Rust::Same(sun->SunDirection());
     prs_gl33_set_material(RustGL33(), Rust::Same(&mat), IsWithoutSun(spec), LampsKey(lights), lamps, count, &light,
                           &direction);
@@ -51,14 +47,7 @@ void EngineGL33::SetMaterial(const TLMaterial& mat, const LightList& lights, con
 
 void EngineGL33::EnableSunLight(bool enable)
 {
-    if (_sunEnabled == enable)
-        return;
-    _sunEnabled = enable;
-    _frameState.sunEnabled = enable;
-    if (!IsIn3DPass())
-        return;
-    UploadFrameConstants(_frameState);
-    prs_gl33_forget_material(RustGL33());
+    prs_gl33_enable_sun(RustGL33(), enable);
 }
 
 #else

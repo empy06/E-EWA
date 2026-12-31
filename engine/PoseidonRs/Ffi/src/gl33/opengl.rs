@@ -6,6 +6,7 @@ use std::ptr::null;
 use std::slice::from_raw_parts_mut;
 
 use poseidon_render::gl::{names, pixel_size, Gl};
+use poseidon_render::mesh::ScreenVertex;
 
 /// Where glad keeps the pointer to a function. It is null while OpenGL is not loaded or if the driver
 /// does not have the function, and changes when OpenGL is loaded again.
@@ -876,6 +877,17 @@ impl Gl for OpenGl {
         check_depths(&size, depths);
         let (format, kind) = (names::DEPTH_COMPONENT, names::FLOAT);
         call!(self.get_tex_image(target, 0, format, kind, depths.as_mut_ptr().cast()));
+    }
+
+    // Drawing.
+
+    fn buffer_sub_vertices(&self, target: u32, offset: usize, vertices: &[ScreenVertex]) {
+        let (offset, size) = (offset as isize, size_of_val(vertices) as isize);
+        call!(self.buffer_sub_data(target, offset, size, vertices.as_ptr().cast()));
+    }
+    fn buffer_sub_indices(&self, target: u32, offset: usize, indices: &[u16]) {
+        let (offset, size) = (offset as isize, size_of_val(indices) as isize);
+        call!(self.buffer_sub_data(target, offset, size, indices.as_ptr().cast()));
     }
 }
 

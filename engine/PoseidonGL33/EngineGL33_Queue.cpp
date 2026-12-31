@@ -14,6 +14,9 @@
 #include <glad/gl.h>
 #include <cstdio>
 
+// The original comes first here, as tests read its text.
+#if !POSEIDON_USE_RUST
+
 WORD* EngineGL33::QueueAdd(QueueGL33& queue, int n)
 {
     if (_instCount > 1)
@@ -469,3 +472,38 @@ void EngineGL33::FlushQueues()
 {
     FlushAndFreeAllQueues(_queueNo);
 }
+
+#else
+
+#include <Poseidon/Graphics/Rendering/Primitives/RustMesh.hpp>
+
+void EngineGL33::PrepareTriangle(const MipInfo& absMip, int specFlags)
+{
+    prs_gl33_prepare_triangles(&_host, PictureOf(absMip, specFlags));
+}
+
+void EngineGL33::PrepareTriangleTL(const MipInfo& mip, const render::LegacySpec& spec)
+{
+    PoseidonAssert(IsIn3DPass());
+    const auto* texture = reinterpret_cast<const TextureGL33*>(mip._texture);
+    const uint32_t flags[] = {static_cast<uint32_t>(spec.routing), static_cast<uint32_t>(spec.material),
+                              static_cast<uint32_t>(spec.backend)};
+    prs_gl33_prepare_section(&_host, texture ? texture->_texture : PRS_GL33_NO_TEXTURE, flags);
+}
+
+void EngineGL33::BeginScreenPass()
+{
+    prs_gl33_begin_screen_pass(&_host);
+}
+
+void EngineGL33::EnableReorderQueues(bool enableReorder)
+{
+    prs_gl33_set_reorder(&_host, enableReorder);
+}
+
+void EngineGL33::FlushQueues()
+{
+    prs_gl33_flush_queues(&_host, false);
+}
+
+#endif // !POSEIDON_USE_RUST

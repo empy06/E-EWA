@@ -4,6 +4,68 @@
 #include <Poseidon/Graphics/Rendering/Primitives/Clip2D.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 
+#if POSEIDON_USE_RUST
+
+#include <Poseidon/Graphics/Rendering/Primitives/RustMesh.hpp>
+
+static_assert(sizeof(Vertex2DAbs) == sizeof(prs_gl33_flat_vertex) &&
+              sizeof(Vertex2DPixel) == sizeof(prs_gl33_flat_vertex));
+static_assert(offsetof(Vertex2DAbs, color) == offsetof(prs_gl33_flat_vertex, color));
+
+void EngineGL33::Draw2D(const Draw2DPars& pars, const Rect2DAbs& rect, const Rect2DAbs& clip)
+{
+    PoseidonAssert(pars.mip.IsOK());
+    if (!pars.mip.IsOK())
+        return;
+    const prs_gl33_flat flat = {PictureOf(pars.mip, pars.spec),
+                                {pars.colorTL, pars.colorTR, pars.colorBR, pars.colorBL},
+                                {pars.uTL, pars.vTL},
+                                {pars.uTR, pars.vTR},
+                                {pars.uBL, pars.vBL}};
+    const prs_gl33_rect to = {rect.x, rect.y, rect.w, rect.h}, edges = {clip.x, clip.y, clip.w, clip.h};
+    prs_gl33_draw_2d(&_host, &flat, &to, &edges, {_w, _h});
+}
+
+void EngineGL33::DrawPoly(const MipInfo& mip, const Vertex2DPixel* vertices, int n, const Rect2DPixel& clipRect,
+                          int specFlags)
+{
+    const prs_gl33_rect clip = {clipRect.x, clipRect.y, clipRect.w, clipRect.h};
+    const float offset[] = {static_cast<float>(Left2D()), static_cast<float>(Top2D())};
+    prs_gl33_draw_poly(&_host, PictureOf(mip, specFlags), reinterpret_cast<const prs_gl33_flat_vertex*>(vertices), n,
+                       &clip, offset);
+}
+
+void EngineGL33::DrawPoly(const MipInfo& mip, const Vertex2DAbs* vertices, int n, const Rect2DAbs& clipRect,
+                          int specFlags)
+{
+    const prs_gl33_rect clip = {clipRect.x, clipRect.y, clipRect.w, clipRect.h};
+    prs_gl33_draw_poly(&_host, PictureOf(mip, specFlags), reinterpret_cast<const prs_gl33_flat_vertex*>(vertices), n,
+                       &clip, nullptr);
+}
+
+void EngineGL33::DrawLine(const Line2DAbs& line, PackedColor c0, PackedColor c1, const Rect2DAbs& clip)
+{
+    const MipInfo& mip = TextBank()->UseMipmap(GPreloadedTextures.New(TextureLine), 1, 1);
+    const Vertex2DAbs vertex;
+    const prs_gl33_line_end ends[] = {{line.beg.x, line.beg.y, vertex.z, vertex.w, c0},
+                                      {line.end.x, line.end.y, vertex.z, vertex.w, c1}};
+    const prs_gl33_rect edges = {clip.x, clip.y, clip.w, clip.h};
+    prs_gl33_draw_line(&_host, PictureOf(mip, NoZBuf | IsAlpha | ClampU | ClampV | IsAlphaFog), ends, false, &edges);
+}
+
+void EngineGL33::DrawLine(int beg, int end)
+{
+    const TLVertex& v0 = _mesh->GetVertex(beg);
+    const TLVertex& v1 = _mesh->GetVertex(end);
+    const MipInfo& mip = TextBank()->UseMipmap(GPreloadedTextures.New(TextureLine), 1, 1);
+    const prs_gl33_line_end ends[] = {{v0.pos.X(), v0.pos.Y(), v0.pos.Z(), v0.rhw, v0.color},
+                                      {v1.pos.X(), v1.pos.Y(), v1.pos.Z(), v1.rhw, v1.color}};
+    const prs_gl33_rect clip = {0, 0, static_cast<float>(_w), static_cast<float>(_h)};
+    prs_gl33_draw_line(&_host, PictureOf(mip, NoZWrite | IsAlpha | ClampU | ClampV | IsAlphaFog), ends, true, &clip);
+}
+
+#else
+
 void EngineGL33::Draw2D(const Draw2DPars& pars, const Rect2DAbs& rect, const Rect2DAbs& clip)
 {
     PoseidonAssert(pars.mip.IsOK());
@@ -466,3 +528,5 @@ void EngineGL33::DrawLine(int beg, int end)
 
     DrawPoly(mip, vertices, 4, clip, specFlags);
 }
+
+#endif // POSEIDON_USE_RUST

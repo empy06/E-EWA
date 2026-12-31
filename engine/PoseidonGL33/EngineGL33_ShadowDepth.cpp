@@ -18,21 +18,13 @@
 
 #include <algorithm>
 
-namespace
-{
-// Matrices of 16 numbers, one after the other.
-const float (*Matrices(const float* numbers))[16]
-{
-    return reinterpret_cast<const float(*)[16]>(numbers);
-}
-} // namespace
-
 bool EngineGL33::ShadowDepthProbe(const float* lightVP16, const float* triXYZ, int vertCount, int res, float* outDepth)
 {
     if (!outDepth)
         return false;
     const bool ok =
-        _glContext && prs_gl33_probe_shadow_depth(RustGL33(), Matrices(lightVP16), triXYZ, vertCount, res, outDepth);
+        _glContext && prs_gl33_probe_shadow_depth(RustGL33(), reinterpret_cast<const float(*)[16]>(lightVP16), triXYZ,
+                                                  vertCount, res, outDepth);
     // It has changed depth and culling.
     InvalidatePipelineCache();
     return ok;
@@ -54,42 +46,41 @@ void EngineGL33::RenderShadowDepthScene(const float* lightVPs, const float* spli
         if (_textBank && texture)
             _textBank->UseMipmap(texture, 0, 0);
         const GLuint handle = texture ? texture->GetHandle() : 0;
-        batches.push_back({handle != 0 ? handle : _fallbackWhiteTex, batch.firstVertex, batch.vertexCount});
+        batches.push_back({handle != 0 ? handle : prs_gl33_white(RustGL33()), batch.firstVertex, batch.vertexCount});
     }
 
-    unsigned int map = 0;
-    if (_glContext && numCascades >= 1)
+    if (numCascades < 1 || !lightVPs || !_glContext)
     {
-        const prs_gl33_casters all = {casters.solidXYZ,   casters.solidVertexCount,
-                                      casters.alphaXYZUV, casters.alphaVertexCount,
-                                      batches.data(),     static_cast<int>(batches.size())};
-        map = prs_gl33_draw_shadow_maps(RustGL33(), Matrices(lightVPs), numCascades, res, &all);
-    }
-    if (numCascades >= 1)
-    {
-        // It has changed depth and culling.
-        InvalidatePipelineCache();
-    }
-    _shadowMapActive = map != 0;
-    if (!_shadowMapActive)
+        prs_gl33_forget_shadow_maps(RustGL33());
+        if (numCascades >= 1)
+            InvalidatePipelineCache();
         return;
-    _shadowMapTex = map;
-    _shadowMapRes = res;
-    _shadowCascades = numCascades;
-    _shadowOmniCount = std::clamp(omniCount, 0, numCascades);
-    std::copy_n(lightVPs, numCascades * 16, _shadowMapVP);
-    std::copy_n(splitViewDist, numCascades, _shadowSplits);
-    std::copy_n(camFwd3, 3, _shadowCamFwd);
+    }
+    const prs_gl33_casters all = {casters.solidXYZ,         casters.solidVertexCount, casters.alphaXYZUV,
+                                  casters.alphaVertexCount, batches.data(),           static_cast<int>(batches.size())};
+    prs_gl33_shadow_map map = {};
+    map.resolution = res;
+    map.cascades = numCascades;
+    map.spheres = std::clamp(omniCount, 0, numCascades);
+    std::copy_n(lightVPs, numCascades * 16, map.matrices[0]);
+    std::copy_n(splitViewDist, numCascades, map.distances);
+    std::copy_n(camFwd3, 3, map.camera_direction);
+    prs_gl33_draw_shadow_maps(RustGL33(), &map, &all);
 }
 
 bool EngineGL33::DumpShadowMap(const char* path)
 {
-    if (!_glContext || !path || !_shadowMapActive || _shadowMapRes <= 0)
+    const int res = prs_gl33_shadow_map_size(RustGL33());
+    if (!_glContext || !path || res <= 0)
         return false;
-    const int res = _shadowMapRes;
     std::vector<uint8_t> gray(static_cast<size_t>(res) * res);
-    return prs_gl33_shadow_map_picture(RustGL33(), res, _shadowCascades, gray.data(), gray.size()) &&
+    return prs_gl33_shadow_map_picture(RustGL33(), gray.data(), gray.size()) &&
            ::PNGWriter::WritePNG(path, res, res, 1, gray.data());
+}
+
+bool EngineGL33::ShadowMapCacheSelfTest()
+{
+    return !_glContext || prs_gl33_test_shadow_map_cache(RustGL33());
 }
 
 #else
@@ -580,8 +571,6 @@ bool EngineGL33::DumpShadowMap(const char* path)
     return ::PNGWriter::WritePNG(path, res, res, 1, gray.data());
 }
 
-#endif // POSEIDON_USE_RUST
-
 bool EngineGL33::ShadowMapCacheSelfTest()
 {
     if (!_glContext)
@@ -610,3 +599,5 @@ bool EngineGL33::ShadowMapCacheSelfTest()
     _shadowMapActive = savedActive;
     return invalidated;
 }
+
+#endif // POSEIDON_USE_RUST

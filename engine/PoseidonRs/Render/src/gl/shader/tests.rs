@@ -246,16 +246,14 @@ fn frame_without_fog_range() {
         inverse: [[1.0; 3]; 4],
         projection: [[1.0; 3]; 4],
         camera: Vector3::UP,
-        size: [640, 480],
         fog_start: 5.0,
         fog_end: 5.0,
         fog_color: Color::WHITE,
         sun_direction: Vector3::FORWARD,
-        sun_enabled: true,
     };
-    let frame = FrameState::new(&view);
+    let frame = FrameState::new(&view, true);
     assert_eq!(frame.fog, [5.0, 0.0, 1.0, 0.0]);
     assert_eq!((frame.view[0], frame.view[3]), ([1.0, 1.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]));
-    let frame = FrameState::new(&View { fog_end: 7.0, ..view });
+    let frame = FrameState::new(&View { fog_end: 7.0, ..view }, true);
     assert_eq!(frame.fog, [5.0, 0.5, 1.0, 0.0]);
 }

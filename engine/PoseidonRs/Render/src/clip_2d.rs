@@ -1,7 +1,7 @@
 //! Cuts polygons on the screen at the edges of a rectangle:
 //! `engine/Poseidon/Graphics/Rendering/Primitives/Clip2D.hpp`.
 //!
-//! Only compared so far: the game keeps the inline C++, and the OpenGL backend will use this (G5).
+//! For the OpenGL backend. Whatever else of the game cuts polygons keeps the inline C++.
 
 use crate::color::{Color, PackedColor};
 

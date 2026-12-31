@@ -7,6 +7,7 @@ use std::ffi::CStr;
 use std::rc::Rc;
 
 use super::{Device, Gl, Level};
+use crate::mesh::ScreenVertex;
 
 /// What a test keeps of its [`Device`].
 #[derive(Default)]
@@ -533,5 +534,18 @@ impl Gl for Fake {
         for (i, depth) in depths.iter_mut().enumerate() {
             *depth = i as f32 / 8.0;
         }
+    }
+
+    // Drawing.
+
+    fn buffer_sub_vertices(&self, target: u32, offset: usize, vertices: &[ScreenVertex]) {
+        let vertices: Vec<_> = vertices
+            .iter()
+            .map(|v| (v.position.x, v.position.y, v.position.z, format!("{:x}", v.color.0)))
+            .collect();
+        self.0.add(format!("buffer_sub_vertices {target} {offset} {vertices:?}"));
+    }
+    fn buffer_sub_indices(&self, target: u32, offset: usize, indices: &[u16]) {
+        self.0.add(format!("buffer_sub_indices {target} {offset} {indices:?}"));
     }
 }

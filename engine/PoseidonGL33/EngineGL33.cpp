@@ -139,6 +139,7 @@ void GLAPIENTRY GlDebugCallback(GLenum /*source*/, GLenum type, GLuint id, GLenu
 }
 } // namespace
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
 QueueGL33::QueueGL33()
 {
     for (int i = 0; i < MaxTriQueues; i++)
@@ -212,6 +213,7 @@ void QueueGL33::Free(int i)
     PoseidonAssert(_triUsed[i]);
     _triUsed[i] = false;
 }
+#endif
 
 EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
 {
@@ -223,7 +225,9 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
     _pixelSize = bpp;
     _depthBpp = 24;
     _refreshRate = 60;
+#if !POSEIDON_USE_RUST
     _bias = 0;
+#endif
     _gamma = 1.0f;
     _frameOpen = false;
 #if POSEIDON_USE_RUST
@@ -235,16 +239,17 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
     _grassParam[1] = 0;
     _grassParam[2] = 0;
     _grassParam[3] = 0;
-#endif
 
     _clipANearEnabled = false;
     _clipAFarEnabled = false;
+#endif
 
     _minGuardX = 0;
     _maxGuardX = _w;
     _minGuardY = 0;
     _maxGuardY = _h;
 
+#if !POSEIDON_USE_RUST
     _prepSpec = -1;
     _stencilExclusionEnabled = false;
     _texGenMode = TGFixed;
@@ -255,6 +260,7 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
     _lastClampV = false;
     _pointSampling = false;
     _enableReorder = false;
+#endif
 
     _texLoc = TexLocalVidMem;
 
@@ -265,10 +271,10 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
     memset(_shaderProgram, 0, sizeof(_shaderProgram));
 
     _vertexShaderSel = VSNone;
-#endif
     _formatSet = SingleTex;
 
     _textColor = Color(1, 1, 1, 1);
+#endif
 
     LOG_INFO(Graphics, "GL33: Initializing engine — bootstrap {}x{} {}bpp {} before display.cfg/user overrides", _w,
              _h, _pixelSize, _windowed ? "windowed" : "fullscreen");

@@ -23,6 +23,7 @@ class TextBankGL33;
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <Poseidon/Graphics/Rendering/RenderPassDescriptor.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <PoseidonGL33/SDLEventWindow.hpp>
 
 enum PixelShaderSpecular
@@ -176,6 +177,7 @@ enum
     TriQueueSize = 2048
 };
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
 struct QueueGL33
 {
     int _vertexBufferUsed;
@@ -195,6 +197,7 @@ struct QueueGL33
     int Allocate(TextureGL33* tex, int level, int spec, int minI, int maxI, int tip);
     void Free(int i);
 };
+#endif
 
 struct SVertex
 {
@@ -217,6 +220,7 @@ class EngineGL33 : public Engine
     bool _resetNeeded = false;
     TLVertexTable* _mesh = nullptr; // mesh data used during rendering
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     enum RenderMode
     {
         RMLines,
@@ -227,7 +231,6 @@ class EngineGL33 : public Engine
     RenderMode _renderMode = RMTris;
 
     bool _sunEnabled = false;
-#if !POSEIDON_USE_RUST // else in RustGL33()
     Poseidon::TLMaterial _materialSet;
     int _materialSetSpec = 0;
     // Signature of the LightList last uploaded by DoSetMaterial. SetMaterial's
@@ -250,7 +253,9 @@ class EngineGL33 : public Engine
                    const Poseidon::MipInfo& mip, int specFlags) override;
     void DrawPolygon(const VertexIndex* ii, int n) override;
     void DrawSection(const FaceArray& face, Offset beg, Offset end) override;
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void DrawPoints(const TLVertex* vs, int nVertex);
+#endif
     void DrawPoints(int beg, int end) override;
     bool CanGrass() const override;
 
@@ -273,6 +278,7 @@ class EngineGL33 : public Engine
     void FlushPendingScreenshot() override { CaptureScreenshotIfPending(); }
     bool CanRestore() { return false; }
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void SwitchRenderMode(RenderMode mode)
     {
         if (_renderMode == mode)
@@ -307,6 +313,7 @@ class EngineGL33 : public Engine
         // framebuffer directly.
         Shadow
     };
+#endif
 
   protected:
     int _pixelSize;
@@ -320,12 +327,12 @@ class EngineGL33 : public Engine
     SDL_Window* _sdlWindow = nullptr;
     SDLEventWindow _eventWindow;
 
-    int _bias;
 #if !POSEIDON_USE_RUST // else in RustGL33()
+    int _bias;
     float _grassParam[4];
-#endif
     bool _clipANearEnabled, _clipAFarEnabled;
     Plane _clipANear, _clipAFar;
+#endif
 
     int _minGuardX;
     int _maxGuardX;
@@ -341,6 +348,7 @@ class EngineGL33 : public Engine
     // GL context (SDL_GLContext, held as void* to keep SDL out of this header)
     void* _glContext = nullptr;
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     int _prepSpec;
     // Most recently bound TEXTURE1 handle.  Tracks SetMultiTexturing's
     // resolved handle across its early-out path so each TL draw's
@@ -369,6 +377,7 @@ class EngineGL33 : public Engine
     // of D3D9 SELECTARG2(DIFFUSE), which is what the original FF pipeline
     // did for untextured faces.
     unsigned int _fallbackWhiteTex = 0;
+#endif
 
   public:
     // Dedicated upload texture unit.  All glTexImage2D / glTexSubImage2D /
@@ -382,6 +391,7 @@ class EngineGL33 : public Engine
     // units; the engine uses 0 and 1, leaving 2..15 free.
     static constexpr unsigned int kUploadUnit = 0x84C7; // GL_TEXTURE7
   protected:
+#if !POSEIDON_USE_RUST // else in RustGL33()
     bool _lastClampU, _lastClampV;
     bool _pointSampling;
     bool _enableReorder;
@@ -391,6 +401,7 @@ class EngineGL33 : public Engine
     void CreateSamplerStates();
     void DestroySamplerStates();
     void ApplySamplerState();
+#endif
 
     TexLoc _texLoc;
 
@@ -412,10 +423,10 @@ class EngineGL33 : public Engine
     // per draw.
 #if !POSEIDON_USE_RUST
     bool _msaaActive = false;
-#endif
     bool _alphaToCoverageCfg = true;
     bool _a2cBound = false;
     bool _debugFlatColor = false;
+#endif
 
     // SSAA render-scale state.  _ssaaFbo != 0 == active.  The scaled target is
     // multisampled (4x — combined with the scale that beats the default FB's
@@ -477,12 +488,9 @@ class EngineGL33 : public Engine
     PixelShaderID _pixelShaderSel;
     PixelShaderMode _pixelShaderModeSel;
     PixelShaderSpecular _pixelShaderSpecularSel;
-#endif
     PSConstants _psConstants;
 
-#if !POSEIDON_USE_RUST
     VertexShaderID _vertexShaderSel = VSNone;
-#endif
     // _frameState.fogParams[] is the single source of truth for the shader fog
     // uniform; SetShaderFogEnabled mutates it in place so subsequent
     // UploadFrameConstants re-uploads (e.g. from EnableSunLight) preserve
@@ -491,9 +499,7 @@ class EngineGL33 : public Engine
     std::vector<DrawItem> _drawItems;
     DrawItem _currentDrawItem;
 
-#if !POSEIDON_USE_RUST // else in RustGL33()
     float _nightEye;
-#endif
     int _dbgMeshDrawCalls = 0;
     int _dbgMeshTotalIndices = 0;
     int _dbgAddVerticesCalls = 0;
@@ -512,11 +518,22 @@ class EngineGL33 : public Engine
     // uploaded to the GL buffer.
     std::vector<TLVertex> _vboMirror;
     int _vboUploadedVerts = 0;
+#endif
 
     float _gamma;
 
     bool _frameOpen;
 
+#if POSEIDON_USE_RUST
+    // Everything that is drawn goes to Rust, which asks this engine for what it does not know.
+    struct HostCalls;
+    prs_gl33_host MakeHost();
+    const prs_gl33_host _host = MakeHost();
+    static prs_gl33_picture PictureOf(const Poseidon::MipInfo& mip, int specFlags);
+    mutable std::vector<DrawItem> _drawItems; // copies for GetRecordedDraws
+    // In pixels.
+    prs_gl33_size WindowSize() const;
+#else
     Color _textColor;
 
     enum VFormatSet
@@ -543,6 +560,7 @@ class EngineGL33 : public Engine
     // purpose post-processes like the shadow darken pass) builds a
     // `RenderPassDescriptor` and forwards it here.
     void ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d);
+#endif
 
   public:
     // Pass-boundary markers — forwarded to GL_KHR_debug if the
@@ -551,8 +569,17 @@ class EngineGL33 : public Engine
     // pointer is null (defensive — debug callback init already
     // reports KHR_debug availability).  Defined in EngineGL33.cpp
     // so the gl.h include stays out of public headers.
+#if POSEIDON_USE_RUST
+    void BeginDebugGroup(const char* name) override
+    {
+        if (name)
+            prs_gl33_push_debug_group(RustGL33(), name, std::char_traits<char>::length(name));
+    }
+    void EndDebugGroup() override { prs_gl33_pop_debug_group(RustGL33()); }
+#else
     void BeginDebugGroup(const char* name) override;
     void EndDebugGroup() override;
+#endif
 
     // Reads live GL viewport via glGetIntegerv(GL_VIEWPORT).
     // Implemented in EngineGL33.cpp so the gl.h dependency stays
@@ -567,8 +594,13 @@ class EngineGL33 : public Engine
     // --- Properties ---
     RString GetDebugName() const override;
     RString GetRendererName() const override;
+#if POSEIDON_USE_RUST
+    size_t GetDrawItemCount() const override;
+    const std::vector<DrawItem>* GetRecordedDraws() const override;
+#else
     size_t GetDrawItemCount() const override { return _drawItems.size(); }
     const std::vector<DrawItem>* GetRecordedDraws() const override { return &_drawItems; }
+#endif
     unsigned int GetDebugErrorCount() const override;
     std::string GetLastDebugMessage() const override;
     int SampleBackBufferNonBlack() override;
@@ -695,14 +727,17 @@ class EngineGL33 : public Engine
                                 int numCascades, int omniCount, int res, const ShadowCasterSet& casters) override;
     bool DumpShadowMap(const char* path) override;
     bool ShadowMapCacheSelfTest() override;
+#if !POSEIDON_USE_RUST // else in RustGL33()
     // Per-pass: bind the cascade depth-map array to unit 2 and upload the per-
     // cascade light-VPs + the shadow control vec4 so the lit shaders darken
     // shadowed fragments.  Defined in EngineGL33_Shaders.cpp (next to the UBO
     // arrays); called from BeginPass.  No-op unless a depth pass ran this frame.
     void UpdateShadowMapLitState();
+#endif
 
     ShadowMapTuning _shadowTuning;                 // runtime knobs (FP parameter set)
     float _shadowSunFactor = 1.0f;                 // day/night fade [0,1]; 0 at night (no sun shadow)
+#if !POSEIDON_USE_RUST // else in RustGL33()
     bool _shadowMapActive = false;                 // a depth pass ran this frame
     unsigned int _shadowMapTex = 0;                // GL depth texture ARRAY to sample
     int _shadowMapRes = 0;                         // its resolution
@@ -711,10 +746,15 @@ class EngineGL33 : public Engine
     float _shadowMapVP[kShadowCascades * 16] = {}; // per-cascade light view-projections (column-major)
     float _shadowSplits[kShadowCascades] = {};     // per-tier select distance (omni: 3D radius; frustum: eye far)
     float _shadowCamFwd[3] = {};                   // camera forward (for eye-depth cascade select)
+#endif
 
     void GetZCoefs(float& zAdd, float& zMult) override;
     void SetBias(int bias) override;
+#if POSEIDON_USE_RUST
+    int GetBias() override { return prs_gl33_bias(RustGL33()); }
+#else
     int GetBias() override { return _bias; }
+#endif
 
     void SetGrassParams(float a1, float a2, float a3 = 0, float a4 = 0) override;
 
@@ -728,9 +768,8 @@ class EngineGL33 : public Engine
     void ReportGRAM(const char* name);
 
   protected:
-#if !POSEIDON_USE_RUST
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void DoSetGrassParamsPS();
-#endif
     void UploadPSConstant(int reg, const float* data);
     void UploadPSFogColor(const Color& fogColor);
     void FlushVSConstants();
@@ -798,6 +837,10 @@ class EngineGL33 : public Engine
     } _lastApplied;
     PipelineVertexInput _pipelineVertexInput = PipelineVertexInput::ActivePass;
     void InvalidatePipelineCache() { _lastApplied.valid = false; }
+#else
+    // After something has changed the state of OpenGL.
+    void InvalidatePipelineCache() { prs_gl33_forget_state(RustGL33()); }
+#endif
 
     // Instanced-run mode (perf effort 08): Scene wraps one Shape::Draw in
     // Begin/EndInstancedRun after uploading K world matrices to the
@@ -805,6 +848,9 @@ class EngineGL33 : public Engine
     // glDrawElementsInstanced(K) instead. Non-TL emission (vertex-soup
     // queue) inside the run marks it impure -> caller falls back to scalar
     // draws for the remaining instances.
+#if POSEIDON_USE_RUST
+    bool EndInstancedRun() override { return prs_gl33_end_instances(RustGL33()); }
+#else
     void BeginInstancedRun(int count)
     {
         _instCount = count;
@@ -817,17 +863,26 @@ class EngineGL33 : public Engine
         return pure;
     }
     void UploadWorldInstances(const float* matrices, int count);
+#endif
     // Run accumulation: Scene adds model-to-world transforms; the engine
     // converts (camera-relative GfxMatrix) and uploads on BeginInstancedRunUpload.
+#if POSEIDON_USE_RUST
+    void InstancedRunReset() override { prs_gl33_clear_instances(RustGL33()); }
+#else
     void InstancedRunReset() override { _instPending = 0; }
+#endif
     bool InstancedRunAdd(const Matrix4& modelToWorld) override;
+#if !POSEIDON_USE_RUST // else in RustGL33()
     int InstancedRunPending() const { return _instPending; }
+#endif
     void BeginInstancedRunUpload() override;
+#if !POSEIDON_USE_RUST // else in RustGL33()
     int _instCount = 0;
     bool _instImpure = false;
     int _instPending = 0;
     GfxMatrix _instArray[256];
     void QueuePrepareTriangle(const Poseidon::MipInfo& absMip, int specFlags);
+#endif
 
     void PrepareTriangle(const Poseidon::MipInfo& absMip, int specFlags) override;
     void PrepareTriangleTL(const Poseidon::MipInfo& mip, const Poseidon::render::LegacySpec& spec) override;
@@ -837,22 +892,28 @@ class EngineGL33 : public Engine
 
     // MSAA alpha-to-coverage (config knob; effective only when the default
     // framebuffer actually got MSAA samples — see _msaaActive).
-    void SetAlphaToCoverage(bool enable) override { _alphaToCoverageCfg = enable; }
 #if POSEIDON_USE_RUST
-    bool GetAlphaToCoverage() const override;
+    void SetAlphaToCoverage(bool enable) override { prs_gl33_set_coverage(RustGL33(), enable); }
+    bool GetAlphaToCoverage() const override { return prs_gl33_can_cover(RustGL33()); }
 #else
+    void SetAlphaToCoverage(bool enable) override { _alphaToCoverageCfg = enable; }
     bool GetAlphaToCoverage() const override { return _alphaToCoverageCfg && _msaaActive; }
 #endif
 
     // Diagnostic flat shading: object draws output solid red (alpha-test
     // silhouette + cutouts preserved) so a shading/texture highlight can be told
     // apart from a geometry one.  Uploaded via alphaRef.w (see SetAlphaTest).
+#if POSEIDON_USE_RUST
+    void SetDebugFlatColor(bool enable) override { prs_gl33_set_flat_color(RustGL33(), enable); }
+    bool GetDebugFlatColor() const override { return prs_gl33_is_flat_color(RustGL33()); }
+#else
     void SetDebugFlatColor(bool enable) override
     {
         _debugFlatColor = enable;
         InvalidatePipelineCache();
     }
     bool GetDebugFlatColor() const override { return _debugFlatColor; }
+#endif
 
     // SSAA render scale.  Applied at the next frame boundary (swap) — an
     // offscreen multisampled target at scale x window size receives the whole
@@ -875,9 +936,12 @@ class EngineGL33 : public Engine
     bool CanWBuffer() const override { return false; }
     void SetWBuffer(bool) override {}
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void BeginPass(Poseidon::PassId passId);
+#endif
     void BeginScreenPass();
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     // KHR_debug pass groups — one open group per active pass, switched at
     // the real pass transitions so captures bracket the draws they name.
     void SwitchPassDebugGroup(const char* name);
@@ -887,9 +951,14 @@ class EngineGL33 : public Engine
     void DiscardVB();
     void AddVertices(const TLVertex* v, int n);
     void UploadPendingVertices(); // flush the deferred _vboMirror range to the GL buffer
+#endif
 
   public:
+#if POSEIDON_USE_RUST
+    bool IsIn3DPass() const { return prs_gl33_is_in_3d(RustGL33()); }
+#else
     bool IsIn3DPass() const { return _activePassId != Poseidon::PassId::ScreenSpace; }
+#endif
     void EnableSunLight(bool enable) override;
 
     int AddLight(Light* light);
@@ -897,16 +966,20 @@ class EngineGL33 : public Engine
 
     void UpdateProjection() override;
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     // World-viewport crop (aspect pillarbox / manual noodle).  The 3D
     // scene renders into the AspectSettings world rect; the periphery is
     // filled black on the 3D->2D transition.  No-op when the rect is full.
     void ApplyWorldViewport();
     void EndWorldViewport();
     bool _worldViewportActive = false;
+#endif
     void PrepareMeshTL(const LightList& lights, const Matrix4& modelToWorld,
                        const Poseidon::render::LegacySpec& spec) override;
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void PrepareMeshTLImpl(const FrameState& frame, const Matrix4& modelToWorld,
                            const Poseidon::render::LegacySpec& spec);
+#endif
     void BeginMeshTL(const Shape& sMesh, int spec, bool dynamic = false) override;
     void EndMeshTL(const Shape& sMesh) override;
     void DrawSectionTL(const Shape& sMesh, int beg, int end) override;
@@ -934,9 +1007,7 @@ class EngineGL33 : public Engine
     void InitPixelShaders();
     void DeinitPixelShaders();
 
-#if POSEIDON_USE_RUST
-    void SelectPixelShader(PixelShaderID ps);
-#else
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void SelectPixelShaderMode(PixelShaderMode mode)
     {
         if (_pixelShaderModeSel == mode)
@@ -961,6 +1032,7 @@ class EngineGL33 : public Engine
 
     void InitVertexShaders();
     void DeinitVertexShaders();
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void SelectVertexShader(VertexShaderID vs);
     void UploadVSScreenConstants();
     void UploadVSProjection(const FrameState& frame);
@@ -980,9 +1052,12 @@ class EngineGL33 : public Engine
     void ApplyBlendMode(BlendMode mode);
     void ApplyDepthMode(DepthMode mode);
     void SetAlphaTest(bool enable, DWORD ref = 0xc0, bool alphaToCoverage = false);
+#endif
 
     void Init3DState();
+#if !POSEIDON_USE_RUST // else in RustGL33()
     void Init3D();
+#endif
     void SetFogColor(ColorVal fog);
 
     float ZShadowEpsilon() const override { return 0.01f; }
