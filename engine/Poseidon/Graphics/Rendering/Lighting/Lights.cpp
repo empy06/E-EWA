@@ -14,6 +14,9 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+#endif
 
 using namespace Poseidon;
 namespace Poseidon
@@ -102,6 +105,29 @@ void LightSun::Recalculate(World* world)
         world = GWorld;
     }
     float latitudeCoord = world ? world->GetLatitude() : -40 * H_PI / 180;
+#if POSEIDON_USE_RUST
+    prs_sun sun;
+    prs_sun_new(latitudeCoord, Glob.clock.GetTimeInYear(), Glob.clock.GetTimeOfDay(), &sun);
+    _direction = _sunDirection = Rust::Same(sun.direction);
+    _shadowDirection = Rust::Same(sun.shadow_direction);
+    _moonDirection = Rust::Same(sun.moon_direction);
+    _moonDirectionUp = Rust::Same(sun.moon_up);
+    _starsOrientation.SetDirectionAside(Rust::Same(sun.stars[0]));
+    _starsOrientation.SetDirectionUp(Rust::Same(sun.stars[1]));
+    _starsOrientation.SetDirection(Rust::Same(sun.stars[2]));
+    _colorFull = Rust::Same(sun.full);
+    _ambient = Rust::Same(sun.ambient);
+    _sunColor = Rust::Same(sun.color);
+    _sunObjectColor = Rust::Same(sun.object);
+    _sunHaloObjectColor = Rust::Same(sun.halo);
+    _moonObjectColor = Rust::Same(sun.moon_object);
+    _moonHaloObjectColor = Rust::Same(sun.moon_halo);
+    _skyColor = Rust::Same(sun.sky);
+    _sunSkyColor = Rust::Same(sun.sky_around);
+    _moonPhase = sun.moon_phase;
+    _nightEffect = sun.night;
+    _starsVisible = sun.stars_visible;
+#else
     static const Matrix3 moonOrbitAngle(MRotationZ, 5 * H_PI / 180);
     static const Matrix3 earthAxis = Matrix3(MRotationX, 23 * H_PI / 180);
     Matrix3 latitude(MRotationX, latitudeCoord); // -40 - Croatia, -90 - north pole
@@ -273,6 +299,7 @@ void LightSun::Recalculate(World* world)
         _shadowDirection[1] = maxShadowDer;
         _shadowDirection.Normalize();
     }
+#endif
 }
 
 // additional lights
@@ -385,6 +412,10 @@ LightPoint::LightPoint() = default;
 
 float LightPoint::FlareIntensity(Vector3Par camPos, Vector3Par camDir) const
 {
+#if POSEIDON_USE_RUST
+    const prs_lamp lamp = Rust::Lamp(*this);
+    return prs_lamp_flare(&lamp, Rust::Same(camPos), Rust::Same(camDir));
+#else
     Vector3Val relPos = camPos - Position();
     // calculate surface lighting factor
     float startAtten = Square(_startAtten);
@@ -402,10 +433,16 @@ float LightPoint::FlareIntensity(Vector3Par camPos, Vector3Par camDir) const
         atten = startAtten * invSize * invSize;
     }
     return atten * cosFi;
+#endif
 }
 
 Color LightPoint::Apply(Vector3Par point, Vector3Par normal)
 {
+#if POSEIDON_USE_RUST
+    const prs_lamp lamp = {Rust::Same(_modelPos),       Rust::Same(_modelDir), Rust::Same(_diffusePrecalc),
+                           Rust::Same(_ambientPrecalc), _startAtten,           false};
+    return Rust::Same(prs_lamp_light(&lamp, Rust::Same(point), Rust::Same(normal)));
+#else
     // normal and point is given in model space
     // calculate distance from pointlight
     Vector3Val relPos = point - _modelPos;
@@ -434,6 +471,7 @@ Color LightPoint::Apply(Vector3Par point, Vector3Par normal)
     {
         return _ambientPrecalc * atten;
     }
+#endif
 }
 
 void LightPoint::GetDescription(LightDescription& desc) const
@@ -466,6 +504,10 @@ bool LightReflector::Visible(const Object* obj) const
 
 float LightReflector::FlareIntensity(Vector3Par camPos, Vector3Par camDir) const
 {
+#if POSEIDON_USE_RUST
+    const prs_lamp lamp = Rust::Lamp(*this);
+    return prs_lamp_flare(&lamp, Rust::Same(camPos), Rust::Same(camDir));
+#else
     // flare only if camera is in light cone
     // check distance
     // check "inside cone" value
@@ -520,10 +562,16 @@ float LightReflector::FlareIntensity(Vector3Par camPos, Vector3Par camDir) const
     {
         return 0;
     }
+#endif
 }
 
 Color LightReflector::Apply(Vector3Par point, Vector3Par normal)
 {
+#if POSEIDON_USE_RUST
+    const prs_lamp lamp = {Rust::Same(_modelPos),       Rust::Same(_modelDir), Rust::Same(_diffusePrecalc),
+                           Rust::Same(_ambientPrecalc), _startAtten,           true};
+    return Rust::Same(prs_lamp_light(&lamp, Rust::Same(point), Rust::Same(normal)));
+#else
     // calculate distance from pointlight
     Vector3Val relPos = point - _modelPos;
     // calculate surface lighting factor
@@ -578,6 +626,7 @@ Color LightReflector::Apply(Vector3Par point, Vector3Par normal)
     {
         return _ambientPrecalc * atten;
     }
+#endif
 }
 
 void LightReflector::GetDescription(LightDescription& desc) const

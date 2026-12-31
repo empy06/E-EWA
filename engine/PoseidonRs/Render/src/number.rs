@@ -1,5 +1,7 @@
 //! Comparisons and conversions of numbers that differ from those of the Rust library.
 
+pub(crate) use poseidon_core::math::round;
+
 /// `std::min`: the first one if they are equal or either is NaN.
 pub(crate) fn min(a: f32, b: f32) -> f32 {
     if b < a {
@@ -26,17 +28,6 @@ pub(crate) fn truncate(value: f32) -> i32 {
         value as i32
     } else {
         i32::MIN
-    }
-}
-
-/// `toInt`: to the nearest number, the even one of two. What does not fit becomes the smallest or
-/// largest int.
-pub(crate) fn round(value: f32) -> i32 {
-    // DIVERGENCE: converting NaN is undefined in C++. x86 gives the smallest int; so does this.
-    if value.is_nan() {
-        i32::MIN
-    } else {
-        value.round_ties_even() as i32
     }
 }
 
@@ -85,6 +76,5 @@ mod tests {
     fn conversion() {
         assert_eq!([1.9, -1.9, -2_147_483_648.0].map(truncate), [1, -1, i32::MIN]);
         assert_eq!([f32::NAN, 3e9, -3e9, f32::INFINITY].map(truncate), [i32::MIN; 4]);
-        assert_eq!([0.5, 1.5, -2.5, 3e9, f32::NAN].map(round), [0, 2, -2, i32::MAX, i32::MIN]);
     }
 }

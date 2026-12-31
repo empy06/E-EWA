@@ -13,6 +13,9 @@
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
@@ -24,6 +27,21 @@ void PrepareTexture(Texture* texture, float z2, int special, float areaOTex)
         return;
     }
     texture->LoadHeaders();
+#if POSEIDON_USE_RUST
+    const prs_texture_size size = {texture->AWidth(), texture->AHeight(), texture->ANMipmaps(), texture->AMaxSize(),
+                                   texture->IsTransparent()};
+    prs_appearance seen = {z2, areaOTex, {}};
+    // Shadows and pictures are drawn without a scene, too.
+    if (const Camera* camera = GScene ? GScene->GetCamera() : nullptr)
+    {
+        seen.scale[0] = camera->Projection()(0, 0);
+        seen.scale[1] = camera->InvLeft();
+    }
+    const prs_detail_settings settings = {Glob.dropDown, Glob.fullDropDown, ENGINE_CONFIG.autoDropText,
+                                          ENGINE_CONFIG.maxCockText};
+    int mipTop;
+    const int level = prs_texture_levels(&size, &seen, &settings, special, &mipTop);
+#else
     int nMipmaps = texture->ANMipmaps();
     int texW = texture->AWidth();
     int texH = texture->AHeight();
@@ -107,6 +125,7 @@ void PrepareTexture(Texture* texture, float z2, int special, float areaOTex)
         level = mipTop;
     }
 
+#endif
     texture->PrepareMipmap(level, mipTop);
     // if texture is animated prepare all animation phases
     if (texture->IsAnimated())
