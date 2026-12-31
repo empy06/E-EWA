@@ -332,10 +332,10 @@ struct Bank
         look.width = 4 << script.Choice(6);
         look.height = script.Flag() ? look.width : 4 << script.Choice(6);
         look.levels = 1 + script.Choice(8);
-        if (!isCareful && script.Choice(12) == 0)
+        if (script.Choice(12) == 0)
         {
-            look.width = 2 + script.Choice(60);
-            look.height = 2 + script.Choice(60);
+            look.width = isCareful ? 4 + 4 * script.Choice(15) : 2 + script.Choice(60);
+            look.height = isCareful ? 4 + 4 * script.Choice(15) : 2 + script.Choice(60);
         }
         look.seed = script.Bits();
         look.hasOffsets = script.Choice(3) != 0;
@@ -367,6 +367,9 @@ struct Bank
                 look.height = std::min(look.height, before.height);
                 look.hasOffsets |= look.format == 0 || look.format == 0x8888;
             }
+            const auto isPower = [](int size) { return (size & (size - 1)) == 0; };
+            if (isCareful && !(isPower(look.width) && isPower(look.height)))
+                look.levels = 1; // the others would have such a width
             looks[index] = look;
             SaveFile(name, MakeFile(look));
             if (reloads)
@@ -759,7 +762,11 @@ ORACLE_OP(gl33_textures)
 {
     Script script(in.data);
     const bool isCareful = script.Choice(8) != 0;
-    Stage stage(out);
+    // What C++ gives after it has written past the end of its memory means nothing, even if it does not
+    // crash. These scripts only show that Rust does not crash.
+    Dump ignored;
+    Dump& result = isCareful ? out : ignored;
+    Stage stage(result);
     Fixture("");
     std::filesystem::current_path(stage.Folder());
     for (const char* folder : {"fonts", "merged", "x"})
@@ -786,7 +793,7 @@ ORACLE_OP(gl33_textures)
 
     Engine& engine = stage.Start();
     ForgetErrors();
-    Bank bank{stage, script, out, engine, *engine.TextBank(), isCareful};
+    Bank bank{stage, script, result, engine, *engine.TextBank(), isCareful};
     for (int i = 0; i < Bank::Files; i++)
         bank.Write(i, true);
     if (script.Flag())
@@ -795,7 +802,7 @@ ORACLE_OP(gl33_textures)
     ForgetErrors();
     while (script.More())
     {
-        out.Text("step", "");
+        result.Text("step", "");
         bank.Step();
     }
     for (Ref<Texture>& texture : bank.held)

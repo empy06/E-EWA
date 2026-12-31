@@ -60,8 +60,10 @@ class Stage
     explicit Stage(Dump& out)
     {
         FakeGL::Get().out = &out;
-        char folder[] = "/tmp/gl33-XXXXXX";
-        _folder = mkdtemp(folder);
+        // It stays if the process crashes.
+        const char* parent = getenv("TMPDIR");
+        _folder = std::string(parent ? parent : "/tmp") + "/gl33-XXXXXX";
+        mkdtemp(_folder.data());
         for (const char* name : {"HOME", "POSEIDON_USER_DIR", "POSEIDON_CACHE_DIR"})
             setenv(name, _folder.c_str(), 1);
         setenv("SDL_VIDEODRIVER", "dummy", 1);
