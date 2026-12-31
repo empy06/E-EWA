@@ -25,7 +25,7 @@ Sizes are lines of C++, with headers.
 G5 is split again when its turn comes: shaders and their constants; textures; state, queues and 2D;
 mesh buffers and shadow maps; window and start-up last.
 
-**Merged so far:** G1, G2, I1, I2, I3, S1, S2, S3.
+**Merged so far:** G1, G2, G4, I1, I2, I3, S1, S2, S3.
 
 A round has at most three porters, and a piece goes in only after a reviewer who did not write it
 has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
@@ -39,6 +39,7 @@ has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
 | `Rendering/Effects/Smokes`, `Frame/{SceneExtractor,WorldFrameObserver}`, `Cursor` | They are, or read, objects of the world | step 5 |
 | Dummy, text and capture backends; the two backend factories | Test doubles and registration; nothing to gain | stay |
 | The class `Shape` itself | Used by over 100 files outside graphics; G3 moves its algorithms only | step 5 |
+| `Textures/ModelRenderer` | Draws wireframes for tools and previews only; the game does not use it | with the tools |
 | Calls of SDL, `gladLoadGL`, loading of the OpenAL library | Thin, and per system | stay |
 
 ## Where the parts meet
@@ -135,3 +136,11 @@ The porters also reported these. They are repeated in Rust and not confirmed yet
 - Polygons: `Interpolate` for a `Shape` adds the number of the selection instead of the vertex.
   `VertexTable::ScanBSphere` measures from the old centre. `toIntFloor` and `toIntCeil` are off by one for
   odd whole numbers.
+- Fonts: names longer than 31 bytes are copied past the end of their array (`Font.cpp`). 3D text reads past
+  the font for characters it does not have.
+- Textures: data that is too short is read past its end (`Pactext.cpp`), and sizes from the file can be larger
+  than the memory for them. `AnimatedName` crashes for a name without a folder. `JpgImport` ignores the row
+  length. In `PoseidonGL33`: rows aligned to 8 bytes go into a buffer without room for that
+  (`TextureGL33_Loading.cpp`), `GetPixel` of a DXT5 texture uses a row length that was never set
+  (`TextureGL33_Init.cpp`), and a texture that is loaded again keeps its old sizes (`TextureBankGL33_Cache.cpp`).
+  To be looked at with G5.
