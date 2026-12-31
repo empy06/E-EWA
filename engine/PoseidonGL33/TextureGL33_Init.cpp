@@ -18,6 +18,49 @@ using Poseidon::CmpStartStr;
 
 #include <glad/gl.h>
 
+#if POSEIDON_USE_RUST
+
+#include <PoseidonGL33/RustTextures.hpp>
+
+int MipmapSizeGL33(PacFormat format, int w, int h)
+{
+    return prs_gl33_level_size(static_cast<uint8_t>(format), w, h);
+}
+
+void InitGLPixelFormat(TextureDescGL33& desc, PacFormat format, bool enableDXT)
+{
+    prs_gl33_format_t found{};
+    const bool isFormat = prs_gl33_format(static_cast<uint8_t>(format), &found);
+    desc.compressed = found.is_compressed;
+    if (!isFormat)
+    {
+        Poseidon::Foundation::ErrorMessage("Texture has bad pixel format (GL).");
+        return;
+    }
+    desc.internalFormat = found.internal;
+    if (!found.is_compressed)
+    {
+        desc.pixelFormat = found.format;
+        desc.pixelType = found.kind;
+    }
+    if (format == PacP8)
+        Fail("Palette textures obsolete");
+}
+
+int SurfaceInfoGL33::CalculateSize(const TextureDescGL33& desc, PacFormat format, int totalSize)
+{
+    if (totalSize >= 0)
+        return totalSize;
+    return prs_gl33_chain_size(static_cast<uint8_t>(format), desc.w, desc.h, desc.nMipmaps);
+}
+
+void TextureGL33::SetMipmapRange(int min, int max)
+{
+    prs_gl33_texture_set_level_range(RustGL33(), _texture, min, max);
+}
+
+#else
+
 int MipmapSizeGL33(PacFormat format, int w, int h)
 {
     switch (format)
@@ -142,18 +185,28 @@ void TextureGL33::SetMipmapRange(int min, int max)
     _nMipmaps = max + 1;
 }
 
+#endif // POSEIDON_USE_RUST
+
 int TextureGL33::Init(const char* name)
 {
     SetName(name);
 
+#if POSEIDON_USE_RUST
+    prs_gl33_texture_set_unlimited(RustGL33(), _texture);
+#else
     _maxSize = 0x10000;
+#endif
 
     RString resolved = Poseidon::Graphics::ResolveLooseTexturePath(name);
     ITextureSourceFactory* factory = SelectTextureSourceFactory(resolved);
     if (!factory || !factory->Check(resolved))
     {
         Poseidon::Foundation::WarningMessage("Cannot load texture %s.", static_cast<const char*>(GetName()));
+#if POSEIDON_USE_RUST
+        prs_gl33_texture_set_no_levels(RustGL33(), _texture);
+#else
         _nMipmaps = 0;
+#endif
         return -1;
     }
 
@@ -168,6 +221,39 @@ void TextureGL33::PreloadHeaders()
         return;
     factory->PreInit(resolved);
 }
+
+#if POSEIDON_USE_RUST
+
+void TextureGL33::DoLoadHeaders()
+{
+    _initialized = true;
+
+    prs_gl33* gl = RustGL33();
+    const RStringB& name = GetName();
+    const size_t length = static_cast<size_t>(name.GetLength());
+    prs_gl33_texture_choose_max_size(gl, _texture, name, length, ENGINE_CONFIG.maxObjText);
+
+    RString resolved = Poseidon::Graphics::ResolveLooseTexturePath(Name());
+    if (ITextureSourceFactory* factory = SelectTextureSourceFactory(resolved))
+    {
+        _src = factory->Create(resolved, _mipmaps, MAX_MIPMAPS);
+        if (!_src)
+            Poseidon::Foundation::WarningMessage("Cannot load texture %s.", static_cast<const char*>(GetName()));
+    }
+    if (!_src)
+    {
+        prs_gl33_texture_set_no_levels(gl, _texture);
+        return;
+    }
+
+    const PacFormat format = _src->GetFormat();
+    if (format == PacARGB4444 || format == PacAI88 || format == PacARGB8888)
+        _src->ForceAlpha();
+    prs_gl33_texture_set_levels(gl, _texture, RustLevels(_mipmaps), static_cast<size_t>(_src->GetMipmapCount()),
+                                static_cast<uint8_t>(format), _src->IsTransparent(), name, length);
+}
+
+#else
 
 void TextureGL33::DoLoadHeaders()
 {
@@ -249,6 +335,8 @@ void TextureGL33::DoLoadHeaders()
     _nMipmaps = 0;
 }
 
+#endif // POSEIDON_USE_RUST
+
 void TextureGL33::LoadHeaders()
 {
     if (_initialized)
@@ -274,6 +362,17 @@ Color TextureGL33::GetPixel(int level, float u, float v) const
             return HWhite;
     }
 
+#if POSEIDON_USE_RUST
+    const auto read = [&](const TextureGL33* texture)
+    {
+        const prs_gl33_level mip = *RustLevels(const_cast<PacLevelMem*>(&texture->_mipmaps[level]));
+        return PackedColor(static_cast<DWORD>(
+            prs_gl33_level_pixel(RustGL33(), &mip, u, v, ReadLevel, const_cast<TextureGL33*>(texture), level)));
+    };
+    if (_interpolate)
+        icol = read(_interpolate);
+    Color col = read(this);
+#else
     PacLevelMem mip = _mipmaps[level];
 
     AUTO_STATIC_ARRAY(char, mem, 256 * 256 * 2);
@@ -292,6 +391,7 @@ Color TextureGL33::GetPixel(int level, float u, float v) const
         icol = imip.GetPixel(imem.Data(), u, v);
     }
     Color col = mip.GetPixel(mem.Data(), u, v);
+#endif
     if (_interpolate)
     {
         col = col * (1 - _iFactor) + icol * _iFactor;
@@ -363,6 +463,45 @@ Poseidon::AlphaStats::Kind TextureGL33::GetAlphaClass()
 
 DEFINE_FAST_ALLOCATOR(TextureGL33);
 
+#if POSEIDON_USE_RUST
+
+TextureGL33::TextureGL33()
+    : _interpolate(nullptr), _iFactor(0), _texture(prs_gl33_texture_new(RustGL33(), this)), _initialized(false)
+{
+}
+
+TextureGL33::~TextureGL33()
+{
+    prs_gl33_texture_delete(RustGL33(), _texture);
+    GEngine->TextureDestroyed(this);
+}
+
+unsigned int TextureGL33::GetHandle() const
+{
+    return prs_gl33_texture_handle(RustGL33(), _texture);
+}
+
+int TextureGL33::ANMipmaps() const
+{
+    ASSERT_INIT();
+    return prs_gl33_texture_level_count(RustGL33(), _texture);
+}
+
+int TextureGL33::AMaxSize() const
+{
+    return prs_gl33_texture_max_size(RustGL33(), _texture);
+}
+
+void TextureGL33::SetMaxSize(int size)
+{
+    LoadHeadersNV();
+    prs_gl33_texture_limit_max_size(RustGL33(), _texture, size);
+}
+
+void TextureGL33::SetMultitexturing(int) {}
+
+#else
+
 TextureGL33::TextureGL33()
     : _nMipmaps(0), _levelLoaded(63), _smallLoaded(63), _levelNeededThisFrame(0), _levelNeededLastFrame(0),
       _isDetail(false), _useDetail(false), _cache(nullptr), _inUse(0), _interpolate(nullptr), _maxSize(256),
@@ -390,10 +529,47 @@ void TextureGL33::SetMultitexturing(int type)
     _useDetail = (type != 0);
 }
 
+#endif // POSEIDON_USE_RUST
+
 bool TextureGL33::VerifyChecksum(const MipInfo&) const
 {
     return true;
 }
+
+#if POSEIDON_USE_RUST
+
+void TextureGL33::ASetNMipmaps(int n)
+{
+    LoadHeadersNV();
+    if (n > ANMipmaps())
+    {
+        LOG_ERROR(Graphics, "Out of range ASetNMipmaps in {}", static_cast<const char*>(GetName()));
+        n = ANMipmaps();
+    }
+    prs_gl33_texture_set_level_count(RustGL33(), _texture, n, RustLevels(_mipmaps), MAX_MIPMAPS);
+    if (_interpolate)
+        _interpolate->ASetNMipmaps(n);
+}
+
+bool TextureGL33::InitFromRGBA(int w, int h, const void* rgba, uint32_t, bool mipmap)
+{
+    if (!rgba)
+        return false;
+
+    _initialized = true;
+    _mipmaps[0]._w = static_cast<short>(w);
+    _mipmaps[0]._h = static_cast<short>(h);
+    _mipmaps[0]._pitch = static_cast<short>(w * 4);
+    return prs_gl33_texture_paint(RustGL33(), _texture, w, h, rgba, mipmap);
+}
+
+void TextureGL33::UpdateRGBA(const void* rgba, uint32_t)
+{
+    if (rgba)
+        prs_gl33_texture_repaint(RustGL33(), _texture, rgba);
+}
+
+#else
 
 void TextureGL33::ASetNMipmaps(int n)
 {
@@ -595,3 +771,5 @@ void TextureGL33::UpdateRGBA(const void* rgba, uint32_t size)
         glGenerateMipmap(GL_TEXTURE_2D);
     GL33Bind::ActiveUnit(0);
 }
+
+#endif // POSEIDON_USE_RUST

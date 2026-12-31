@@ -2,6 +2,7 @@
 
 mod bind;
 pub mod names;
+pub mod texture;
 
 #[cfg(test)]
 pub(crate) mod fake;
@@ -14,11 +15,12 @@ pub use bind::{BindCounts, Bindings};
 /// Everything the backend keeps. There is one, which C++ makes with the first call and never frees.
 pub struct Backend {
     pub device: Device,
+    pub textures: texture::Textures,
 }
 
 impl Backend {
     pub fn new(device: Device) -> Self {
-        Self { device }
+        Self { device, textures: Default::default() }
     }
 }
 

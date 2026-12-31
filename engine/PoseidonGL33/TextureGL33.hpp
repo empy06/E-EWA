@@ -12,6 +12,9 @@
 class TextureGL33;
 class EngineGL33;
 
+#if POSEIDON_USE_RUST
+struct prs_gl33_level;
+#else
 class HMipCacheGL33 : public CLDLink
 {
   public:
@@ -24,6 +27,7 @@ typedef HMipCacheGL33 HSysCacheGL33;
 
 typedef CLList<HMipCacheGL33> GL33MipCacheRoot;
 typedef GL33MipCacheRoot GL33SysCacheRoot;
+#endif
 
 struct TextureDescGL33
 {
@@ -36,6 +40,18 @@ struct TextureDescGL33
 };
 
 Poseidon::PacFormat UploadFormatForTextureGL33(Poseidon::PacFormat format, bool interpolate);
+
+#if POSEIDON_USE_RUST
+
+// What the tests use of it. The surfaces of textures are in Rust.
+class SurfaceInfoGL33
+{
+  public:
+    static int CalculateSize(const TextureDescGL33& desc, Poseidon::PacFormat format, int totalSize = -1);
+    unsigned int GetTexture() const { return 0; }
+};
+
+#else
 
 class SurfaceInfoGL33
 {
@@ -64,6 +80,8 @@ class SurfaceInfoGL33
     void SetTexture(unsigned int tex) { _texture = tex; }
 };
 
+#endif // POSEIDON_USE_RUST
+
 #define ASSERT_INIT() PoseidonAssert(_initialized);
 
 class TextureGL33 : public Texture
@@ -79,6 +97,11 @@ class TextureGL33 : public Texture
     Ref<TextureGL33> _interpolate;
     float _iFactor;
 
+#if POSEIDON_USE_RUST
+    // Its number in Rust, which has its surfaces, how many levels are used, and what is loaded of them.
+    const size_t _texture;
+    bool _initialized;
+#else
     bool _isDetail;
     bool _useDetail;
     bool _initialized;
@@ -87,13 +110,17 @@ class TextureGL33 : public Texture
     int _maxSize;
 
     int _nMipmaps;
+#endif
     PacLevelMem _mipmaps[MAX_MIPMAPS];
 
+#if !POSEIDON_USE_RUST
     SurfaceInfoGL33 _surface;      // GPU texture
     SurfaceInfoGL33 _smallSurface; // small GPU texture
+#endif
 
     signed char _alphaClass = -1; // cached GetAlphaClass() verdict (-1 = not computed)
 
+#if !POSEIDON_USE_RUST
     signed char _largestUsed;
     signed char _smallLoaded;
     signed char _levelLoaded;
@@ -110,11 +137,25 @@ class TextureGL33 : public Texture
     {
         return (_levelNeededThisFrame < _levelNeededLastFrame ? _levelNeededThisFrame : _levelNeededLastFrame);
     }
+#endif
 
   public:
     TextureGL33();
     ~TextureGL33() override;
 
+#if POSEIDON_USE_RUST
+    // Virtual because the program without OpenGL has a caller, but not this.
+    virtual unsigned int GetHandle() const;
+
+  private:
+    Poseidon::AlphaStats::Kind ScanTopMipAlphaClass(); // decode top mip + ClassifyAlpha (multi-bit alpha only)
+
+    // Read a level into memory for Rust. The context is the texture. The second one warns.
+    static bool ReadLevel(void* context, int part, int index, const prs_gl33_level* level, void* memory);
+    static bool LoadLevel(void* context, int part, int index, const prs_gl33_level* level, void* memory);
+
+  public:
+#else
     void InitDesc(TextureDescGL33& desc, int levelMin, bool enableDXT);
 
     int LoadLevels(int levelMin);
@@ -139,13 +180,18 @@ class TextureGL33 : public Texture
   public:
     void ReleaseMemory(bool store = false);
     void ReuseMemory(SurfaceInfoGL33& surf);
+#endif
 
     bool IsAlpha() const override
     {
         ASSERT_INIT();
         return _src && _src->IsAlpha();
     }
+#if POSEIDON_USE_RUST
+    int AMaxSize() const override;
+#else
     int AMaxSize() const override { return _maxSize; }
+#endif
     void SetMaxSize(int size) override;
     void SetMultitexturing(int type) override;
 
@@ -187,6 +233,9 @@ class TextureGL33 : public Texture
         return _mipmaps[level];
     }
 
+#if POSEIDON_USE_RUST
+    int ANMipmaps() const override;
+#else
     int NMipmaps() const
     {
         ASSERT_INIT();
@@ -197,6 +246,7 @@ class TextureGL33 : public Texture
         ASSERT_INIT();
         return _nMipmaps;
     }
+#endif
     void ASetNMipmaps(int n) override;
     int AWidth(int level = 0) const override
     {
@@ -234,7 +284,9 @@ class TextureGL33 : public Texture
         return _mipmaps[level]._h;
     }
 
+#if !POSEIDON_USE_RUST
     void CacheUse(GL33MipCacheRoot& list);
+#endif
 
     NoCopy(TextureGL33);
     USE_FAST_ALLOCATOR
@@ -246,11 +298,13 @@ class TextBankGL33 : public AbstractTextBank
 
     friend class TextureGL33;
 
+#if !POSEIDON_USE_RUST
     int _maxTextureMemory;
     int _limitAllocatedTextures;
     int _reserveTextureMemory;
 
     int _maxSmallTexturePixels;
+#endif
 
     LLinkArray<TextureGL33> _texture;
     Ref<TextureGL33> _detail;
@@ -258,11 +312,13 @@ class TextBankGL33 : public AbstractTextBank
     Ref<TextureGL33> _grass;
     Ref<TextureGL33> _waterBump;
 
+#if !POSEIDON_USE_RUST
     AutoArray<SurfaceInfoGL33> _freeTextures;
 
     int _totalAllocated;
 
     EngineGL33* _engine;
+#endif
 
     // Memory-budget observability only. GPU eviction must run on the render
     // thread (the frame-LRU in StartFrame/FinishFrame already self-caps to
@@ -270,6 +326,7 @@ class TextBankGL33 : public AbstractTextBank
     // hook to the (possibly off-thread) global pressure path.
     Poseidon::Foundation::MemoryDomainProbe _memProbe;
 
+#if !POSEIDON_USE_RUST
     GL33MipCacheRoot _thisFrameWholeUsed;
     GL33MipCacheRoot _lastFrameWholeUsed;
     GL33MipCacheRoot _thisFramePartialUsed;
@@ -279,15 +336,20 @@ class TextBankGL33 : public AbstractTextBank
     int _thisFrameCopied;
     int _loadBoostFrames = 0; // frames left with the mip-upload budget lifted
     int _thisFrameAlloc;
+#endif
 
   public:
     TextBankGL33(EngineGL33* engine);
     ~TextBankGL33() override;
 
+#if !POSEIDON_USE_RUST
     int FreeTextureMemory();
+#endif
 
   private:
+#if !POSEIDON_USE_RUST
     void CheckTextureMemory();
+#endif
     void InitDetailTextures();
 
   public:
@@ -307,6 +369,7 @@ class TextBankGL33 : public AbstractTextBank
     TextureGL33* Copy(int from);
     int Find(RStringB name1, TextureGL33* interpolate = nullptr);
 
+#if !POSEIDON_USE_RUST
     int FindSurface(int w, int h, int nMipmaps, Poseidon::PacFormat format,
                     const AutoArray<SurfaceInfoGL33>& array) const;
 
@@ -319,6 +382,7 @@ class TextBankGL33 : public AbstractTextBank
 
     void Reuse(SurfaceInfoGL33& surf, const TextureDescGL33& desc, Poseidon::PacFormat format);
     void DeleteLastReleased();
+#endif
 
   public:
     Ref<Texture> Load(RStringB name) override;
@@ -327,6 +391,10 @@ class TextBankGL33 : public AbstractTextBank
     Texture* CreateDynamic(int w, int h, const void* rgba, uint32_t size, bool mipmap = false) override;
     void UpdateDynamic(Texture* tex, const void* rgba, uint32_t size) override;
 
+#if POSEIDON_USE_RUST
+    void StartFrame() override;
+    void BoostLoadBudget(int frames) override;
+#else
     void StopAll();
 
     void StartFrame() override;
@@ -335,6 +403,7 @@ class TextBankGL33 : public AbstractTextBank
         if (frames > _loadBoostFrames)
             _loadBoostFrames = frames;
     }
+#endif
     void FinishFrame() override;
 
     Poseidon::MipInfo UseMipmap(Texture* texture, int level, int levelTop) override;
@@ -344,15 +413,19 @@ class TextBankGL33 : public AbstractTextBank
     TextureGL33* GetWaterBumpMap() const { return _waterBump; }
 
     bool VerifyChecksums() override;
+#if !POSEIDON_USE_RUST
     bool ReserveMemory(GL33MipCacheRoot& root, int limit);
     bool ReserveMemory(int size);
     bool ForcedReserveMemory(int size);
+#endif
     void ReleaseAllTextures() override;
 
+#if !POSEIDON_USE_RUST
     int CreateGPUSurface(SurfaceInfoGL33& surface, const TextureDescGL33& desc, Poseidon::PacFormat format,
                          int totalSize);
 
     void ReportTextures(const char* name);
+#endif
 
     NoCopy(TextBankGL33);
 };
