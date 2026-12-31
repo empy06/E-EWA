@@ -66,7 +66,7 @@ class Stage
         mkdtemp(_folder.data());
         for (const char* name : {"HOME", "POSEIDON_USER_DIR", "POSEIDON_CACHE_DIR"})
             setenv(name, _folder.c_str(), 1);
-        setenv("SDL_VIDEODRIVER", "dummy", 1);
+        setenv("SDL_VIDEODRIVER", FakeGL::IsReal() ? "offscreen" : "dummy", 1);
         setenv("POSEIDON_TEST", "1", 1); // no log on the screen
         static Foundation::LoggingSystem logging;
         logging.Initialize();

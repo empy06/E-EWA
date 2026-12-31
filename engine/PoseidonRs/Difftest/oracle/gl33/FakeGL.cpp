@@ -1,5 +1,7 @@
 #include "FakeGL.hpp"
 
+#include <Poseidon/Graphics/Shared/PNGWriter.hpp>
+
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 
@@ -7,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <unistd.h>
 
 using Oracle::FakeGL;
 
@@ -780,7 +783,60 @@ const std::map<std::string, Function>& Functions()
 }
 
 int swapInterval = 0;
+
+// What the window shows, as a hash. With GL33_PICTURES also as a file in that folder.
+void NotePicture(SDL_Window* window)
+{
+    int width = 0, height = 0;
+    SDL_GetWindowSizeInPixels(window, &width, &height);
+    std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
+    GLint framebuffer = 0, buffer = 0, alignment = 0, rowLength = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &framebuffer);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+
+    std::set<uint32_t> colors;
+    for (size_t i = 0; i < pixels.size(); i += 4)
+        colors.insert(pixels[i] << 16 | pixels[i + 1] << 8 | pixels[i + 2]);
+    Fake().Note("colors", static_cast<int64_t>(colors.size()));
+    Fake().out->Blob("picture", pixels.data(), pixels.size());
+    if (const char* folder = getenv("GL33_PICTURES"))
+    {
+        static int number = 0;
+        const std::string name =
+            std::string(folder) + "/" + std::to_string(getpid()) + "_" + std::to_string(number++) + ".png";
+        for (size_t i = 3; i < pixels.size(); i += 4)
+            pixels[i] = 255;
+        Poseidon::PNGWriter::WriteRGBA(name.c_str(), width, height, pixels.data());
+    }
+}
+
+// Mesa's answer about free memory is not the same in every run. Here it is what the script wants.
+PFNGLGETINTEGERVPROC realGetIntegerv = nullptr;
+void GLAD_API_PTR GetIntegervRepeatable(GLenum name, GLint* values)
+{
+    if (name == 0x9048 || name == 0x87FC) // of GL_NVX_gpu_memory_info and GL_ATI_meminfo
+        std::copy_n(Fake().memoryInfo, name == 0x9048 ? 1 : 4, values);
+    else
+        realGetIntegerv(name, values);
+}
 } // namespace
+
+bool FakeGL::IsReal()
+{
+    static const bool isReal = getenv("GL33_REAL") != nullptr;
+    return isReal;
+}
 
 // The linker sends calls of SDL's functions here.
 extern "C"
@@ -788,37 +844,66 @@ extern "C"
     SDL_Window* __real_SDL_CreateWindow(const char* title, int w, int h, SDL_WindowFlags flags);
     SDL_Window* __wrap_SDL_CreateWindow(const char* title, int w, int h, SDL_WindowFlags flags)
     {
+        if (FakeGL::IsReal())
+            return __real_SDL_CreateWindow(title, w, h, flags);
         Record("window", w, h, flags);
         return __real_SDL_CreateWindow(title, w, h, flags & ~SDL_WINDOW_OPENGL);
     }
-    SDL_GLContext __wrap_SDL_GL_CreateContext(SDL_Window*)
+    SDL_GLContext __real_SDL_GL_CreateContext(SDL_Window* window);
+    SDL_GLContext __wrap_SDL_GL_CreateContext(SDL_Window* window)
     {
+        if (FakeGL::IsReal())
+            return __real_SDL_GL_CreateContext(window);
         static int context;
         return Fake().context ? reinterpret_cast<SDL_GLContext>(&context) : nullptr;
     }
-    bool __wrap_SDL_GL_DestroyContext(SDL_GLContext)
+    bool __real_SDL_GL_DestroyContext(SDL_GLContext context);
+    bool __wrap_SDL_GL_DestroyContext(SDL_GLContext context)
     {
+        if (FakeGL::IsReal())
+            return __real_SDL_GL_DestroyContext(context);
         return true;
     }
+    SDL_FunctionPointer __real_SDL_GL_GetProcAddress(const char* name);
     // Null for a function that is missing here, so that calling it is noticed.
     SDL_FunctionPointer __wrap_SDL_GL_GetProcAddress(const char* name)
     {
+        if (FakeGL::IsReal())
+        {
+            const SDL_FunctionPointer real = __real_SDL_GL_GetProcAddress(name);
+            if (strcmp(name, "glGetIntegerv") != 0)
+                return real;
+            realGetIntegerv = reinterpret_cast<PFNGLGETINTEGERVPROC>(real);
+            return reinterpret_cast<SDL_FunctionPointer>(GetIntegervRepeatable);
+        }
         const auto found = Functions().find(name);
         return found == Functions().end() ? nullptr : found->second;
     }
+    bool __real_SDL_GL_SetSwapInterval(int interval);
     bool __wrap_SDL_GL_SetSwapInterval(int interval)
     {
+        if (FakeGL::IsReal())
+            return __real_SDL_GL_SetSwapInterval(interval);
         Record("swap interval", interval);
         swapInterval = interval;
         return true;
     }
+    bool __real_SDL_GL_GetSwapInterval(int* interval);
     bool __wrap_SDL_GL_GetSwapInterval(int* interval)
     {
+        if (FakeGL::IsReal())
+            return __real_SDL_GL_GetSwapInterval(interval);
         *interval = swapInterval;
         return true;
     }
-    bool __wrap_SDL_GL_SwapWindow(SDL_Window*)
+    bool __real_SDL_GL_SwapWindow(SDL_Window* window);
+    bool __wrap_SDL_GL_SwapWindow(SDL_Window* window)
     {
+        if (FakeGL::IsReal())
+        {
+            NotePicture(window);
+            return __real_SDL_GL_SwapWindow(window);
+        }
         Record("swap");
         return true;
     }
