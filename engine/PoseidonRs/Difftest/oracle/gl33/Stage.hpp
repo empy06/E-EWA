@@ -47,7 +47,8 @@ struct StageApplication : Application
 // A file from tests/fixtures.
 inline RStringB Fixture(const char* name)
 {
-    static const std::filesystem::path oracle = std::filesystem::path(__FILE__).parent_path().parent_path();
+    // Can be relative. An op that changes the folder calls this before.
+    static const std::filesystem::path oracle = std::filesystem::absolute(__FILE__).parent_path().parent_path();
     return (oracle / "../../../../tests/fixtures" / name).lexically_normal().c_str();
 }
 

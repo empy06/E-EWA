@@ -80,7 +80,16 @@ std::string Hash(const void* data, size_t size)
     if (!data)
         return "null";
     uint64_t hash = 0xcbf29ce484222325;
-    for (size_t i = 0; i < size; i++)
+    size_t start = 0;
+    // Large textures take too long byte by byte.
+    for (; size > 0x10000 && start + 8 <= size; start += 8)
+    {
+        uint64_t word;
+        memcpy(&word, static_cast<const uint8_t*>(data) + start, 8);
+        hash = (hash ^ word) * 0x100000001b3;
+        hash ^= hash >> 32;
+    }
+    for (size_t i = start; i < size; i++)
         hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001b3;
     char text[40];
     snprintf(text, sizeof(text), "%zu:%016llx", size, static_cast<unsigned long long>(hash));
@@ -102,6 +111,18 @@ std::string Hash(const void* data, size_t size)
 bool FailsNow(int& in)
 {
     return in > 0 && --in == 0;
+}
+
+bool TextureFailsNow()
+{
+    if (!FailsNow(Fake().failTextureIn))
+        return false;
+    if (Fake().failTextures > 0)
+    {
+        Fake().failTextures--;
+        Fake().failTextureIn = 1;
+    }
+    return true;
 }
 
 size_t PixelSize(GLenum format, GLenum type)
@@ -147,7 +168,7 @@ void Generate(const char* name, GLenum kind, GLsizei count, GLuint* ids)
 {
     Record(name, count);
     for (GLsizei i = 0; i < count; i++)
-        ids[i] = ++state.last[kind];
+        ids[i] = kind == 'T' && TextureFailsNow() ? 0 : ++state.last[kind];
 }
 
 void Delete(const char* name, GLsizei count, const GLuint* ids)
@@ -521,6 +542,8 @@ void FakeGetIntegerv(GLenum what, GLint* value)
             break;
         case GL_NUM_EXTENSIONS:
             *value = static_cast<GLint>(std::size(Extensions) + !Fake().vendorExtension.empty());
+            if (Fake().hideExtensions)
+                *value = 0;
             break;
         case GL_MAX_SAMPLES:
             *value = Fake().maxSamples;

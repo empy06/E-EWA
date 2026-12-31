@@ -28,6 +28,10 @@ struct FakeGL
     int failMapIn = 0;         // glMapBuffer and glMapBufferRange
     int failFramebufferIn = 0; // glCheckFramebufferStatus
     unsigned contextFlags = 2; // debug
+    // For textures.
+    int failTextureIn = 0;       // this many calls of glGenTextures from now, one gives 0
+    int failTextures = 0;        // and so many after it
+    bool hideExtensions = false; // says there are none
 
     // Writes something that is not an OpenGL call.
     void Note(const char* what, int64_t value) { out->Int(what, value); }

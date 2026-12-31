@@ -5,7 +5,13 @@
 use super::{fixtures, no_setup, Op};
 use crate::mutate::Rng;
 
-pub const OPS: &[Op] = &[op("gl33_frames", frames), op("gl33_texture", textures)];
+pub const OPS: &[Op] = &[
+    op("gl33_frames", frames),
+    // Textures.
+    op("gl33_texture", texture_files),
+    op("gl33_textures", texture_bank),
+    op("gl33_memory", texture_memory),
+];
 
 const fn op(name: &'static str, seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>) -> Op {
     Op { name, extension: "bin", seeds, prepare: no_setup, run: |_, _, _| unreachable!() }
@@ -21,14 +27,31 @@ fn frames() -> anyhow::Result<Vec<Vec<u8>>> {
 }
 
 /// How `gl33_texture` reads its input.
-fn textures() -> anyhow::Result<Vec<Vec<u8>>> {
+fn texture_files() -> anyhow::Result<Vec<Vec<u8>>> {
     let mut seeds = Vec::new();
     for (kind, dir) in ["paa", "pac"].into_iter().enumerate() {
         for (i, file) in fixtures(dir, &[dir])?.into_iter().enumerate() {
-            for levels in [0, 0o321] {
-                seeds.push([&[kind as u8 | (i as u8) << 1, levels], &file[..]].concat());
+            let limit = (i % 2) << 3 | (i % 4) << 6;
+            for (pixels, levels) in [(0, 0), (1 << 4, 0o321)] {
+                let head = [(kind | limit | pixels) as u8, levels];
+                seeds.push([&head, &file[..]].concat());
             }
         }
     }
     Ok(seeds)
+}
+
+fn texture_bank() -> anyhow::Result<Vec<Vec<u8>>> {
+    let sizes =
+        [500, 1000, 150, 300, 500, 1000, 1000, 1000, 1000, 2000, 2000, 2000, 5000, 5000, 5000];
+    let mut scripts = random(0x7e, &sizes);
+    for (i, script) in scripts.iter_mut().enumerate() {
+        // The first ones do what C++ often does not survive.
+        script[0] = (i > 1).into();
+    }
+    Ok(scripts)
+}
+
+fn texture_memory() -> anyhow::Result<Vec<Vec<u8>>> {
+    Ok(random(0x3e3, &[150, 300, 300, 300, 600, 1000, 1000]))
 }
