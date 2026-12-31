@@ -77,6 +77,18 @@ are there already.
 | Interface | `Ffi/src/net/message.rs`, `NetMessage.h` | `Ffi/src/net/channel.rs`, `NetChannel.h` | `Ffi/src/net/service.rs`, `NetService.h` |
 | Comparison | `ops/message*` | `oracle/net/net_channel.cpp`, its lines in `ops/net.rs` | `ops/service*` |
 
+## Files of round 2
+
+As in round 1. N3 owns all of `NetTransportNet*.cpp/hpp` and `RateLimit.hpp`, also where they route voice; N5 owns
+`Audio/Voice/VonApp.*` and `VonNet.hpp`; N6 owns the files of its row in [Pieces and order](#pieces-and-order) and,
+inside `#if POSEIDON_USE_RUST`, the lines of the rules in `NetworkServer*.cpp` and `NetworkClient*.cpp`.
+
+| | N3 | N5 | N6 |
+|---|---|---|---|
+| Rust | `Net/src/session` | `Audio/src/voice/net.rs` | `Net/src/rules` |
+| Interface | `Ffi/src/net/session.rs`, `NetSession.h` | `Ffi/src/audio/voice_net.rs`, `VoiceNet.h` | `Ffi/src/net/rules.rs`, `NetRules.h` |
+| Comparison | `oracle/net/net_session.cpp`, `FakeNet.*`, the other lines in `ops/net.rs` | `ops/voice_net*` | `ops/rules*` |
+
 ## Where the parts meet
 
 - **One narrow seam for N2 and N3.** The engine knows the transport only as `NetTranspClient`, `NetTranspServer` and
