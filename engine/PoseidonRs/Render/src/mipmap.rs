@@ -1,6 +1,6 @@
 //! Sizes of textures in memory: `engine/Poseidon/Graphics/Core/MipmapLayout.hpp`.
 //!
-//! Only compared so far: the game keeps the inline C++, and the OpenGL backend will use this (G5).
+//! The rest of the game keeps the inline C++; the OpenGL backend uses this.
 
 use crate::texture::TextureFormat as Format;
 
