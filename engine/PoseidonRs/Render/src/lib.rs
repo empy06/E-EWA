@@ -14,3 +14,4 @@ pub mod window;
 
 // Pictures and text (G4).
 pub mod image;
+pub mod texture;

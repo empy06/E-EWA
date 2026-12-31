@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use poseidon_formats::paa::Format;
 use poseidon_render::frame::*;
 use poseidon_render::mipmap::compute_layout;
+use poseidon_render::texture::TextureFormat;
 use poseidon_render::window::*;
 
 use super::{ints, no_setup, play, record, Op, Script};
@@ -61,19 +61,7 @@ fn texture(script: &mut Script, out: &mut Dump) {
 }
 
 fn mip_level(script: &mut Script, out: &mut Dump) {
-    const FORMATS: [Format; 10] = [
-        Format::P8,
-        Format::Ai88,
-        Format::Argb1555,
-        Format::Argb4444,
-        Format::Argb8888,
-        Format::Dxt1,
-        Format::Dxt2,
-        Format::Dxt3,
-        Format::Dxt4,
-        Format::Dxt5,
-    ];
-    let format = FORMATS[script.choice(10)];
+    let format = TextureFormat::VALUES[script.choice(11)];
     let layout = compute_layout(format, side(script) % LIMIT, side(script) % LIMIT);
     ints(out, "layout", [layout.tight_pitch, layout.row_count, layout.data_size]);
 }

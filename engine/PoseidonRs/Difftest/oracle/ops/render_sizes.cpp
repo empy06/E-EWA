@@ -48,10 +48,7 @@ static void Texture(Script& script, Dump& out)
 static void MipLevel(Script& script, Dump& out)
 {
     using namespace Poseidon;
-    // Rust does not have PacRGB565.
-    static const PacFormat formats[] = {PacP8,   PacAI88, PacARGB1555, PacARGB4444, PacARGB8888,
-                                        PacDXT1, PacDXT2, PacDXT3,     PacDXT4,     PacDXT5};
-    const PacFormat format = formats[script.Choice(10)];
+    const PacFormat format = static_cast<PacFormat>(script.Choice(PacFormatN));
     const int width = Side(script) % Limit;
     const auto layout = render::mipmap::ComputeLayout(format, width, Side(script) % Limit);
     out.Int("layout", layout.tightPitch);

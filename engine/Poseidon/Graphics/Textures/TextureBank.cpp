@@ -15,9 +15,35 @@
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Types/LLinks.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#include <vector>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+int AbstractTextBank::AnimatedNumber(const char* name)
+{
+    return prs_texture_animated_number(name, strlen(name));
+}
+
+// prefix and postfix have room for 256 bytes. DIVERGENCE: the C++ writes past that for a longer name, which is
+// cut here.
+int AbstractTextBank::AnimatedName(const char* name, char* prefix, char* postfix)
+{
+    const size_t length = strlen(name);
+    size_t before = 0;
+    size_t after = 0;
+    const bool isAnimated = prs_texture_animated_name(name, length, &before, &after);
+    snprintf(prefix, 256, "%.*s", static_cast<int>(before), name);
+    snprintf(postfix, 256, "%s", name + length - after);
+    return isAnimated ? atoi(name + before) : -1;
+}
+
+#else
 
 int AbstractTextBank::AnimatedNumber(const char* name)
 {
@@ -80,6 +106,8 @@ int AbstractTextBank::AnimatedName(const char* name, char* prefix, char* postfix
     *++nn = 0;              // terminate prefix
     return ret;
 }
+
+#endif // POSEIDON_USE_RUST
 
 const char* AnimatedTexture::Name() const
 {
@@ -439,6 +467,27 @@ void AbstractTextBank::UnlockAllTextures()
     }
 }
 
+#if POSEIDON_USE_RUST
+
+const SurfaceInfo& AbstractTextBank::GetSurface(const char* name) const
+{
+    std::vector<prs_render_text> patterns;
+    for (int i = 0; i < _surfaces.Size(); i++)
+    {
+        const char* pattern = _surfaces[i]._name;
+        patterns.push_back({pattern, strlen(pattern)});
+    }
+    const int index = prs_texture_surface(name, strlen(name), patterns.data(), patterns.size());
+    if (index < 0)
+    {
+        static const SurfaceInfo info = {};
+        return info;
+    }
+    return _surfaces[index];
+}
+
+#else
+
 //! Wildcard pattern matching function.
 
 /*!
@@ -577,6 +626,8 @@ const SurfaceInfo& AbstractTextBank::GetSurface(const char* name) const
     }
     return _surfaces[index];
 }
+
+#endif // POSEIDON_USE_RUST
 
 AbstractTextBank::~AbstractTextBank() = default;
 

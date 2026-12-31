@@ -179,6 +179,83 @@ extern "C"
     void prs_dds_write(uint8_t format, int32_t width, int32_t height, const prs_dds_level* levels, size_t level_count,
                        prs_write_fn write, void* context);
 
+    /* Textures. Formats are those of Poseidon::PacFormat. */
+
+    typedef struct
+    {
+        int16_t width, height;
+        int32_t start; /* where in the file, or -1 */
+    } prs_texture_level;
+
+    typedef struct
+    {
+        bool is_paa, is_alpha, is_transparent;
+        uint8_t format;
+        uint32_t average;
+        int32_t transparent; /* the number of a colour, or -1 */
+        int32_t level_count;
+        int32_t levels_seen; /* levels that got the format of the file, also if the file is damaged */
+        int32_t color_count;
+        uint32_t colors[256];
+    } prs_texture_header_t;
+
+    /* Levels that have a size already keep it. For a damaged file this returns false and sets only levels and
+       levels_seen. */
+    bool prs_texture_header(const char* name, size_t name_size, const uint8_t* data, size_t size,
+                            prs_texture_level* levels, size_t level_count, prs_texture_header_t* header);
+
+    typedef struct
+    {
+        int32_t width, height, pitch;
+        uint8_t source; /* format of the file */
+        uint8_t format; /* format that is wanted */
+        bool is_paa;
+        int32_t transparent;
+        const uint32_t* colors;
+        size_t color_count;
+    } prs_texture_target;
+
+    /* Loads the level at which stream is. memory must have room for pitch * height bytes, or for all blocks of a
+       DXT format. Returns 0, or 1 at the end of the levels and -1 for damaged data; memory is then set to 0.
+       stream is not left at the end of the level. */
+    int32_t prs_texture_load(prs_stream* stream, const prs_texture_target* target, uint8_t* memory);
+    /* Sets pitch, which must have the value from before. False if this is to be reported as a bad format. */
+    bool prs_texture_pitch(uint8_t format, int16_t width, int32_t align, int16_t* pitch);
+    /* Mixes with into data. False if the format is not supported. */
+    bool prs_texture_interpolate(uint8_t format, uint8_t* data, const uint8_t* with, int32_t width, int32_t height,
+                                 int32_t pitch, float factor);
+    /* ARGB8888 at a place from 0 to 1, or by column and row. 0 if the format is not supported. */
+    uint32_t prs_texture_pixel(uint8_t format, const uint8_t* data, int32_t width, int32_t height, float u, float v);
+    uint32_t prs_texture_pixel_at(uint8_t format, const uint8_t* data, int32_t width, int32_t height, int32_t x,
+                                  int32_t y);
+    /* 0 if the path names no file, 1 for an unknown extension, 2 for PAC and PAA, 3 for other pictures. */
+    uint8_t prs_texture_loader(const char* path, size_t size);
+
+    /* The number in "folder/name.number.extension", or -1. */
+    int32_t prs_texture_animated_number(const char* name, size_t size);
+    /* How many bytes are before the number and behind it. If there is no number, this returns false, and all bytes
+       are before it. */
+    bool prs_texture_animated_name(const char* name, size_t size, size_t* prefix, size_t* postfix);
+
+    typedef struct
+    {
+        const char* data;
+        size_t size;
+    } prs_render_text;
+
+    /* The number of the pattern for the surface of a texture, or -1. */
+    int32_t prs_texture_surface(const char* path, size_t size, const prs_render_text* patterns, size_t count);
+    /* Reply: the files to look for in place of the texture. */
+    void prs_texture_loose_paths(const char* path, size_t size, prs_write_fn write, void* context);
+
+    /* Decoded pictures with four bytes per pixel, RGBA. */
+
+    /* 0 for a size that a texture cannot have. */
+    int32_t prs_picture_level_count(int32_t width, int32_t height);
+    uint32_t prs_picture_average(const uint8_t* rgba, size_t size);
+    /* memory must have room for as many pixels of the PacFormat. False if the format is not supported. */
+    bool prs_picture_to_texture(const uint8_t* rgba, size_t size, uint8_t format, uint8_t* memory);
+
 #ifdef __cplusplus
 }
 #endif
