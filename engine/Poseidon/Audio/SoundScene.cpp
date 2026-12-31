@@ -19,6 +19,9 @@
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Audio.h>
+#endif
 
 namespace Poseidon
 {
@@ -108,6 +111,15 @@ void SoundScene::DeleteSound(IWave* wave)
     }
 }
 
+#if POSEIDON_USE_RUST
+// One frame of a volume that has to be at target when targetTime comes.
+static float Fade(float volume, float target, const Foundation::Time& targetTime, float deltaT)
+{
+    const bool arrived = Poseidon::Glob.time >= targetTime;
+    const float timeRest = arrived ? 0.0f : targetTime - Poseidon::Glob.time;
+    return prs_volume_fade(volume, target, arrived, timeRest, deltaT);
+}
+#else
 class HistoryTracker
 { // Value type should be movable
     struct HistoryItem
@@ -188,6 +200,7 @@ void HistoryTracker::Evaluate(float& max, float& min, float& avg, float minOld, 
     max = lMax;
     avg = (n > 0 ? sum / n : avg);
 }
+#endif
 
 void SoundScene::AdvanceAll(float deltaT, bool paused)
 {
@@ -240,6 +253,9 @@ void SoundScene::AdvanceAll(float deltaT, bool paused)
         // musicTrack playback (Play/Stop) is controlled the same way
         // as any other 2D sound (musicTrack is listed in _all2DSounds)
         // simulate fade in/out
+#if POSEIDON_USE_RUST
+        _musicVolume = Fade(_musicVolume, _musicTargetVolume, _musicTargetTime, deltaT);
+#else
         if (Poseidon::Glob.time >= _musicTargetTime)
         {
             _musicVolume = _musicTargetVolume;
@@ -250,10 +266,14 @@ void SoundScene::AdvanceAll(float deltaT, bool paused)
             float chSpeed = (_musicTargetVolume - _musicVolume) / timeRest;
             _musicVolume += deltaT * chSpeed;
         }
+#endif
     }
     if (!paused)
     {
         // simulate fade in/out
+#if POSEIDON_USE_RUST
+        _soundVolume = Fade(_soundVolume, _soundTargetVolume, _soundTargetTime, deltaT);
+#else
         if (Poseidon::Glob.time >= _soundTargetTime)
         {
             _soundVolume = _soundTargetVolume;
@@ -264,6 +284,7 @@ void SoundScene::AdvanceAll(float deltaT, bool paused)
             float chSpeed = (_soundTargetVolume - _soundVolume) / timeRest;
             _soundVolume += deltaT * chSpeed;
         }
+#endif
     }
     if (_musicTrack)
     {
@@ -287,6 +308,11 @@ void SoundScene::AdvanceAll(float deltaT, bool paused)
         totLoudness += loudness;
     }
 
+#if POSEIDON_USE_RUST
+    // As in C++, all scenes share it.
+    static prs_loudness_history* history = prs_loudness_history_new();
+    _earAccommodation = prs_ear_accommodate(history, _earAccommodation, totLoudness, deltaT);
+#else
     static HistoryTracker history(2.5f, 500);
     history.Add(totLoudness);
 
@@ -326,6 +352,7 @@ void SoundScene::AdvanceAll(float deltaT, bool paused)
     const float minEarAccommodation = 1.0 / 256;
     saturate(eaWanted, minEarAccommodation, maxEarAccommodation);
     _earAccommodation = eaWanted;
+#endif
 
 #endif
 }

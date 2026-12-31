@@ -13,6 +13,11 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Audio.h>
+
+#include <cstring>
+#endif
 
 namespace Poseidon
 {
@@ -41,6 +46,63 @@ class PcmCache
     static constexpr size_t kMaxEntryBytes = 4u * 1024u * 1024u;
     static constexpr size_t kMaxTotalBytes = 64u * 1024u * 1024u;
 
+#if POSEIDON_USE_RUST
+    // WaveOAL uses the cache through Rust; Find copies the samples and is for tests.
+    PcmCache() : _rust(prs_pcm_cache_new()) {}
+    ~PcmCache() { prs_pcm_cache_free(_rust); }
+    PcmCache(const PcmCache&) = delete;
+    PcmCache& operator=(const PcmCache&) = delete;
+
+    // The entry has no format: nothing reads it.
+    EntryPtr Find(const char* name)
+    {
+        auto entry = std::make_shared<Entry>();
+        auto write = [](void* to, const uint8_t* data, size_t size)
+        { static_cast<Entry*>(to)->pcm.assign(data, data + size); };
+        if (!prs_pcm_cache_find(_rust, Bytes(name), Length(name), write, entry.get()))
+        {
+            return nullptr;
+        }
+        entry->uncompressedSize = static_cast<unsigned int>(entry->pcm.size());
+        return entry;
+    }
+
+    bool Contains(const char* name) const { return prs_pcm_cache_contains(_rust, Bytes(name), Length(name)); }
+
+    bool Insert(const char* name, EntryPtr entry)
+    {
+        return entry &&
+               prs_pcm_cache_insert(_rust, Bytes(name), Length(name), entry->pcm.data(), entry->pcm.size());
+    }
+
+    void Clear() { prs_pcm_cache_clear(_rust); }
+
+    size_t Evict(size_t bytes) { return prs_pcm_cache_evict(_rust, bytes); }
+
+    struct Stats
+    {
+        size_t entries = 0;
+        size_t bytes = 0;
+        uint64_t hits = 0;
+        uint64_t misses = 0;
+        uint64_t inserts = 0;
+        uint64_t evictions = 0;
+    };
+
+    Stats GetStats() const
+    {
+        const prs_pcm_cache_stats_t stats = prs_pcm_cache_stats(_rust);
+        return Stats{stats.entries, stats.bytes, stats.hits, stats.misses, stats.inserts, stats.evictions};
+    }
+
+    const prs_pcm_cache* Handle() const { return _rust; }
+
+  private:
+    static const uint8_t* Bytes(const char* name) { return reinterpret_cast<const uint8_t*>(name); }
+    static size_t Length(const char* name) { return name ? std::strlen(name) : 0; }
+
+    const prs_pcm_cache* _rust;
+#else
     EntryPtr Find(const char* name)
     {
         std::string key = Key(name);
@@ -166,6 +228,7 @@ class PcmCache
     uint64_t _misses = 0;
     uint64_t _inserts = 0;
     uint64_t _evictions = 0;
+#endif
 };
 
 } // namespace Audio
