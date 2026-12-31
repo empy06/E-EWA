@@ -1,4 +1,4 @@
-//! Sessions of the network code: `NetTransportNet` and `Legacy`. Both sides are the C++ program of
+//! The network code: sessions (`NetTransportNet`) and packets (`Legacy`). Both sides are the C++ program of
 //! `oracle/net`, built without and with `POSEIDON_USE_RUST`, on a network that is made up and
 //! writes down every packet. Here are only the scripts, which `oracle/net` reads.
 
@@ -12,6 +12,10 @@ pub const OPS: &[Op] = &[
     op("net_rough", || Ok(random(0x5709, &[100, 300, 300, 600, 600, 1000, 1000, 2000, 2000]))),
     // Somebody also sends packets with bad intentions.
     op("net_hostile", || Ok(random(0x4057, &[100, 200, 300, 300, 600, 600, 1000, 1000]))),
+    // Peers and channels without sessions. All of the above, by the first bytes of the script.
+    op("net_channel", || {
+        Ok(random(0xc4a7, &[60, 100, 200, 300, 300, 600, 600, 1000, 1000, 2000, 2000, 4000]))
+    }),
 ];
 
 const fn op(name: &'static str, seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>) -> Op {

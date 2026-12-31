@@ -36,7 +36,8 @@
 //!   belongs to C++, see [`Udp`].
 //! - `NetNegotiator` and `RandomJames`: nothing uses them.
 //! - `getLocalAddress`, `getLocalName` and `getHostAddress` only ask the operating system.
-//! - Logging, which is compiled only with `NET_LOG`.
+//! - Logging, which is compiled only with `NET_LOG`; and `NET_ERROR`, which writes to the log when
+//!   the sessions make a mistake, such as sending a message before the one that it comes after.
 //!
 //! More in [`message`] and `link.rs`.
 
