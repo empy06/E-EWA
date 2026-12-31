@@ -14,7 +14,7 @@ next to it.
 |---|---|---|
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
-| 3. Sound, input and graphics | 65,000 | Started: divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
+| 3. Sound, input and graphics | 65,000 | Started: input and the first part of graphics are in use. Divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Not started |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000 | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
@@ -44,17 +44,20 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 
 ## What has been checked
 
-- With the option on and off, on Linux: all unit tests pass, but for 12 that skip themselves. Tests
+- With the option on and off, on Linux: all unit tests pass, except for 12 that skip themselves. Tests
   that need game data are left out.
 - C++ and Rust give the same results on thousands of real and damaged files per format.
 - Windows: the game builds on GitHub with the option on (`.github/workflows/windows.yml`), and starts
   under Wine. Without game data it stops at the missing fonts, like the Linux build. The unit tests
   pass there too, except that "crash handler preserves the exception context in a minidump" failed in
-  one of three runs: Windows could not write the crash file (error 0x800706F8). That code is
+  one of six runs: Windows could not write the crash file (error 0x800706F8). That code is
   unchanged from the original.
 - With real game data, on Windows: the build from commit `9da5aa20` runs with the data of the full
   game. Models of our own work in it: a prop, two weapons, a vehicle and a soldier. Not yet looked
   at: every options page, other languages, the editor.
+- The same with commit `863db8be`, which has input and the first part of graphics in Rust: terrain,
+  soldiers, weapons and shadows look right. Walking, sprinting, turning with the mouse and shooting
+  measure the same as before.
 
 ## Windows builds
 
