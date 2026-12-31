@@ -74,16 +74,19 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
   about 5% more processor time per picture than C++ (124 pictures per second against 127). Part of it may come from
   local changes in that build. Since then the Rust code is optimised as one, which made code that works on vectors
   up to a quarter faster; the 5% are to be measured again.
+- The same with commit `efb3fe3`, which adds the arithmetic of models: no difference that the C++ build does not also
+  show against itself. About 40 kinds of vehicles, objects and soldiers from 30 m to 500 m away with long shadows,
+  six seats inside vehicles, everything destroyed at once, and places on three islands. Saving, loading and
+  minimising work. Speed is not measured yet.
 
 ## To try next
 
 Commit `efb3fe3`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52955651436). New in it: the
 arithmetic of models.
 
-- **Look at:** models that get simpler with distance, for soldiers, vehicles, trees and buildings; shadows on slopes
-  and across the edges of the ground's squares; roads; the tracks of vehicles, also when one drives back over its own;
-  models cut by the edge of the screen; the order of see-through parts, such as windows, leaves and fences; bodies of
-  water; the weight and balance of vehicles.
+- **Look at** what the first test did not mention: the tracks of vehicles, also when one drives back over its own;
+  roads; see-through parts in front of each other, such as windows, leaves and fences; the weight and balance of
+  vehicles; animals; buildings that collapse.
 - **Speed:** the gunfight with twelve soldiers again, Rust on and off, without other changes in either build. The Rust
   code is now optimised as one; before that it needed about 5% more processor time than C++.
 - **`--strict`** in a mission: a logged error that C++ does not log ends the game.
