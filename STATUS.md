@@ -14,7 +14,7 @@ next to it.
 |---|---|---|
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
-| 3. Sound, input and graphics | 65,000 | Started: sound, input and four of the five parts of graphics are in use; of the last one, OpenGL, all but the window and the start-up is in use too. Divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
+| 3. Sound, input and graphics | 65,000 | Ported and connected; the test with the real game is due. The window, the start-up and a few parts that belong to later steps stay C++, see [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Not started |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000 | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
@@ -24,7 +24,7 @@ Step 1 leaves these in C++ until the code that calls them is ported: saved games
 `Pactext`, which sends textures to the graphics card.
 
 That is all of `engine/` without the Rust code: about 489,000 lines, headers and comments included. About
-34,000 of them have been rewritten so far. The programs in `apps/` come on top (17,000) and are not
+41,000 of them have been rewritten so far. The programs in `apps/` come on top (17,000) and are not
 planned yet.
 
 Step 6 is made of the parts every other step uses, so each goes when its last user has gone:
@@ -49,9 +49,9 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 - C++ and Rust give the same results on thousands of real and damaged files per format.
 - Windows: the game builds on GitHub with the option on (`.github/workflows/windows.yml`), and starts
   under Wine. Without game data it stops at the missing fonts, like the Linux build. The unit tests
-  pass there too, except that "crash handler preserves the exception context in a minidump" failed in
-  one of six runs: Windows could not write the crash file (error 0x800706F8). That code is
-  unchanged from the original.
+  pass there too, except that "crash handler preserves the exception context in a minidump" fails now
+  and then: Windows could not write the crash file (error 0x800706F8). It has happened twice, and the same code
+  passed the next time. That code is unchanged from the original.
 - With real game data, on Windows: the build from commit `9da5aa20` runs with the data of the full
   game. Models of our own work in it: a prop, two weapons, a vehicle and a soldier. Not yet looked
   at: every options page, other languages, the editor.
@@ -83,16 +83,24 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 
 ## To try next
 
-Tests in the real game pause until the port is further along. Nothing after `efb3fe3` has been tried there.
+Nothing after `efb3fe3` has been tried in the real game. Now is a good time: all drawing is in Rust.
 
-Commit `efb3fe3`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52955651436). New in it: the
-arithmetic of models.
+Commit `7df5a276` or later: the newest [Windows build](https://github.com/empy06/E-EWA/actions/workflows/windows.yml)
+that has passed. New in it: shaders,
+textures, buffers, render targets, shadow maps, and drawing itself. Here they were compared by the calls of OpenGL
+and by pictures, both with made-up scenes and without a real graphics card.
 
-- **Look at** what the first test did not mention: the tracks of vehicles, also when one drives back over its own;
-  roads; see-through parts in front of each other, such as windows, leaves and fences; the weight and balance of
-  vehicles; animals; buildings that collapse.
-- **Speed:** find where the 3 to 4% come from. First a Rust build without other changes, then parts of it switched back
-  to C++.
+- **Look at** everything once, and longest at: shadows, near and far, and when their settings change; water, grass and
+  roads; glass, smoke and leaves in front of each other; the sky with stars at night; night vision; the map, menus,
+  and text on top of the picture.
+- **Change while playing:** every option for graphics, brightness, the size of the window, full screen and back, and
+  smooth edges (MSAA). Alt+Tab, minimise, and load another mission.
+- **For half an hour or longer:** textures that turn blurred, black or wrong, and memory that keeps growing.
+- What was not looked at before: the tracks of vehicles, also when one drives back over its own; the weight and
+  balance of vehicles; animals; buildings that collapse.
+- **Speed:** against a C++ build of the same commit without other changes in either. Drawing itself should cost about the
+  same: here, switching textures is up to 7% slower than in C++, and most of the rest as fast or faster. Then find
+  where the 3 to 4% of `efb3fe3` come from.
 - **`--strict`** in a mission: a logged error that C++ does not log ends the game.
 
 Still open from earlier builds; this one will do:

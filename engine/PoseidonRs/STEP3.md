@@ -25,7 +25,8 @@ Sizes are lines of C++, with headers.
 G5 has five parts, see [below](#the-opengl-backend). Its groundwork is done: what is bound
 (`GL33BindCache`), the trait `Gl`, and the check. Shaders (A), textures (B), buffers (C) and drawing (D) are merged.
 
-**Merged so far:** G1, G2, G3, G4, I1, I2, I3, S1, S2, S3.
+**All pieces are merged.** Of G5, the window and start-up (E) stay C++: what is left there passes settings and events
+between SDL and the engine, and calculates nothing.
 
 A round has at most three porters, and a piece goes in only after a reviewer who did not write it
 has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
@@ -38,7 +39,7 @@ has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
 | **B** Textures | `TextureGL33*`, `TextureBankGL33_*` | `gl/texture` | – |
 | **C** Buffers, render targets, shadow maps | `EngineGL33_{VertexBuffer,ShadowDepth,2DRendering}`, `GLVertexAttribLayouts` | `gl/buffer` | – |
 | **D** State, queues, 2D, drawing | `EngineGL33_{State,Queue,2D,DrawShared,Mesh,Draw}`, test patterns of `_Lifecycle` | `gl/draw` | A |
-| **E** Window and start-up | `EngineGL33`, the rest of `_Lifecycle`, `SDLEventWindow` | mostly stays C++ | all |
+| **E** Window and start-up | `EngineGL33`, the rest of `_Lifecycle`, `SDLEventWindow` | stays C++ | – |
 
 - `Render/src/gl` has one `Backend` with a field for each part, and the `Device`: OpenGL behind the trait `Gl`, what
   is bound, and the log. `Ffi/src/gl33` and `GL33.h` are the C interface, a file for each part.
