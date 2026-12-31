@@ -77,7 +77,18 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 
 ## To try next
 
-What is still open in commit `f6de41c`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52946372065):
+Commit `efb3fe3`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52955651436). New in it: the
+arithmetic of models.
+
+- **Look at:** models that get simpler with distance, for soldiers, vehicles, trees and buildings; shadows on slopes
+  and across the edges of the ground's squares; roads; the tracks of vehicles, also when one drives back over its own;
+  models cut by the edge of the screen; the order of see-through parts, such as windows, leaves and fences; bodies of
+  water; the weight and balance of vehicles.
+- **Speed:** the gunfight with twelve soldiers again, Rust on and off, without other changes in either build. The Rust
+  code is now optimised as one; before that it needed about 5% more processor time than C++.
+- **`--strict`** in a mission: a logged error that C++ does not log ends the game.
+
+Still open from earlier builds; this one will do:
 
 - **Listen to it:** clicks, gaps, and whether close sounds are missing in a firefight. Measuring does not
   show all of that.
