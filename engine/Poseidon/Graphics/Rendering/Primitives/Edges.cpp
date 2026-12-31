@@ -7,6 +7,11 @@
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Memory/FastAlloc.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Primitives/RustMesh.hpp>
+
+#include <vector>
+#endif
 
 namespace Poseidon::Foundation
 {
@@ -14,6 +19,108 @@ template class Ref<ConvexComponent>;
 } // namespace Poseidon::Foundation
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+FaceEdges::FaceEdges()
+{
+    _error = false;
+}
+
+void FaceEdges::Build(Shape* shape)
+{
+    shape->BuildFaceIndexToOffset();
+    const int faces = shape->NFaces();
+    // The Objektiv points of all corners, face by face.
+    std::vector<int32_t> ends(faces);
+    std::vector<VertexIndex> points;
+    for (int i = 0; i < faces; i++)
+    {
+        const Poly& face = shape->Face(shape->FaceIndexToOffset(i));
+        for (int v = 0; v < face.N(); v++)
+        {
+            points.push_back(shape->VertexToPoint(face.GetVertex(v)));
+        }
+        ends[i] = static_cast<int32_t>(points.size());
+    }
+    const int corners = static_cast<int>(points.size());
+    std::vector<VertexIndex> neighbours(points.size());
+    const uint32_t tooComplex =
+        prs_faces_neighbours(ends.data(), faces, points.data(), corners, shape->NPoints(), neighbours.data());
+    for (uint32_t i = 0; i < tooComplex; i++)
+    {
+        LOG_DEBUG(Graphics, "Too complex geometry");
+    }
+
+    _data.Reserve(faces);
+    _offsets.Realloc(faces);
+    _offsets.Resize(faces);
+    int corner = 0;
+    for (int i = 0; i < faces; i++)
+    {
+        Poly dst;
+        int n = 0;
+        for (; corner < ends[i]; corner++)
+        {
+            if (neighbours[corner] < 0)
+            {
+                if (!_error)
+                {
+                    RptF("No neighbourgh");
+                }
+                _error = true;
+            }
+            dst.Set(n++, neighbours[corner]);
+        }
+        dst.SetN(n);
+        _offsets[i] = _data.Add(dst);
+    }
+    if (tooComplex > 0)
+    {
+        _error = true;
+    }
+}
+
+void ComponentEdges::Build(const FaceEdges& edges, const ConvexComponent& component)
+{
+    // only edges from component should be converted
+    const Selection& faces = component.Faces();
+    const int count = faces.Size();
+    std::vector<VertexIndex> own(count);
+    for (int i = 0; i < count; i++)
+    {
+        own[i] = faces[i];
+    }
+    _offsets.Realloc(count);
+    _offsets.Resize(count);
+    _data.Reserve(count);
+    for (int i = 0; i < count; i++)
+    {
+        Poly res = edges.GetEdges(own[i]);
+        VertexIndex over[MaxPoly];
+        for (int v = 0; v < res.N(); v++)
+        {
+            over[v] = res.GetVertex(v);
+        }
+        prs_faces_in_component(own.data(), count, over, res.N());
+        for (int v = 0; v < res.N(); v++)
+        {
+            if (over[v] < 0)
+            {
+                if (!_error)
+                {
+                    RptF("Neighbourgh in other component");
+                }
+                _error = true;
+            }
+            res.Set(v, over[v]);
+        }
+        _offsets[i] = _data.Add(res);
+    }
+    _data.Compact();
+}
+
+#else
 
 // assume max. 8 faces per single vertex in geometry
 enum
@@ -194,6 +301,8 @@ void ComponentEdges::Build(const FaceEdges& edges, const ConvexComponent& compon
     }
     _data.Compact();
 }
+
+#endif // POSEIDON_USE_RUST
 
 bool ConvexComponents::RecalculateEdges(Shape* shape)
 {

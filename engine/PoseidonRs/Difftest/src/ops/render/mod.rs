@@ -13,6 +13,11 @@ mod pass;
 mod shadow;
 mod sizes;
 
+mod light;
+mod math;
+mod mesh;
+mod scene;
+mod table;
 // Pictures and text (G4).
 mod image;
 mod text;
@@ -25,6 +30,10 @@ pub const OPS: &[Op] = &[
     frame::FRAME,
     sizes::SIZES,
     clip::CLIP,
+    math::MATH,
+    mesh::MESH,
+    light::LIGHT,
+    table::TABLE,
     // Pictures and text (G4).
     image::IMAGE,
     image::DDS,
@@ -116,6 +125,15 @@ impl Script<'_> {
             7..=9 => 0.0,
             10..=19 => (low + (high - low) * rng.below(257) as f32 / 256.0).round(),
             _ => low + (high - low) * (rng.below(1 << 24) as f32 / (1 << 24) as f32),
+        };
+        f32::from_bits(self.number(|rng| make(rng).to_bits(), 4))
+    }
+
+    /// Mostly up to `near` away from 0, sometimes up to `far`.
+    fn coordinate(&mut self, near: f32, far: f32) -> f32 {
+        let make = |rng: &mut Rng| {
+            let reach = if rng.below(8) == 0 { far } else { near };
+            reach * (rng.below(1 << 24) as f32 / (1 << 23) as f32 - 1.0)
         };
         f32::from_bits(self.number(|rng| make(rng).to_bits(), 4))
     }

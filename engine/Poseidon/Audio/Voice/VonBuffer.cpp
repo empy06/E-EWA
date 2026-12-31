@@ -1,9 +1,55 @@
 #include <Poseidon/Audio/Voice/VonBuffer.hpp>
 #include <algorithm>
 #include <cstring>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Audio.h>
+#endif
 
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+VoNJitterBuffer::VoNJitterBuffer(int capacity, int frameSamples) : _rust(prs_jitter_new(capacity, frameSamples)) {}
+
+VoNJitterBuffer::~VoNJitterBuffer()
+{
+    prs_jitter_free(_rust);
+}
+
+VoNJitterPush VoNJitterBuffer::push(uint64_t origin, const int16_t* pcm, int samples)
+{
+    return static_cast<VoNJitterPush>(prs_jitter_push(_rust, origin, pcm, samples));
+}
+
+int VoNJitterBuffer::pull(int16_t* out, int maxSamples)
+{
+    return prs_jitter_pull(_rust, out, maxSamples);
+}
+
+void VoNJitterBuffer::reset()
+{
+    prs_jitter_reset(_rust);
+}
+
+int VoNJitterBuffer::buffered() const
+{
+    return prs_jitter_get_info(_rust).buffered;
+}
+
+bool VoNJitterBuffer::started() const
+{
+    return prs_jitter_get_info(_rust).started;
+}
+
+uint64_t VoNJitterBuffer::nextOrigin() const
+{
+    return prs_jitter_get_info(_rust).next_origin;
+}
+
+int VoNJitterBuffer::underrunGapFrames() const
+{
+    return prs_jitter_get_info(_rust).gaps;
+}
+#else
 VoNJitterBuffer::VoNJitterBuffer(int capacity, int frameSamples) : _capacity(capacity), _frameSamples(frameSamples)
 {
     _ring.resize(capacity);
@@ -122,5 +168,6 @@ int VoNJitterBuffer::buffered() const
             ++count;
     return count;
 }
+#endif
 
 } // namespace Poseidon

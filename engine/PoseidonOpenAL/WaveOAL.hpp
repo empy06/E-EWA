@@ -7,6 +7,9 @@
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <PoseidonOpenAL/WaveStreamingBuffers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Audio.h>
+#endif
 #include <atomic>
 #include <vector>
 
@@ -15,6 +18,133 @@ namespace Poseidon
 {
 class SoundSystemOAL;
 
+#if POSEIDON_USE_RUST
+// poseidon-audio plays the wave. Here are the lock, the threads, the waves that follow each other, the callbacks
+// and the log.
+class WaveOAL : public IWave
+{
+    friend class SoundSystemOAL;
+
+  public:
+    enum class LoadState : int
+    {
+        NotStarted     = 0, // opened, nothing decoded
+        DecodePending  = 1, // being decoded, maybe by another thread
+        UploadPending  = 2, // decoded, OpenAL does not have it yet
+        Resident       = 3, // OpenAL has it
+        Failed         = 4,
+    };
+
+    // What tests ask StreamingBuffers for.
+    struct StreamingView
+    {
+        template <class T>
+        struct Value
+        {
+            T value;
+            T load() const { return value; }
+        };
+        struct Queue
+        {
+            const prs_wave_stream* shared;
+            size_t Size() const { return prs_wave_stream_info(shared).queued; }
+            bool TryPop(::Poseidon::Audio::DecodedChunk& out) const;
+        };
+
+        int            buffersInFlight;
+        int            chunkBytes;
+        Value<int64_t> decodeOffsetBytes;
+        Value<bool>    eofReached;
+        Queue          queue;
+    };
+
+  private:
+    SoundSystemOAL* _sys;
+    Ref<WaveStream> _stream; // read by _rust, so it has to stay longer
+    prs_wave* _rust = nullptr;
+    const prs_wave_stream* _shared = nullptr; // part of _rust, for other threads
+    bool _isStreamed = false;
+
+    // The wave to play when this one ends, see Queue. It has _queued set until then.
+    Ref<WaveOAL> _queueNext;
+    bool _queued = false;
+
+    WaveOAL(SoundSystemOAL* sys, const Ref<WaveStream>& stream, bool is3D); // from memory
+
+    void SetRust(prs_wave* wave);
+    prs_wave_info Info() const { return prs_wave_get_info(_rust); }
+    void LogHeaderError() const;
+    void Decode();
+    void DecodePcm(unsigned int size);
+    void LogStep(uint8_t step) const;
+    void LogVolume();
+    void DoPlay();
+    void DoStop();
+    void Unload();
+    bool PumpDrainUpload();
+    void DecodeQueuedChunk();
+
+  public:
+    WaveOAL(SoundSystemOAL* sys, RString name, bool is3D);
+    WaveOAL(SoundSystemOAL* sys, float delay);
+    ~WaveOAL() override;
+
+    float GetCurrentOffsetSeconds() const override;
+    LoadState GetLoadState() const { return static_cast<LoadState>(prs_wave_load_state(_shared)); }
+    bool IsStreamed() const { return _isStreamed; }
+    void UpdateStreamingPlayback();
+
+    // For tests.
+    StreamingView StreamingState() const;
+    void OpenStreamingForTest();
+    void DecodeOneChunkForTest() { prs_wave_decode_chunk(_shared); }
+    float AppliedPitchForTest() const;
+
+    void Queue(IWave* predecessor, int repeat) override;
+    void Repeat(int repeat) override;
+    void Play() override;
+    void Stop() override;
+    void Pause() override;
+    void Resume() override { prs_wave_resume(_rust); }
+    void LastLoop() override;
+    void PlayUntilStopValue(float time) override;
+    void SetStopValue(float time) override;
+
+    bool IsWaiting() override { return prs_wave_is_waiting(_rust); }
+    void Skip(float deltaT) override;
+    void Advance(float deltaT) override;
+    float GetLength() const override { return Info().length; }
+    bool IsStopped() override;
+    bool IsTerminated() override;
+    void Restart() override;
+    WaveState State() override { return static_cast<WaveState>(prs_wave_state(_rust)); }
+
+    bool IsMuted() const override { return Info().gain <= 1e-20f; }
+    float GetVolume() const override { return Info().volume; }
+    void SetVolume(float v, float freq, bool immediate) override;
+    float GetFileMaxVolume() const override { return Info().file_max_volume; }
+    float GetFileAvgVolume() const override { return 0.0f; }
+
+    void SetAccommodation(float a) override;
+    float GetAccommodation() const override { return Info().accommodation; }
+    void EnableAccommodation(bool e) override { prs_wave_enable_accommodation(_rust, e); }
+    bool AccommodationEnabled() const override { return Info().accommodation_enabled; }
+
+    void SetKind(WaveKind k) override;
+    WaveKind GetKind() const override { return static_cast<WaveKind>(Info().kind); }
+    float GetVolumeAdjust() const { return Info().volume_adjust; }
+
+    void SetPosition(Vector3Par pos, Vector3Par vel, bool) override;
+    Vector3 GetPosition() const override
+    {
+        const prs_wave_info info = Info();
+        return Vector3(info.position[0], info.position[1], info.position[2]);
+    }
+    void Set3D(bool v) override;
+    bool Get3D() const override { return Info().is_3d; }
+    float Distance2D() const override { return 1.0f; }
+};
+#else
 class WaveOAL : public IWave
 {
     friend class SoundSystemOAL;
@@ -292,5 +422,6 @@ class WaveOAL : public IWave
     bool Get3D() const override { return _is3D; }
     float Distance2D() const override { return 1.0f; }
 };
+#endif
 
 } // namespace Poseidon

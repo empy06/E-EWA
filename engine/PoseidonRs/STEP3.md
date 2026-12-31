@@ -25,7 +25,7 @@ Sizes are lines of C++, with headers.
 G5 is split again when its turn comes: shaders and their constants; textures; state, queues and 2D;
 mesh buffers and shadow maps; window and start-up last.
 
-**Merged so far:** G1, I1, I2, I3.
+**Merged so far:** G1, G2, I1, I2, I3, S1, S2, S3.
 
 A round has at most three porters, and a piece goes in only after a reviewer who did not write it
 has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
@@ -117,3 +117,19 @@ These are in the original, so the port repeats them, except that Rust never writ
   DXT4 lack a `break`. The textures look right. (G4)
 - `EngineGL33::DrawPoly` (both versions in `EngineGL33_2D.cpp`) fills buffers for 32 corners before it checks
   the number, and clipping can add up to four. Nothing is hit today: every caller passes 3 or 4 corners. (G5)
+- `VoNJitterBuffer::pull` never drops a voice packet whose origin is not a whole number of frames away from the
+  others. It plays silence from then on, or, without a source, `drainDecodedOnly` does not end. The game itself
+  never sends such a packet. Fix it before games with strangers, at the latest with step 4: drop what lies
+  behind the play position. (S3)
+
+The porters also reported these. They are repeated in Rust and not confirmed yet:
+
+- Sound: after `Play` following `Pause`, streamed waves stay marked as paused, never call `OnPlayOnce` and
+  start without reverb. Reverb is not set up again after a change of the output device.
+  `WaveLogic::TimeToPosition` ignores the number of channels. Sounds from memory share the empty name in
+  the cache of samples. `SoundSystemOAL::Commit` goes through a list that callbacks may change.
+- Light: the colours of the moon and its halo are swapped close to moonset. `Light::Visible` subtracts the
+  position of the lamp twice. The flare of a reflector is divided by the distance twice.
+- Polygons: `Interpolate` for a `Shape` adds the number of the selection instead of the vertex.
+  `VertexTable::ScanBSphere` measures from the old centre. `toIntFloor` and `toIntCeil` are off by one for
+  odd whole numbers.

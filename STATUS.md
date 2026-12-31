@@ -14,7 +14,7 @@ next to it.
 |---|---|---|
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
-| 3. Sound, input and graphics | 65,000 | Started: divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
+| 3. Sound, input and graphics | 65,000 | Started: sound, input and the first two parts of graphics are in use. Divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Not started |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000 | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
@@ -44,17 +44,38 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 
 ## What has been checked
 
-- With the option on and off, on Linux: all unit tests pass, but for 12 that skip themselves. Tests
+- With the option on and off, on Linux: all unit tests pass, except for 12 that skip themselves. Tests
   that need game data are left out.
 - C++ and Rust give the same results on thousands of real and damaged files per format.
 - Windows: the game builds on GitHub with the option on (`.github/workflows/windows.yml`), and starts
   under Wine. Without game data it stops at the missing fonts, like the Linux build. The unit tests
   pass there too, except that "crash handler preserves the exception context in a minidump" failed in
-  one of three runs: Windows could not write the crash file (error 0x800706F8). That code is
+  one of six runs: Windows could not write the crash file (error 0x800706F8). That code is
   unchanged from the original.
 - With real game data, on Windows: the build from commit `9da5aa20` runs with the data of the full
   game. Models of our own work in it: a prop, two weapons, a vehicle and a soldier. Not yet looked
   at: every options page, other languages, the editor.
+- The same with commit `863db8be`, which has input and the first part of graphics in Rust: terrain,
+  soldiers, weapons and shadows look right. Walking, sprinting, turning with the mouse and shooting
+  measure the same as before.
+
+## To try next
+
+Commit `6838067`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52937365748) passed. It is the
+first with sound, clipping and light in Rust. The checks so far compare numbers and calls; nobody has heard it
+yet. Compare with the build from `863db8be`.
+
+- **Sound:** engines, shots and steps get louder and quieter with distance and come from the right side;
+  loops have no gaps or clicks; many sounds at once (a firefight) drop none that are close; echo in
+  forests, towns and mountains; voices on the radio follow each other; music fades; the volumes in the
+  options work, with their preview; sound goes on after a change of the output device, after Alt+Tab, a
+  pause, and loading a game.
+- **Quitting** and changing missions while many sounds play: no crash, no hang.
+- **Voice chat:** the test of the microphone in the options.
+- **Light:** day, dawn, dusk and night; the moon; vehicle headlights and street lamps on people, vehicles and
+  ground; fog; water, stars, clouds.
+- **Clipping:** no holes or flicker where models meet the edge of the screen, above all close up and in vehicles.
+- **Speed:** frames per second at the same place in both builds. Clipping and light cost slightly more in Rust.
 
 ## Windows builds
 

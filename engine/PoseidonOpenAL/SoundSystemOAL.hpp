@@ -10,6 +10,9 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Audio.h>
+#endif
 
 
 namespace Poseidon
@@ -20,12 +23,18 @@ class SoundSystemOAL : public IAudioSystem
 {
     friend class WaveOAL;
 
+#if POSEIDON_USE_RUST
+    prs_sound* _rust; // devices, listener, volumes and reverb
+#else
     void* _device = nullptr;  // ALCdevice*
     void* _context = nullptr; // ALCcontext*
+#endif
     bool _soundReady = false; // DX8:2098 — guards Commit/CreateWave until Init succeeds
+#if !POSEIDON_USE_RUST
     bool _outputActive = true;
     bool _simulationRunning = true;
     bool _contextSuspended = false;
+#endif
 
     std::vector<WaveOAL*> _waves;
 
@@ -48,6 +57,10 @@ class SoundSystemOAL : public IAudioSystem
     void StartStreamThread();
     void StopStreamThread();
 
+#if POSEIDON_USE_RUST
+    prs_sound_info Info() const { return prs_sound_get_info(_rust); }
+    void SetVolume(WaveKind kind, float v);
+#else
     float _waveVolume = 5.0f;
     float _speechVolume = 5.0f;
     float _cdVolume = 5.0f;
@@ -64,6 +77,7 @@ class SoundSystemOAL : public IAudioSystem
     float _volumeAdjustSpeech = 1.0f;
     float _volumeAdjustMusic = 1.0f;
     float _listenerGain = 0.0f;
+#endif
 
     // Decoded-PCM LRU cache — WaveOAL::DecodePcm consults and populates
     // it; PreloadWave fills it from the mission manifest off the main
@@ -73,10 +87,12 @@ class SoundSystemOAL : public IAudioSystem
     // global pressure path evict it (thread-safe CPU PCM — see PcmCache::Evict).
     Foundation::MemoryDomainProbe _pcmProbe;
 
+#if !POSEIDON_USE_RUST
     Vector3 _listenerPos;
     Vector3 _listenerVel;
     Vector3 _listenerDir;
     Vector3 _listenerUp;
+#endif
 
     // Preview state (matches SoundSystem8 implementation)
     bool _enablePreview = true;
@@ -115,7 +131,9 @@ class SoundSystemOAL : public IAudioSystem
     // alGenSources / alGenBuffers)
     // A-23 / A-29.  Incremented at the failing call site so silent
     // exhaustion under load surfaces as a test/log signal.
+#if !POSEIDON_USE_RUST
     int _allocFailures = 0;
+#endif
 
     // Session-cumulative count of StartCategoryPreview calls that
     // created a wave (audio-invariants A-18).  AudioPage drives this
@@ -130,16 +148,20 @@ class SoundSystemOAL : public IAudioSystem
     int _evictedThisFrame = 0;
     int _pausedThisFrame = 0;
 
+#if !POSEIDON_USE_RUST
     void UpdateMixer();
     void ApplyListenerGain();
     void UpdateContextState();
+#endif
     void ProcessPreview();
 
+#if !POSEIDON_USE_RUST
     // EFX internals (1:1 port of DX8 InitEAX/DeinitEAX/DoSetEAXEnvironment)
     bool InitEFX();
     void DeinitEFX();
     void DoSetEAXEnvironment();
     void ApplyEFXPreset(float envSize);
+#endif
 
   public:
     SoundSystemOAL();
@@ -156,20 +178,42 @@ class SoundSystemOAL : public IAudioSystem
     IWave* CreateWaveFromMemory(const void* data, size_t size, const char* ext, bool is3D) override;
 
     void SetListener(Vector3Par pos, Vector3Par vel, Vector3Par dir, Vector3Par up) override;
+#if POSEIDON_USE_RUST
+    Vector3 GetListenerPosition() const override
+    {
+        const prs_sound_info info = Info();
+        return Vector3(info.listener_position[0], info.listener_position[1], info.listener_position[2]);
+    }
+#else
     Vector3 GetListenerPosition() const override { return _listenerPos; }
+#endif
     void Commit() override;
     void Activate(bool active) override;
     void SetSimulationRunning(bool running) override;
     void SetEnvironment(const SoundEnvironment& env) override;
+#if POSEIDON_USE_RUST
+    float ListenerGainForTest() const { return Info().listener_gain; }
+    bool ContextSuspendedForTest() const { return Info().suspended; }
+#else
     float ListenerGainForTest() const { return _listenerGain; }
     bool ContextSuspendedForTest() const { return _contextSuspended; }
+#endif
 
+#if POSEIDON_USE_RUST
+    float GetCDVolume() const override { return Info().volumes[WaveMusic]; }
+    void SetCDVolume(float v) override { SetVolume(WaveMusic, v); }
+    void SetWaveVolume(float v) override { SetVolume(WaveEffect, v); }
+    float GetWaveVolume() override { return Info().volumes[WaveEffect]; }
+    void SetSpeechVolume(float v) override { SetVolume(WaveSpeech, v); }
+    float GetSpeechVolume() override { return Info().volumes[WaveSpeech]; }
+#else
     float GetCDVolume() const override { return _cdVolume; }
     void SetCDVolume(float v) override;
     void SetWaveVolume(float v) override;
     float GetWaveVolume() override { return _waveVolume; }
     void SetSpeechVolume(float v) override;
     float GetSpeechVolume() override { return _speechVolume; }
+#endif
 
     void StartPreview() override;
     void TerminatePreview() override;
@@ -189,7 +233,11 @@ class SoundSystemOAL : public IAudioSystem
 
     bool EnableHWAccel(bool v) override;
     bool EnableEAX(bool val) override;
+#if POSEIDON_USE_RUST
+    bool GetEAX() const override { return Info().reverb_on; }
+#else
     bool GetEAX() const override { return _eaxEnabled; }
+#endif
     bool ApplyEFXByName(const char* presetName, float size) override;
     bool GetHWAccel() const override { return false; }
 
@@ -210,7 +258,9 @@ class SoundSystemOAL : public IAudioSystem
     // Selected device name; empty means "system default" (passed as
     // nullptr to alcOpenDevice).  Persisted via LoadConfig/SaveConfig
     // alongside the volumes.
+#if !POSEIDON_USE_RUST
     std::string _selectedDevice;
+#endif
     std::string _selectedInputDevice;
 };
 

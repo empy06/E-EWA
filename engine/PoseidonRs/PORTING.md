@@ -155,5 +155,9 @@ The last column is about a game built with `POSEIDON_USE_RUST`.
 | Files and folders | `IO/Filesystem`: `DirScanner`, `DirTree`, `FileOps`, `Utf8Paths` | `Formats::fs` | yes |
 | Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | yes |
 | Config and script preprocessor | `IO/PreprocC` | `Formats::preproc` | yes |
-| Sound, input, graphics | see [STEP3.md](STEP3.md) | `Audio`, `Input`, `Render` | not yet |
+| Input | `Input`, see [STEP3.md](STEP3.md) | `Input` | yes, but not the viewer |
+| Arithmetic of a frame | `Graphics/Shadow`, `Rendering/Frame`, pass descriptors | `Render` | yes, but not the small inline functions |
+| Vertices, clipping, light | `Rendering/Primitives`, `Rendering/Lighting`, `ClipDraw` | `Render` | yes, but not the small inline functions |
+| Sound | `PoseidonOpenAL`, `Audio/Core`, voices | `Audio` | yes, but not the preview, the queue of waves and the threads |
+| The rest of graphics | see [STEP3.md](STEP3.md) | `Render` | not yet |
 | Script language | `engine/Evaluator` | `Script` | no, waits for the commands of the game |
