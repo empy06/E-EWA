@@ -73,12 +73,12 @@ class ScriptedStream : public WaveStream
 // The same number always gives the same file.
 Ref<WaveStream> MakeStream(int number, int size)
 {
-    static const int rates[] = {22050, 11025, 44100, 7, 0, 1000};
+    static const DWORD rates[] = {22050, 11025, 44100, 7, 0, 1000, 3000000000};
     WAVEFORMATEX format{};
     format.wFormatTag = 1;
     format.nChannels = static_cast<WORD>(number % 11 == 10 ? 0 : 1 + number % 2);
     format.wBitsPerSample = static_cast<WORD>(number % 13 == 12 ? 0 : number % 3 == 2 ? 8 : 16);
-    format.nSamplesPerSec = number < 20 ? rates[number % 3] : rates[number % 6];
+    format.nSamplesPerSec = number < 20 ? rates[number % 3] : rates[number % 7];
     format.nBlockAlign = static_cast<WORD>(format.nChannels * format.wBitsPerSample / 8);
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
     const int real = number % 7 == 6 ? size / 2 : number % 17 == 16 ? 0 : size;

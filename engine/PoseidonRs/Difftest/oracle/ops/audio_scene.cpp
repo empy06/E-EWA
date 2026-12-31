@@ -276,7 +276,7 @@ ORACLE_OP(audio_scene)
     ENGINE_CONFIG.maxSounds = 16;
     Waves waves;
     int id = 0;
-    for (int step = 0; step < 400 && !script.Done(); step++)
+    for (int step = 0; step < 4000 && !script.Done(); step++)
     {
         switch (script.Below(10))
         {

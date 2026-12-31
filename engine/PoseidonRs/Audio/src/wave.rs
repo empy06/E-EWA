@@ -6,6 +6,7 @@
 //!
 //! Left out: `WaveOAL::Load`, which nothing calls.
 
+use std::ffi::c_long;
 use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
 use std::sync::Arc;
 
@@ -78,7 +79,7 @@ pub struct File {
 }
 
 /// Bytes per second, and per sample, of a pause: one per millisecond.
-const PAUSE_CLOCK: (i64, i32) = (1000, 1);
+const PAUSE_CLOCK: (c_long, i32) = (1000, 1);
 
 const NO_FORMAT: WaveFormat = WaveFormat {
     tag: 0,
@@ -105,7 +106,8 @@ pub struct Wave {
 
     /// In bytes. Below 0 while it waits.
     position_bytes: i32,
-    frequency: i64,
+    /// As wide as in C++, which matters for broken files with a rate above 2^31.
+    frequency: c_long,
     channels: i32,
     sample_size: i32,
     file_max_volume: f32,
@@ -150,7 +152,7 @@ impl Wave {
             wave.shared.load_error.store(true, Release);
             return Self { is_3d, created_as_3d: is_3d, ..wave };
         };
-        let (frequency, channels) = (format.samples_per_sec.into(), format.channels.into());
+        let (frequency, channels) = (format.samples_per_sec as c_long, format.channels.into());
         let sample_size = (format.bits_per_sample / 8).into();
         let file_max_volume = if format.avg_bytes_per_sec > 0 { 1.0 } else { 0.0 };
         let shared = Shared::new(name, streamed, format, size as u32, Some(samples), cache);
@@ -688,7 +690,7 @@ impl Wave {
         if self.frequency <= 0 || self.sample_size <= 0 {
             return false;
         }
-        let skip = math::time_to_position(delta_t, self.frequency as i32, self.sample_size);
+        let skip = math::time_to_position(delta_t, self.frequency, self.sample_size);
         // DIVERGENCE: undefined in C++ if the position does not fit.
         self.position_bytes = self.position_bytes.wrapping_add(skip);
         let size = self.shared.size;
@@ -840,7 +842,7 @@ impl Wave {
 
     fn apply_pitch(&self, al: &dyn Al) {
         if self.has_source() && self.frequency > 0 && self.pitch > 0.0 {
-            let pitch = math::pitch_ratio(self.pitch, self.frequency as i32);
+            let pitch = math::pitch_ratio(self.pitch, self.frequency);
             al.source_f(self.source(), openal::PITCH, pitch);
         }
     }
@@ -972,7 +974,7 @@ impl Wave {
     pub fn stop_threshold(&self) -> f32 {
         self.stop_threshold
     }
-    pub fn frequency(&self) -> i64 {
+    pub fn frequency(&self) -> c_long {
         self.frequency
     }
     pub fn channels(&self) -> i32 {

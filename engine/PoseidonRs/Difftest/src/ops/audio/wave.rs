@@ -131,20 +131,20 @@ impl Samples for FakeSamples {
 
 /// The same number always gives the same file.
 fn make_file(number: i32, size: i32, log: &Sender<String>) -> File {
-    let rates = [22050, 11025, 44100, 7, 0, 1000];
+    let rates = [22050, 11025, 44100, 7, 0, 1000, 3_000_000_000_u32];
     let channels = if number % 11 == 10 { 0 } else { 1 + number % 2 };
     let bits = match number {
         n if n % 13 == 12 => 0,
         n if n % 3 == 2 => 8,
         _ => 16,
     };
-    let rate = rates[(number % if number < 20 { 3 } else { 6 }) as usize];
+    let rate = rates[(number % if number < 20 { 3 } else { 7 }) as usize];
     let block = channels * bits / 8;
     let format = WaveFormat {
         tag: 1,
         channels: channels as u16,
-        samples_per_sec: rate as u32,
-        avg_bytes_per_sec: (rate * block) as u32,
+        samples_per_sec: rate,
+        avg_bytes_per_sec: rate.wrapping_mul(block as u32),
         block_align: block as u16,
         bits_per_sample: bits as u16,
         extra_size: 0,

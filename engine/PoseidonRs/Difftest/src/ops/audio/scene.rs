@@ -86,6 +86,18 @@ fn scene_seeds() -> anyhow::Result<Vec<Vec<u8>>> {
         (0..150).for_each(|i| seed.extend([9, (i % 7 == 0).into(), 60 + i % 5, 1 + i % 3]));
         seeds.push(seed);
     }
+    // Loud for a moment, then quiet, at some hundred frames per second, which is more than the
+    // history can hold.
+    for step in [4, 12, 20] {
+        let mut seed = vec![0, 0x60, 40, 0, 255];
+        for loud in 0..3 {
+            seed.extend([2, 0, 1, 0x60, 200 - loud * 30, 0, 255]);
+            (0..10).for_each(|_| seed.extend([9, 1, step, 1]));
+            seed.extend([2, 0, 0]);
+            (0..700).for_each(|_| seed.extend([9, 1, step, 1]));
+        }
+        seeds.push(seed);
+    }
     Ok(seeds)
 }
 
@@ -360,7 +372,7 @@ fn run_scene(_: &Path, data: &[u8], out: &mut Dump) {
         history: LoudnessHistory::default(),
     };
     let mut id = 0;
-    for _ in 0..400 {
+    for _ in 0..4000 {
         if script.done() {
             break;
         }
@@ -412,11 +424,11 @@ fn run_math(_: &Path, data: &[u8], out: &mut Dump) {
             math::exponential_volume(a),
             math::mixer_adjust(a, b),
             math::listener_gain(a),
-            math::pitch_ratio(a * 1000.0, frequency),
+            math::pitch_ratio(a * 1000.0, frequency.into()),
             math::device_preview_offset(position as u32, frequency as u32, a),
         ];
         out.text("floats", values.map(hex).join(" ").as_bytes());
-        out.int("time", math::time_to_position(a, frequency, script.below(5)));
+        out.int("time", math::time_to_position(a, frequency.into(), script.below(5)));
         out.int("ends", math::should_terminate(position, size, flag));
         out.int("wrapped", math::wrap_position(position, size, flag));
     }

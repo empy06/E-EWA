@@ -5,6 +5,8 @@
 //! Also has `DevicePreviewOffsetSeconds` from `Audio/Core/WaveLifecycle`. The other functions
 //! there only ask a wave for its state and stay C++.
 
+use std::ffi::c_long;
+
 /// `static_cast<int>`
 pub fn to_int(value: f32) -> i32 {
     // DIVERGENCE: undefined in C++ if the number does not fit. x86 gives the smallest int; so
@@ -30,7 +32,7 @@ fn to_long(value: f32) -> i64 {
 
 /// `WaveLogic::TimeToPosition`: how many bytes play in `seconds`. For more than one channel this
 /// is too few, as in C++.
-pub fn time_to_position(seconds: f32, frequency: i32, sample_size: i32) -> i32 {
+pub fn time_to_position(seconds: f32, frequency: c_long, sample_size: i32) -> i32 {
     to_int(seconds * frequency as f32 * sample_size as f32)
 }
 
@@ -108,7 +110,7 @@ pub fn listener_gain(max_volume: f32) -> f32 {
 
 /// `DX8::dsoundPitchRatio`: the pitch that DirectSound gave for a ratio, which rounded the rate
 /// to whole Hz and kept it between 100 and 100000.
-pub fn pitch_ratio(ratio: f32, native_frequency: i32) -> f32 {
+pub fn pitch_ratio(ratio: f32, native_frequency: c_long) -> f32 {
     if native_frequency <= 0 || ratio <= 0.0 {
         return 1.0;
     }
