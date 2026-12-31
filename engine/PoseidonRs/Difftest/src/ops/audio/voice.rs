@@ -50,7 +50,7 @@ fn read_origin(script: &mut Script, next: u64, frame: i32) -> u64 {
             let low = u64::from(script.bits());
             low | u64::from(script.bits()) << 32
         }
-        // Only 32 bits of this distance count.
+        // The lower 32 bits of this distance look close.
         4 => next.wrapping_add((distance << 28) * frame),
         5 => next.wrapping_sub((distance << 28) * frame),
         6 => next.wrapping_sub(distance % 12 * frame),

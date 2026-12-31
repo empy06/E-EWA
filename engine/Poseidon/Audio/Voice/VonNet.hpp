@@ -109,6 +109,16 @@ inline bool vonIsDataPacket(const void* buf, int len)
     return m == VON_MAGIC_DATA;
 }
 
+// Reads the header of a data packet from the network. False if it is none, or
+// if it says it has more data than came.
+inline bool vonReadDataPacket(const void* buf, int len, VoNDataPacket& header)
+{
+    if (len < VoNDataPacket::HEADER_SIZE)
+        return false;
+    std::memcpy(&header, buf, VoNDataPacket::HEADER_SIZE);
+    return header.isValid() && header.size <= len - VoNDataPacket::HEADER_SIZE;
+}
+
 inline bool vonIsControlPacket(const void* buf, int len)
 {
     if (len < 4)

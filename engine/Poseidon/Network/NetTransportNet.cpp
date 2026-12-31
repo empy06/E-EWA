@@ -1754,10 +1754,9 @@ void NetClient::ProcessUserMessages(UserMessageClientCallback* callback, void* c
         if (vonIsDataPacket(msg->getData(), msg->getLength()))
         {
             auto* c = _vonSystem.client();
-            if (c && msg->getLength() >= VoNDataPacket::HEADER_SIZE)
+            VoNDataPacket hdr;
+            if (c && vonReadDataPacket(msg->getData(), msg->getLength(), hdr))
             {
-                VoNDataPacket hdr;
-                std::memcpy(&hdr, msg->getData(), VoNDataPacket::HEADER_SIZE);
                 c->onDataPacket(hdr, reinterpret_cast<const uint8_t*>(msg->getData()) + VoNDataPacket::HEADER_SIZE);
                 _vonSpeakerChannels[hdr.channel] = hdr.chatChan;
                 LOG_TRACE(Network, "VoN: rx voice pkt ch={} origin={} size={}B", hdr.channel, hdr.origin, hdr.size);
@@ -2805,7 +2804,10 @@ void NetServer::ProcessUserMessages(UserMessageServerCallback* callback, void* c
         {
             // VoN voice data — route through VoN server to targets
             auto* srv = _vonSystem.server();
-            if (srv)
+            VoNDataPacket hdr;
+            // Nobody may speak as somebody else.
+            if (srv && vonReadDataPacket(msg->getData(), msg->getLength(), hdr) &&
+                hdr.channel == static_cast<uint32_t>(player))
             {
                 srv->onDataPacket(msg->getData(), msg->getLength());
                 LOG_TRACE(Network, "VoN srv: routed voice pkt ({}B) from player={}", msg->getLength(), player);

@@ -151,10 +151,6 @@ These are in the original, so the port repeats them, except that Rust never writ
   the number, and clipping can add up to four. Nothing is hit today: every caller passes 3 or 4 corners. (G5)
 - The backend calls `glProgramParameteri` without asking whether the driver has it. Plain OpenGL 3.3 does not, and the
   game crashes at the start. OpenGL 4.1 does. (G5)
-- `VoNJitterBuffer::pull` never drops a voice packet whose origin is not a whole number of frames away from the
-  others. It plays silence from then on, or, without a source, `drainDecodedOnly` does not end. The game itself
-  never sends such a packet. Fix it before games with strangers, at the latest with step 4: drop what lies
-  behind the play position. (S3)
 - Shapes (G3; read in the C++, not seen in the game): the property `canbeoccluded` of a model takes its value from
   `canocclude`, and a nearly transparent model gets the view density 0 only to have it overwritten, for want of an
   `else` (`ShapeLOD.cpp`). Turning a model around turns the same phase of its animations many times instead of each

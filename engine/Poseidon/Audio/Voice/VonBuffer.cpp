@@ -71,8 +71,8 @@ VoNJitterPush VoNJitterBuffer::push(uint64_t origin, const int16_t* pcm, int sam
     // Accept earlier packets if within capacity (out-of-order arrival before pull)
     if (origin < _nextOrigin)
     {
-        int behind = static_cast<int>((_nextOrigin - origin) / _frameSamples);
-        if (behind >= _capacity)
+        // Compared with all 64 bits: the origin comes from the network.
+        if ((_nextOrigin - origin) / _frameSamples >= static_cast<uint64_t>(_capacity))
             return VoNJitterPush::TooOld;
         _nextOrigin = origin; // shift base back
     }
@@ -83,8 +83,7 @@ VoNJitterPush VoNJitterBuffer::push(uint64_t origin, const int16_t* pcm, int sam
     // waits for can no longer arrive — resync to the new stream position
     // instead of muting the sender forever.
     bool resynced = false;
-    int ahead = static_cast<int>((origin - _nextOrigin) / _frameSamples);
-    if (ahead >= _capacity)
+    if ((origin - _nextOrigin) / _frameSamples >= static_cast<uint64_t>(_capacity))
     {
         for (auto& f : _ring)
             f.valid = false;
@@ -120,6 +119,11 @@ int VoNJitterBuffer::pull(int16_t* out, int maxSamples)
     bool anyValid = false;
     for (int i = 0; i < _capacity; ++i)
     {
+        // A frame whose origin is not a whole number of frames away from the
+        // others never has its turn. Drop it once the cursor has passed it,
+        // or there is silence without end.
+        if (_ring[i].valid && static_cast<int64_t>(_ring[i].origin - _nextOrigin) < 0)
+            _ring[i].valid = false;
         if (_ring[i].valid)
         {
             anyValid = true;

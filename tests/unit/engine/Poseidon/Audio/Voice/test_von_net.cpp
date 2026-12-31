@@ -200,3 +200,26 @@ TEST_CASE("VoNTransport makeAddr", "[VoN][net]")
     REQUIRE(addr.sin_family == AF_INET);
     REQUIRE(ntohs(addr.sin_port) == 12345);
 }
+
+TEST_CASE("a voice packet has to have the data it says it has", "[VoN][net]")
+{
+    constexpr int DATA = 10;
+    std::vector<uint8_t> buf(VoNDataPacket::HEADER_SIZE + DATA);
+    const auto read = [&buf](int says, int length)
+    {
+        VoNDataPacket pkt{};
+        pkt.init(7, VoNChatChannel::Side, 320, 320, static_cast<uint16_t>(says));
+        std::memcpy(buf.data(), &pkt, VoNDataPacket::HEADER_SIZE);
+        VoNDataPacket header{};
+        return vonReadDataPacket(buf.data(), length, header) && header.channel == 7 && header.size == says;
+    };
+    const int all = static_cast<int>(buf.size());
+    CHECK(read(DATA, all));
+    CHECK(read(DATA - 1, all));
+    CHECK_FALSE(read(DATA + 1, all));
+    CHECK_FALSE(read(UINT16_MAX, all));
+    CHECK_FALSE(read(0, all));
+    CHECK_FALSE(read(DATA, all - 1));
+    CHECK_FALSE(read(DATA, VoNDataPacket::HEADER_SIZE - 1));
+    CHECK_FALSE(read(DATA, 0));
+}

@@ -416,17 +416,10 @@ void VoNServer::setRouting(uint32_t sender, VoNChatChannel ch, const std::vector
 
 void VoNServer::onDataPacket(const void* raw, int rawSize)
 {
-    if (rawSize < VoNDataPacket::HEADER_SIZE)
-    {
-        LOG_WARN(Audio, "VoN srv: packet too small ({}B)", rawSize);
-        return;
-    }
-
     VoNDataPacket pkt;
-    std::memcpy(&pkt, raw, VoNDataPacket::HEADER_SIZE);
-    if (!pkt.isValid())
+    if (!vonReadDataPacket(raw, rawSize, pkt))
     {
-        LOG_WARN(Audio, "VoN srv: invalid packet magic");
+        LOG_WARN(Audio, "VoN srv: invalid packet ({}B)", rawSize);
         return;
     }
 

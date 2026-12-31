@@ -64,10 +64,9 @@ impl JitterBuffer {
         if self.frame_samples <= 0 || pcm.len() != self.frame_samples as usize {
             return Push::BadSize;
         }
-        // Not all of a distance counts, only 32 bits of it.
         let frame_samples = self.frame_samples as u64;
-        let distance = |from: u64, to: u64| ((to - from) / frame_samples) as i32;
-        let capacity = self.frames.len() as i32;
+        let distance = |from: u64, to: u64| (to - from) / frame_samples;
+        let capacity = self.frames.len() as u64;
 
         if !self.started {
             self.next_origin = origin;
@@ -105,15 +104,18 @@ impl JitterBuffer {
     /// Writes the next frame to the beginning of `out`.
     ///
     /// A frame whose origin is not a whole number of frames away from the others never has its
-    /// turn, and then there is silence without end.
+    /// turn. It is dropped once it is behind, or there would be silence without end.
     pub fn pull(&mut self, out: &mut [i16]) -> Pull {
         let Some(out) = out.get_mut(..self.frame_size()).filter(|_| self.started) else {
             return Pull::Nothing;
         };
+        let next = self.next_origin;
+        for frame in &mut self.frames {
+            frame.valid &= (frame.origin.wrapping_sub(next) as i64) >= 0;
+        }
         if self.buffered() == 0 {
             return Pull::Nothing;
         }
-        let next = self.next_origin;
         self.next_origin = next.wrapping_add(self.frame_samples as u64);
         // There is only one of them.
         let frame = self.frames.iter_mut().find(|frame| frame.valid && frame.origin == next);
@@ -201,6 +203,30 @@ mod tests {
         assert_eq!(buffer.push(14, &[0; 2]), Push::Full);
         assert_eq!(buffer.push(18, &[7; 2]), Push::Resync);
         assert_eq!((buffer.buffered(), pull(&mut buffer)), (1, (Pull::Frame, 7)));
+    }
+
+    #[test]
+    fn frames_that_never_have_their_turn() {
+        // Between two others, alone, and around the last origin there is.
+        let last = u64::MAX;
+        for (origins, pulls) in [(vec![4, 5, 6], 2), (vec![4, 7], 2), (vec![last - 1, last], 1)] {
+            let mut buffer = buffer(&origins);
+            for _ in 0..pulls {
+                assert_ne!(pull(&mut buffer).0, Pull::Nothing);
+            }
+            assert_eq!(pull(&mut buffer).0, Pull::Nothing, "{origins:?}");
+            assert_eq!(buffer.buffered(), 0);
+        }
+    }
+
+    #[test]
+    fn far_away_is_far_away() {
+        // The lower 32 bits of the distance say that it is close.
+        let far = 2 * (1 << 32);
+        let mut buffer = buffer(&[4]);
+        assert_eq!(buffer.push(4 + far, &[7; 2]), Push::Resync);
+        assert_eq!(buffer.push(4, &[0; 2]), Push::TooOld);
+        assert_eq!(pull(&mut buffer), (Pull::Frame, 7));
     }
 
     #[test]

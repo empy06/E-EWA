@@ -249,3 +249,37 @@ TEST_CASE("VoNJitterBuffer reset", "[VoN][buffer]")
     int16_t out[FRAME];
     REQUIRE(jb.pull(out, FRAME) == 0); // not started after reset
 }
+
+TEST_CASE("VoNJitterBuffer drops frames that never have their turn", "[VoN][buffer]")
+{
+    // The second frame is not a whole number of frames away from the first.
+    const uint64_t last = UINT64_MAX;
+    const uint64_t origins[][2] = {{0, 1}, {FRAME, FRAME * 3 + 7}, {last - 1, last}};
+    for (const auto& [first, odd] : origins)
+    {
+        VoNJitterBuffer jb(8, FRAME);
+        int16_t f[FRAME];
+        fillFrame(f, 11);
+        REQUIRE(jb.push(first, f, FRAME) == VoNJitterPush::Accepted);
+        REQUIRE(jb.push(odd, f, FRAME) == VoNJitterPush::Accepted);
+
+        int16_t out[FRAME];
+        int pulls = 0;
+        while (pulls < 100 && jb.pull(out, FRAME) == FRAME)
+            ++pulls;
+        CHECK(pulls < 8);
+        CHECK(jb.empty());
+    }
+}
+
+TEST_CASE("VoNJitterBuffer compares origins with all 64 bits", "[VoN][buffer]")
+{
+    // The lower 32 bits of the distance are 0.
+    const uint64_t far = static_cast<uint64_t>(FRAME) << 32;
+    VoNJitterBuffer jb(8, FRAME);
+    int16_t f[FRAME];
+    fillFrame(f, 11);
+    REQUIRE(jb.push(0, f, FRAME) == VoNJitterPush::Accepted);
+    CHECK(jb.push(far, f, FRAME) == VoNJitterPush::Resync);
+    CHECK(jb.push(0, f, FRAME) == VoNJitterPush::TooOld);
+}

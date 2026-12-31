@@ -4,7 +4,7 @@ How the fourth step of the port is divided, and how each piece is checked. [PORT
 for every step, and [STEP3.md](STEP3.md) how modules with state meet C++. This file adds what is different here:
 threads, time, loss, and input from strangers.
 
-**State: planned, not started.**
+**State:** N0 in progress. The checks of voice packets are done.
 
 ## What the 58,000 lines are
 
@@ -20,7 +20,7 @@ Sizes are lines of C++ with headers, rounded. They include 1,200 lines of voice 
 
 | Piece | C++ in `Network` | Size | Rust | Round |
 |---|---|---|---|---|
-| **N0** Fixes and groundwork | Two missing checks of voice packets from others, in C++ and Rust; the fake network, see [checks](#how-each-piece-is-checked) | – | `Audio`, `Difftest` | 0 |
+| **N0** Fixes and groundwork | Missing checks of voice packets from others, in C++ and Rust (`vonReadDataPacket`, `VoNJitterBuffer`); the fake network, see [checks](#how-each-piece-is-checked) | – | `Audio`, `Difftest` | 0 |
 | **N1** Encoding of messages | `NetworkMsg`, `NetworkMsgContext`, `NetworkMsgFormat`, `WireBounds`: compression of numbers, names and rotations, size of a message, and how much two states differ | 4,300 | `Net/message` | 1 |
 | **N2** Packets | `Legacy`: acknowledging, sending again, order, bandwidth, sockets and their two threads | 6,000 | `Net/channel` | 1 |
 | **N4** Services | Master server, squad files (XML), list of banned addresses, player numbers, network settings, checksums of files | 4,100 | `Net/service` | 1 |
