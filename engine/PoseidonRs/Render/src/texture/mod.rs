@@ -3,15 +3,16 @@
 //! surfaces from `TextureBank.cpp`, `LooseTextures.cpp`, and what `JpgImport.cpp` does with a
 //! decoded picture.
 //!
-//! The packed data is unpacked by the decoder in `poseidon_formats::paa`. What it does not have is
-//! what only the renderer needs: average colour, flags and offsets of a file, pixels in the format
-//! and with the row length of the graphics card, and pixels read back from there.
+//! `poseidon_formats::paa` reads the same files. What it does not have is what only the renderer
+//! needs: average colour, flags and offsets of a file, pixels in the format and with the row length
+//! of the graphics card, also those of a damaged level, and pixels read back from there.
 //!
 //! Left in C++: the file server, and the objects that textures hold. `PacPalette::Load` and
 //! `PacLevelMem::Init` also stay compiled there, for the comparison program. Nothing calls
 //! `PacPalette::Skip` and `LoadPacP8`, so they are not here. `SystemHeap` manages memory of C++.
 //! `stb_image` decodes and shrinks pictures. `Texture`, `AnimatedTexture` and the bank count
-//! references to each other.
+//! references to each other. `TexturePreload` asks the bank for textures by their names, and
+//! `LoadAnimated` looks for files.
 
 mod header;
 mod load;

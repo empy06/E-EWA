@@ -234,8 +234,15 @@ mod tests {
 
     #[test]
     fn letters() {
-        let glyph =
-            Glyph { width: 5, height: 10, x: 1, y: 2, texture_width: 8, texture_height: 16 };
+        let glyph = Glyph {
+            width: 5,
+            height: 10,
+            texture: 0,
+            x: 1,
+            y: 2,
+            texture_width: 8,
+            texture_height: 16,
+        };
         let glyphs = [glyph; 100];
         let start = [0.0, 0.0, 7.0];
         let letters = layout_in_space(&glyphs, 10, b"a a\xff", start, &PLANE);

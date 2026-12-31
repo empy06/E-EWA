@@ -21,12 +21,15 @@ pub use space::*;
 /// Characters up to this one, the space, are not in a font.
 const SPACE: u8 = b' ';
 
-/// A character of a font: its size, and where it is in its texture.
+/// A character of a font: its size, and where it is in its texture. Laid out like `CharInfo`, so
+/// that the table of a font can be used as it is.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Glyph {
-    pub width: i32,
     pub height: i32,
+    pub width: i32,
+    /// The texture, which is only known in C++.
+    pub texture: usize,
     pub x: i32,
     pub y: i32,
     /// The part of the texture that belongs to the character: powers of 2.

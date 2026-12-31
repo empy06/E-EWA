@@ -78,11 +78,12 @@ pub struct RawTarget {
     color_count: usize,
 }
 
-/// 0, or a `LoadError`. In that case the memory is set to 0.
+/// 0, or a `LoadError`. Even then the memory can have pixels from before the damage.
 ///
 /// # Safety
 /// `stream` must be a valid stream that nobody else uses during the call. `target` must be
-/// readable, and its colours for their number. `memory` must be writable for `Target::size`.
+/// readable, and its colours for their number. `memory` must be writable for `Target::size` bytes,
+/// and nobody else may use it during the call.
 #[no_mangle]
 pub unsafe extern "C" fn prs_texture_load(
     stream: *mut Stream,
@@ -103,21 +104,18 @@ pub unsafe extern "C" fn prs_texture_load(
         unsafe { std::slice::from_raw_parts(raw.colors, raw.color_count) }
     };
     let palette = Palette { colors, transparent: usize::try_from(raw.transparent).ok() };
+    let size = target.size();
+    let memory = if size == 0 {
+        &mut []
+    } else {
+        // SAFETY: promised by the caller. What was in it counts as initialised, since C++ gives it.
+        unsafe { std::slice::from_raw_parts_mut(memory, size) }
+    };
     // SAFETY: promised by the caller.
-    let loaded =
-        unsafe { (*stream).with(|input| load(input, raw.is_paa, source, palette, &target)) };
-    match loaded {
-        Ok(pixels) => {
-            // SAFETY: `load` gives `Target::size` bytes, for which the caller has room.
-            unsafe { ptr::copy_nonoverlapping(pixels.as_ptr(), memory, pixels.len()) };
-            0
-        }
-        Err(error) => {
-            // SAFETY: as above.
-            unsafe { ptr::write_bytes(memory, 0, target.size()) };
-            error as i32
-        }
-    }
+    let loaded = unsafe {
+        (*stream).with(|input| load(input, raw.is_paa, source, palette, &target, memory))
+    };
+    loaded.map_or_else(|error| error as i32, |()| 0)
 }
 
 /// False for a format that C++ reports, even if it gets a row length.

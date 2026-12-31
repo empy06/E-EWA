@@ -1,5 +1,6 @@
 //! Decoding to RGBA8888: `DecodePAABuffer` and `DecodePAAFileMip`.
 
+use poseidon_core::lzss::{self, Checksum};
 use poseidon_core::{InStream, SeekDir};
 
 use super::{dxt, Format, Image};
@@ -291,37 +292,10 @@ impl Mip {
 /// DIVERGENCE: a match that refers to the last 18 bytes of the window before they are written
 /// copies uninitialised memory in C++ and zeros here.
 fn decode_lzw(input: &mut InStream<'_>, len: usize) -> Option<Vec<u8>> {
-    const N: usize = 4096;
-    const F: usize = 18;
-    const THRESHOLD: usize = 2;
-
-    let mut window = [0u8; N];
-    window[..N - F].fill(b' ');
-    let mut r = N - F;
-    let mut flags = 0u32;
-    let mut sum = 0i32;
     // Two input bytes give at most 18 output bytes.
     let mut out = Vec::with_capacity(len.min(input.rest().saturating_mul(9)));
-    while out.len() < len {
-        flags >>= 1;
-        if flags & 0x100 == 0 {
-            flags = u32::from(input.get()?) | 0xff00;
-        }
-        let (literal, distance, count) = if flags & 1 != 0 {
-            (Some(input.get()?), 0, 1)
-        } else {
-            let (lo, hi) = (usize::from(input.get()?), usize::from(input.get()?));
-            (None, lo | (hi & 0xf0) << 4, (hi & 0x0f) + THRESHOLD + 1)
-        };
-        for _ in 0..count.min(len - out.len()) {
-            let byte = literal.unwrap_or(window[(r + N - distance) % N]);
-            sum = sum.wrapping_add(i32::from(byte as i8));
-            out.push(byte);
-            window[r] = byte;
-            r = (r + 1) % N;
-        }
-    }
-    (i32::from_le_bytes(input.take_array()?) == sum).then_some(out)
+    lzss::decode_to(input, len, Checksum::Signed, |byte| out.push(byte)).ok()?;
+    Some(out)
 }
 
 /// Run-length packed bytes: a count byte, whose top bit says whether one value is repeated or

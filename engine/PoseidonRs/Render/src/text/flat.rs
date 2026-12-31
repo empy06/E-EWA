@@ -88,8 +88,15 @@ mod tests {
 
     #[test]
     fn layout() {
-        let glyph =
-            |width| Glyph { width, height: 6, x: 3, y: 4, texture_width: 8, texture_height: 16 };
+        let glyph = |width| Glyph {
+            width,
+            height: 6,
+            texture: 0,
+            x: 3,
+            y: 4,
+            texture_width: 8,
+            texture_height: 16,
+        };
         let mut glyphs = vec![glyph(5); 100];
         glyphs[usize::from(b'o' - b' ')].width = 3;
         let scale = TextScale { width: 1.5, height: 2.0 };

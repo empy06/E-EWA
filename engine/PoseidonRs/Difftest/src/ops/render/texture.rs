@@ -34,6 +34,8 @@ pub const PIXELS: Op = Op {
 /// Larger levels take too long.
 const MOST_PIXELS: usize = 1 << 16;
 
+const MOST_RUNS: usize = 1 << 24;
+
 fn run(path: &Path, data: &[u8], out: &mut Dump) {
     let mut levels = [Level { start: -1, ..Level::default() }; 7];
     // The second time, the sizes are known.
@@ -72,14 +74,55 @@ fn load_level(header: &Header, level: &Level, data: &[u8], out: &mut Dump) {
             input.seek(level.start, SeekDir::Beg);
         }
         let palette = Palette { colors: &header.colors, transparent: header.transparent };
-        let loaded = load(&mut input, header.is_paa, header.format, palette, &target);
-        out.int("loaded", loaded.is_ok());
-        let Ok(memory) = loaded else { continue };
+        if runs_size(header, input.clone(), pitch) > MOST_RUNS {
+            continue;
+        }
+        // Colours that are in no file, to see what is left as it was.
+        let mut memory = vec![0xcd; target.size()];
+        let undefined = undefined(header, input.clone(), &target);
+        let loaded =
+            load(&mut input, header.is_paa, header.format, palette, &target, &mut memory).is_ok();
+        out.int("loaded", loaded);
+        if undefined == Some(loaded) {
+            continue;
+        }
         out.blob("memory", &memory);
         for (u, v) in [(0.0, 0.0), (0.3, 0.6), (0.71, 0.24), (1.0, 1.0)] {
             let color = pixel(format, &memory, width, height, u, v);
             out.int("pixel", color.unwrap_or(0));
         }
+    }
+}
+
+/// What C++ writes for run lengths, which go by the size in the file.
+fn runs_size(header: &Header, mut input: InStream<'_>, pitch: usize) -> usize {
+    let mut number = || {
+        let [low, high] = [input.get(), input.get()].map(|byte| usize::from(byte.unwrap_or(0xff)));
+        low | high << 8
+    };
+    let (width, height) = (number(), number());
+    let has_runs =
+        header.format == TextureFormat::P8 && (width, height) != (1234, 8765) && width <= 4096;
+    if has_runs {
+        height * pitch.max(width * 2)
+    } else {
+        0
+    }
+}
+
+/// The result of loading for which C++ leaves in memory what it found outside its data.
+fn undefined(header: &Header, mut input: InStream<'_>, target: &Target) -> Option<bool> {
+    let mut number =
+        |size| (0..size).fold(0, |n, i| n | usize::from(input.get().unwrap_or(0xff)) << (8 * i));
+    let (width, height, size) = (number(2), number(2), number(3));
+    match header.format {
+        // Run lengths that end too early.
+        TextureFormat::P8 => ((width, height) != (1234, 8765)).then_some(false),
+        // Pixels that are not there.
+        TextureFormat::Argb8888 if target.format != TextureFormat::Argb8888 => {
+            (size < target.width * target.height * 4).then_some(true)
+        }
+        _ => None,
     }
 }
 
@@ -169,7 +212,7 @@ fn files() -> Vec<Vec<u8>> {
                 let limit = if magic == 0 { 42 } else { 256 };
                 let raw: Vec<u8> = (0..size).map(|_| rng.below(limit) as u8).collect();
                 let is_marked = magic == 0 && kind == 1;
-                let data = match magic {
+                let mut data = match magic {
                     0 if !is_marked => raw.iter().flat_map(|&index| [0x80, index]).collect(),
                     0x8888.. => raw,
                     _ => lzw(&raw),
@@ -177,15 +220,33 @@ fn files() -> Vec<Vec<u8>> {
                 if is_marked {
                     file.extend(MARKER.map(u16::to_le_bytes).concat());
                 }
-                // Once, a level that has another size than expected.
-                let stated =
-                    if kind == 0 && shape == 1 && level == 1 { height + 1 } else { height };
+                // Once each: levels with another size than expected, one whose last data is
+                // missing, and one with a wrong checksum.
+                let stated = match (kind, shape, level) {
+                    (0, 1, 1) => height + 1,
+                    (0, 2, 1) => height - 1,
+                    _ => height,
+                };
+                if shape == 1 && level == 0 && (0x8888..=0xff01).contains(&magic) {
+                    data.truncate(data.len() - 8);
+                } else if shape == 2 && level == 1 && (1..0x8888).contains(&magic) {
+                    *data.last_mut().expect("a level has data") ^= 1;
+                }
                 file.extend([width as u16, stated as u16].map(u16::to_le_bytes).concat());
                 file.extend(&(data.len() as u32).to_le_bytes()[..3]);
                 file.extend(data);
             }
             files.push(file);
         }
+    }
+    // The smallest and the largest width, and one more.
+    for width in [1, 2, 4096, 4097_u16] {
+        let mut file = vec![2, 0, 1, 2, 3, 0xff, 0xff, 0xff];
+        file.extend([width, 4].map(u16::to_le_bytes).concat());
+        file.extend([0; 3]);
+        file.extend([0xff, 1].repeat(usize::from(width).div_ceil(32)));
+        file.extend([0; 4]);
+        files.push(file);
     }
     files
 }

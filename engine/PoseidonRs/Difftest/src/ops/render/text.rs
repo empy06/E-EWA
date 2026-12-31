@@ -33,6 +33,7 @@ fn characters(script: &mut Script, count: usize) -> (i32, Vec<Glyph>) {
     let glyph = |_| Glyph {
         width: script.choice(40) as i32,
         height: script.choice(40) as i32,
+        texture: 0,
         x: script.choice(256) as i32,
         y: script.choice(256) as i32,
         texture_width: 1 << script.choice(6),

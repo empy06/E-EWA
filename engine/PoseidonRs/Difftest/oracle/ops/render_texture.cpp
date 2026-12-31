@@ -37,9 +37,8 @@ static int MemorySize(const PacLevelMem& mip)
     return mip.Size();
 }
 
-// Whether loading the level leaves pixels that are not from the file, or puts them past the end of
-// the memory. The port takes such a level as damaged, a marked divergence.
-static bool IsUndefined(const Oracle::Input& in, const PacLevelMem& mip)
+// Whether loading the level with this result leaves in memory what C++ found outside its data.
+static bool IsUndefined(const Oracle::Input& in, const PacLevelMem& mip, bool loaded)
 {
     QIStream stream(in.data.data(), static_cast<int>(in.data.size()));
     if (mip._start >= 0)
@@ -49,21 +48,32 @@ static bool IsUndefined(const Oracle::Input& in, const PacLevelMem& mip)
     const int width = fgetiw(stream);
     const int height = fgetiw(stream);
     const int size = fgeti24(stream);
-    const PacFormat format = mip.SrcFormat();
-    if (format == PacP8)
+    switch (mip.SrcFormat())
     {
-        // Run lengths of a level whose size is not the one that its offset promised.
-        const bool isMarked = width == 1234 && height == 8765;
-        return !isMarked && (width != mip._w || height != mip._h);
+        case PacP8: // run lengths that end too early
+            return !loaded && !(width == 1234 && height == 8765);
+        case PacARGB8888: // pixels that are not there
+            return loaded && mip.DstFormat() != PacARGB8888 && size < mip._w * mip._h * 4;
+        default:
+            return false;
     }
-    if (format == mip.DstFormat() || format < PacARGB8888)
-    {
-        return false;
-    }
-    const int blocks = (mip._w + 3) / 4 * ((mip._h + 3) / 4);
-    const int needed = format == PacARGB8888 ? mip._w * mip._h * 4 : blocks * 8;
-    return stream.fail() || size > stream.rest() || size < needed;
 }
+
+// Run lengths go by the size in the file, however much memory there is for the level.
+static size_t RunsSize(const Oracle::Input& in, const PacLevelMem& mip)
+{
+    QIStream stream(in.data.data(), static_cast<int>(in.data.size()));
+    if (mip._start >= 0)
+    {
+        stream.seekg(mip._start, QIOS::beg);
+    }
+    const int width = fgetiw(stream);
+    const int height = fgetiw(stream);
+    const bool hasRuns = mip.SrcFormat() == PacP8 && !(width == 1234 && height == 8765) && width <= 4096;
+    return hasRuns ? static_cast<size_t>(height) * std::max<int>(mip._pitch, width * 2) : 0;
+}
+
+static const size_t MostRuns = 1 << 24;
 
 static void LoadLevel(const Oracle::Input& in, const ITextureSource& source, PacLevelMem mip, int level, Dump& out)
 {
@@ -75,11 +85,18 @@ static void LoadLevel(const Oracle::Input& in, const ITextureSource& source, Pac
     {
         mip._pitch = 0;
         mip.SetDestFormat(static_cast<PacFormat>(format), 8);
+        const size_t runs = RunsSize(in, mip);
+        if (runs > MostRuns)
+        {
+            continue;
+        }
         // Enough for everything that is written past the end.
-        std::vector<char> memory(MemorySize(mip) + in.data.size() + MostPixels * 4);
-        const bool loaded = !IsUndefined(in, mip) && source.GetMipmapData(memory.data(), mip, level);
+        std::vector<char> memory(MemorySize(mip) + in.data.size() + MostPixels * 4 + runs);
+        // Colours that are in no file, to see what is left as it was.
+        memset(memory.data(), 0xcd, MemorySize(mip));
+        const bool loaded = source.GetMipmapData(memory.data(), mip, level);
         out.Int("loaded", loaded);
-        if (!loaded)
+        if (IsUndefined(in, mip, loaded))
         {
             continue;
         }

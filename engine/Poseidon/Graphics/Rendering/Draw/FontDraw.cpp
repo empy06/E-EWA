@@ -24,23 +24,24 @@
 #if POSEIDON_USE_RUST
 #include <PoseidonRs/Bridge.hpp>
 #include <PoseidonRs/Render.h>
+#include <cstddef>
 #endif
 
 namespace Poseidon
 {
 #if POSEIDON_USE_RUST
-// The characters of a picture font.
+// The characters of a picture font, where they are.
 template <class Infos>
-static std::vector<prs_text_glyph> Glyphs(const Infos& infos)
+static const prs_text_glyph* Glyphs(const Infos& infos)
 {
-    std::vector<prs_text_glyph> glyphs;
-    glyphs.reserve(infos.Size());
-    for (int i = 0; i < infos.Size(); i++)
-    {
-        const CharInfo& info = infos[i];
-        glyphs.push_back({info.width, info.height, info.xTex, info.yTex, info.wTex, info.hTex});
-    }
-    return glyphs;
+    static_assert(sizeof(CharInfo) == sizeof(prs_text_glyph) && sizeof(CharInfo::nameTex) == sizeof(void*) &&
+                  offsetof(CharInfo, height) == offsetof(prs_text_glyph, height) &&
+                  offsetof(CharInfo, width) == offsetof(prs_text_glyph, width) &&
+                  offsetof(CharInfo, xTex) == offsetof(prs_text_glyph, x) &&
+                  offsetof(CharInfo, yTex) == offsetof(prs_text_glyph, y) &&
+                  offsetof(CharInfo, wTex) == offsetof(prs_text_glyph, texture_width) &&
+                  offsetof(CharInfo, hTex) == offsetof(prs_text_glyph, texture_height));
+    return reinterpret_cast<const prs_text_glyph*>(infos.Data());
 }
 #endif
 
@@ -93,10 +94,9 @@ void Engine::DrawText(const Point2DAbs& pos, float sizeEx, const Rect2DAbs& clip
     if (font->Height() <= 0 || font->_nChars <= 0)
         return;
 #if POSEIDON_USE_RUST
-    const std::vector<prs_text_glyph> glyphs = Glyphs(font->_infos);
     const prs_text_screen screen{Width(), Height(), Height2D(), as.topFOV, as.leftFOV};
     Rust::Reply reply;
-    prs_text_layout(glyphs.data(), glyphs.size(), text, strlen(text), &screen, font->Height(), sizeEx,
+    prs_text_layout(Glyphs(font->_infos), font->_infos.Size(), text, strlen(text), &screen, font->Height(), sizeEx,
                     Rust::Reply::Write, &reply);
     std::vector<prs_text_letter> letters;
     reply.Array(letters);
@@ -397,11 +397,10 @@ void Engine::DrawText3D(Vector3Par pos, Vector3Par up, Vector3Par dir, ClipFlags
     float z2 = GScene->GetCamera()->Position().Distance2(pos);
 
 #if POSEIDON_USE_RUST
-    const std::vector<prs_text_glyph> glyphs = Glyphs(font->_infos);
     const prs_text_plane plane{{up.X(), up.Y(), up.Z()}, {dir.X(), dir.Y(), dir.Z()}, {x1c, y1c, x2c, y2c}};
     const float start[] = {pos.X(), pos.Y(), pos.Z()};
     Rust::Reply reply;
-    prs_text_space_layout(glyphs.data(), glyphs.size(), font->_maxHeight, text, strlen(text), start, &plane,
+    prs_text_space_layout(Glyphs(font->_infos), font->_infos.Size(), font->_maxHeight, text, strlen(text), start, &plane,
                           Rust::Reply::Write, &reply);
     std::vector<prs_text_space_letter> letters;
     reply.Array(letters);
@@ -547,8 +546,7 @@ Vector3 Engine::GetText3DWidth(Vector3Par dir, Font* font, const char* text)
     }
 
 #if POSEIDON_USE_RUST
-    const std::vector<prs_text_glyph> glyphs = Glyphs(font->_infos);
-    return prs_text_space_width(glyphs.data(), glyphs.size(), font->_maxHeight, text, strlen(text)) * dir;
+    return prs_text_space_width(Glyphs(font->_infos), font->_infos.Size(), font->_maxHeight, text, strlen(text)) * dir;
 #else
     float width = 0;
     for (int c; (c = *text++) != 0;)
@@ -699,8 +697,7 @@ float Engine::GetTextWidth(float sizeEx, Font* font, const char* text)
     }
 
 #if POSEIDON_USE_RUST
-    const std::vector<prs_text_glyph> glyphs = Glyphs(font->_infos);
-    const float x = prs_text_width(glyphs.data(), glyphs.size(), text, strlen(text), sizeW);
+    const float x = prs_text_width(Glyphs(font->_infos), font->_infos.Size(), text, strlen(text), sizeW);
 #else
     float x = 0;
     const int spaceChar = 'o' - Font::StartChar;

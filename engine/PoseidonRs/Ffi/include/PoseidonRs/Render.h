@@ -535,7 +535,8 @@ extern "C"
     } prs_texture_target;
 
     /* Loads the level at which stream is. memory must have room for pitch * height bytes, or for all blocks of a
-       DXT format. Returns 0, or 1 at the end of the levels and -1 for damaged data; memory is then set to 0.
+       DXT format. Returns 0, or 1 at the end of the levels and -1 for damaged data; memory then has the pixels
+       from before the damage. What nothing is written to stays as it was.
        stream is not left at the end of the level. */
     int32_t prs_texture_load(prs_stream* stream, const prs_texture_target* target, uint8_t* memory);
     /* Sets pitch, which must have the value from before. False if this is to be reported as a bad format. */
@@ -582,10 +583,12 @@ extern "C"
     /* Reply: the files that can be the font, the best one first. */
     void prs_text_font_paths(const char* path, size_t size, prs_write_fn write, void* context);
 
-    /* A character of a font: its size, and where it is in its texture. */
+    /* A Poseidon::CharInfo: the size of a character, and where it is in its texture. */
     typedef struct
     {
-        int32_t width, height, x, y, texture_width, texture_height;
+        int32_t height, width;
+        const void* texture; /* not used */
+        int32_t x, y, texture_width, texture_height;
     } prs_text_glyph;
 
     typedef struct
