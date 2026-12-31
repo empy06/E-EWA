@@ -14,6 +14,7 @@ mod fs;
 mod gl33;
 mod input;
 mod lzss;
+mod net;
 mod p3d;
 mod paa;
 mod paramfile;
@@ -102,6 +103,11 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
 /// Ops of `PoseidonOracleGL33`, for which both sides are programs.
 pub fn gl33() -> impl Iterator<Item = &'static Op> {
     gl33::OPS.iter()
+}
+
+/// Ops of `PoseidonOracleNet`, for which both sides are programs.
+pub fn net() -> impl Iterator<Item = &'static Op> {
+    net::OPS.iter()
 }
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {

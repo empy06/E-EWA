@@ -81,18 +81,16 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
   quarter faster, but no gain is shown in the game: the change from 5% is within what single runs differ. Local
   changes in the Rust build may still be part of it.
 
+- The same with commit `ddbd76f`, which has all of step 3 (drawing with shaders, textures, buffers and shadow maps in
+  Rust), on Windows with an AMD card, 1280×720, without smooth edges: 12 pictures by day, 7 at night, and about 40
+  objects at five distances match C++, as does the first start without saved shaders. No fault was found. A
+  mission of 40 seconds with a squad ran through.
+
 ## To try next
 
-Nothing after `efb3fe3` has been tried in the real game. Now is a good time: all drawing is in Rust.
+All drawing is in Rust and gives the right pictures (see `ddbd76f` above). Not tried yet, with that commit or a later
+[Windows build](https://github.com/empy06/E-EWA/actions/workflows/windows.yml) that has passed:
 
-Commit `7df5a276` or later: the newest [Windows build](https://github.com/empy06/E-EWA/actions/workflows/windows.yml)
-that has passed. New in it: shaders,
-textures, buffers, render targets, shadow maps, and drawing itself. Here they were compared by the calls of OpenGL
-and by pictures, both with made-up scenes and without a real graphics card.
-
-- **Look at** everything once, and longest at: shadows, near and far, and when their settings change; water, grass and
-  roads; glass, smoke and leaves in front of each other; the sky with stars at night; night vision; the map, menus,
-  and text on top of the picture.
 - **Change while playing:** every option for graphics, brightness, the size of the window, full screen and back, and
   smooth edges (MSAA). Alt+Tab, minimise, and load another mission.
 - **For half an hour or longer:** textures that turn blurred, black or wrong, and memory that keeps growing.
@@ -136,7 +134,7 @@ separate shapes for bullets and sight.
 ## Next
 
 1. The test of step 3 with the real game, see [To try next](#to-try-next).
-2. Step 4 of the port, networking, in the order of [STEP4.md](engine/PoseidonRs/STEP4.md).
+2. Step 4 of the port, networking, in the order of [STEP4.md](engine/PoseidonRs/STEP4.md). The groundwork is done.
 3. The rest of the look at the Windows build: options pages, languages, the editor.
 4. The exporter, from what the first models showed: turn weapons by 90 degrees (the original soldiers
    hold a rifle whose barrel points along the model's left side), seats 0.4 m higher, names for

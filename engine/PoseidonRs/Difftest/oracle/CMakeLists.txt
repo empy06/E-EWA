@@ -22,3 +22,18 @@ target_link_libraries(PoseidonOracleGL33 PRIVATE
 )
 list(TRANSFORM ORACLE_FAKED PREPEND "-Wl,--wrap=")
 target_link_options(PoseidonOracleGL33 PRIVATE ${ORACLE_FAKED})
+
+# The network code on a network, a clock and threads that are made up, so that every run is the
+# same. Also built with POSEIDON_USE_RUST off and on.
+set(ORACLE_NET_FAKED socket bind sendto recvfrom select setsockopt getsockopt getsockname close
+    gethostname gethostbyname clock_gettime nanosleep time pthread_create pthread_join
+    pthread_mutex_lock pthread_mutex_unlock
+    _ZNSt6chrono3_V212steady_clock3nowEv _ZNSt6chrono3_V212system_clock3nowEv)
+file(GLOB ORACLE_NET CONFIGURE_DEPENDS net/*.cpp)
+add_executable(PoseidonOracleNet EXCLUDE_FROM_ALL Oracle.cpp ${ORACLE_NET})
+target_include_directories(PoseidonOracleNet PRIVATE ${CMAKE_SOURCE_DIR}/engine ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(PoseidonOracleNet PRIVATE
+    -Wl,--start-group Poseidon PoseidonGL33 PoseidonOpenAL -Wl,--end-group
+)
+list(TRANSFORM ORACLE_NET_FAKED PREPEND "-Wl,--wrap=")
+target_link_options(PoseidonOracleNet PRIVATE ${ORACLE_NET_FAKED})

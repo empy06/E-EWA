@@ -224,7 +224,7 @@ class NetChannelBasic : public NetChannel
     ImplicitMap<MsgSerial, RefD<NetMessage>, netMessageDepend, true, Poseidon::Foundation::MemAllocSafe> deferred;
 
     // Update input statistics for a newly received message.
-    void inputStatistics(NetMessage* msg);
+    bool inputStatistics(NetMessage* msg);
 
     // Process a duplicate (resent) incoming message.
     void inputResent(NetMessage* msg);

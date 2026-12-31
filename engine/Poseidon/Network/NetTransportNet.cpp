@@ -909,7 +909,11 @@ NetClient::~NetClient()
                 out->setFlags(MSG_ALL_FLAGS, MSG_MAGIC_FLAG);
                 out->setData((unsigned8*)&magic, 4);
                 out->send(true);
+                // Not locked, or the listener waits here with a message and then goes on with a
+                // client that is gone.
+                leaveSnd();
                 SLEEP_MS(DESTRUCT_WAIT);
+                enterSnd();
             }
         }
     }
@@ -1210,7 +1214,11 @@ NetStatus clientReceive(NetMessage* msg, NetStatus event, void* data)
         {
             if (closing)
             { // the last message-part to be merged..
-                NET_ERROR(_client->splitUrgent.NotNull());
+                if (!_client->splitUrgent || !_client->lastSplitUrgent)
+                { // closing fragment with no opener — drop it, don't deref null
+                    _client->leaveRcv();
+                    return nsNoMoreCallbacks;
+                }
                 _client->lastSplitUrgent->next = msg;
                 msg->next = nullptr;
                 msg = mergeMessageList(_client->splitUrgent);
@@ -1233,7 +1241,11 @@ NetStatus clientReceive(NetMessage* msg, NetStatus event, void* data)
         }
         else if (closing)
         { // the last message-part to be merged..
-            NET_ERROR(_client->split.NotNull());
+            if (!_client->split || !_client->lastSplit)
+            { // closing fragment with no opener — drop it, don't deref null
+                _client->leaveRcv();
+                return nsNoMoreCallbacks;
+            }
             _client->lastSplit->next = msg;
             msg->next = nullptr;
             msg = mergeMessageList(_client->split);

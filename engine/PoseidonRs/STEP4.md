@@ -4,7 +4,8 @@ How the fourth step of the port is divided, and how each piece is checked. [PORT
 for every step, and [STEP3.md](STEP3.md) how modules with state meet C++. This file adds what is different here:
 threads, time, loss, and input from strangers.
 
-**State:** N0 in progress. The checks of voice packets are done.
+**State:** N0 is done: the checks of voice packets, the fake network, and the faults it found in the C++. N1, N2 and
+N4 are next.
 
 ## What the 58,000 lines are
 
@@ -59,9 +60,10 @@ They stay as they are; deleting them is for when the C++ goes.
 paddings, the order of flags, and numbers in little-endian although some comments in the C++ say otherwise.
 And **when** it is sent: which packet goes first, when one counts as lost, and how fast a connection grows.
 
-**Different on purpose:** where C++ reads or writes outside its memory because of what a packet says, Rust drops the
-packet. Each such place is marked `DIVERGENCE:`, listed here, and tested. A log with an error is not the way to do
-it: `--strict` would let strangers end the game.
+**Faults are fixed in the C++ first.** Where a packet can make the C++ crash or hang, the C++ is corrected before the
+piece is ported, so that Rust is compared with sound code and has no exceptions to list. If one is found
+during a port, the porter reports it to the coordinator. A log with an error is not the way to handle a bad packet:
+`--strict` would let strangers end the game.
 
 ## Where the parts meet
 
@@ -100,9 +102,28 @@ sockets, clock, sleeping and the starting of threads are replaced below both lan
 change only where they wait, so a run is the same every time, and hours of play take a second. The script says what
 happens to packets: lost, doubled, late, out of order, damaged, or made up. Several clients can join one server.
 
+It is in `Difftest/oracle/net`. `FakeNet` is the network, and `net_session` plays games on it: a server, a client and
+a list of games made by the engine, and up to five guests made of the C++ `Legacy` classes, also in the Rust build.
+
+```bash
+cmake --build build/oracle --target PoseidonOracleNet
+```
+
+```bash
+cargo run --release -p poseidon-difftest -- --net PROGRAM_WITHOUT_RUST --net-rust PROGRAM_WITH_RUST net_
+```
+
+`net_calm` has a good connection, `net_rough` a bad one, and `net_hostile` also has someone who makes up packets. They
+reach 89% of the lines of `NetChannel.cpp`, 85% of `NetTransportNet.cpp` and 95% of `NetTransportNetEnum.cpp`; the
+rest is mostly for Windows or has no users. Changing the weight of a new latency from 0.30 to 0.301 shows up. A
+limit of 15 seconds that is 1 ms off does not: the threads look only every few milliseconds. So limits of
+time have to be read with care as well.
+
+A lock of Rust must not be held while a thread waits: only one thread runs at a time, and it would wait forever.
+
 **Strangers.** For everything that reads packets there are two more checks: random and damaged packets against the
 Rust code, which must neither crash, hang, nor use more memory with each packet; and the same against the C++ with
-AddressSanitizer, to find the places for the list of differences on purpose.
+AddressSanitizer. For N2 and N3 the second is done: 1,200 scripts without a fault, after the corrections.
 
 **In the real game**, after round 2: a server and two clients on one computer, in the four pairings. The tests in
 `tests/integration/multiplayer` do much of that, but need the game data. Then a game over the internet with

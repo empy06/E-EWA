@@ -441,7 +441,11 @@ void NetChannelBasic::processData(MsgHeader* hdr, const struct sockaddr_in& dist
     if (!control && !(flags & MSG_FROM_BCAST_FLAG))
     { // non-broadcast channel, non-control message
         // common incoming-message statistics:
-        inputStatistics(msg);
+        if (!inputStatistics(msg))
+        { // impossible serial number
+            leave();
+            return;
+        }
         // process message attributes: 1. common flags
         if (flags & MSG_INSTANT_FLAG)
         { // instant reply (heart-beat) is required
@@ -594,7 +598,7 @@ void NetChannelBasic::newAcknowledgement(MsgSerial s, NetMessage* msg)
     // it will be recycled automatically after a while...
 }
 
-void NetChannelBasic::inputStatistics(NetMessage* msg)
+bool NetChannelBasic::inputStatistics(NetMessage* msg)
 // needs to be called inside NetChannelBasic::enter()
 {
     NET_ERROR(msg);
@@ -607,7 +611,12 @@ void NetChannelBasic::inputStatistics(NetMessage* msg)
     // anything outside a strictly wider window (wrap-aware signed deltas).
     if (!WireBounds::SerialWithinSpan(ser, ackMaskMin, inputMax, (int64_t)par.maxChannelBitMask))
     {
-        return;
+        return false;
+    }
+    // The numbers below are compared without wrapping, as they start at 1 for each channel.
+    if (ser > inputMax && ser - inputMax > par.maxChannelBitMask)
+    {
+        return false;
     }
     ackMask.on(ser);
     if (msg->header->flags & MSG_VIM_FLAG)
@@ -1005,7 +1014,7 @@ void NetChannelBasic::inputStatistics(NetMessage* msg)
     if (wasNegative)
     {
         s = newOutputAckMask.getFirst();
-        while (s <= highest)
+        while (s <= highest && s != static_cast<MsgSerial>(BitMask::END))
         {
             newOutputAckMask.off(s);
             if (s >= ackMin)
@@ -1042,6 +1051,7 @@ void NetChannelBasic::inputStatistics(NetMessage* msg)
 
     // check the channel:
     checkConnectivityInternal(msg->refTime);
+    return true;
 }
 
 void NetChannelBasic::checkConnectivity(unsigned64 now)

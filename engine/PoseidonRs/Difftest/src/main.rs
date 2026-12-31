@@ -30,6 +30,11 @@ struct Args {
     gl33: Option<PathBuf>,
     #[arg(long, requires = "gl33")]
     gl33_rust: Option<PathBuf>,
+    /// The same for the net ops and PoseidonOracleNet.
+    #[arg(long, requires = "net_rust")]
+    net: Option<PathBuf>,
+    #[arg(long, requires = "net")]
+    net_rust: Option<PathBuf>,
     /// Damaged variants to generate per seed input.
     #[arg(long, default_value_t = 200)]
     variants: usize,
@@ -69,8 +74,13 @@ fn main() -> Result<()> {
         .gl33
         .as_deref()
         .map(|cpp| (ops::gl33().collect(), Sides { cpp, rust: args.gl33_rust.as_deref() }));
-    let groups: Vec<(Vec<&Op>, Sides)> = functions.into_iter().chain(backend).collect();
-    ensure!(!groups.is_empty(), "give --oracle, or --gl33 and --gl33-rust");
+    let network = args
+        .net
+        .as_deref()
+        .map(|cpp| (ops::net().collect(), Sides { cpp, rust: args.net_rust.as_deref() }));
+    let groups: Vec<(Vec<&Op>, Sides)> =
+        functions.into_iter().chain(backend).chain(network).collect();
+    ensure!(!groups.is_empty(), "give --oracle, --gl33 and --gl33-rust, or --net and --net-rust");
     let selected: Vec<(&Op, &Sides)> = groups
         .iter()
         .flat_map(|(ops, sides)| ops.iter().map(move |op| (*op, sides)))
