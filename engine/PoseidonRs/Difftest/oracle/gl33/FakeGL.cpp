@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 
 using Oracle::FakeGL;
 
@@ -25,9 +26,10 @@ FakeGL& Fake()
 // What the calls so far have set.
 struct State
 {
-    std::map<GLenum, GLuint> last;    // number given last, for each kind of object
-    std::map<GLenum, GLuint> buffers; // bound, for each target
-    std::map<GLuint, size_t> sizes;   // of buffers
+    std::map<GLenum, GLuint> last;              // number given last, for each kind of object
+    std::map<GLenum, std::set<GLuint>> deleted; // to be given again, as drivers do
+    std::map<GLenum, GLuint> buffers;           // bound, for each target
+    std::map<GLuint, size_t> sizes;             // of buffers
     std::map<GLenum, std::vector<uint8_t>> mapped;
     std::map<GLuint, bool> compiled, linked;
     std::map<std::pair<GLuint, std::string>, int> locations;
@@ -164,18 +166,56 @@ std::string Pixels(const void* data, int width, int height, GLenum format, GLenu
     return Hash(used.data(), used.size());
 }
 
+GLuint NewId(GLenum kind)
+{
+    std::set<GLuint>& deleted = state.deleted[kind];
+    if (deleted.empty())
+        return ++state.last[kind];
+    return deleted.extract(deleted.begin()).value();
+}
+
+// What is deleted is not bound any more.
+void Forget(GLenum kind, GLuint id)
+{
+    if (id == 0)
+        return;
+    state.deleted[kind].insert(id);
+    const auto unbind = [id](GLuint& bound) { bound = bound == id ? 0 : bound; };
+    switch (kind)
+    {
+        case 'B':
+            for (auto& [target, bound] : state.buffers)
+                unbind(bound);
+            break;
+        case 'F':
+            unbind(state.drawFramebuffer);
+            unbind(state.readFramebuffer);
+            break;
+        case 'T':
+            for (auto& [where, bound] : state.textures)
+                unbind(bound);
+            break;
+        case 'V':
+            unbind(state.vao);
+            break;
+    }
+}
+
 void Generate(const char* name, GLenum kind, GLsizei count, GLuint* ids)
 {
     Record(name, count);
     for (GLsizei i = 0; i < count; i++)
-        ids[i] = kind == 'T' && TextureFailsNow() ? 0 : ++state.last[kind];
+        ids[i] = kind == 'T' && TextureFailsNow() ? 0 : NewId(kind);
 }
 
-void Delete(const char* name, GLsizei count, const GLuint* ids)
+void Delete(const char* name, GLenum kind, GLsizei count, const GLuint* ids)
 {
     Arguments list;
     for (GLsizei i = 0; i < count; i++)
+    {
         list(ids[i]);
+        Forget(kind, ids[i]);
+    }
     Record(name, list.text);
 }
 
@@ -214,8 +254,6 @@ PLAIN(CullFace, (GLenum mode), mode)
 PLAIN(DebugMessageControl,
       (GLenum source, GLenum type, GLenum severity, GLsizei count, const GLuint*, GLboolean enabled), source, type,
       severity, count, enabled)
-PLAIN(DeleteProgram, (GLuint program), program)
-PLAIN(DeleteShader, (GLuint shader), shader)
 PLAIN(DepthFunc, (GLenum func), func)
 PLAIN(DepthMask, (GLboolean flag), flag)
 PLAIN(Disable, (GLenum what), what)
@@ -279,7 +317,7 @@ WITHOUT_ARGUMENTS(PopDebugGroup)
     }                                                       \
     void FakeDelete##name(GLsizei count, const GLuint* ids) \
     {                                                       \
-        Delete("glDelete" #name, count, ids);               \
+        Delete("glDelete" #name, #name[0], count, ids);     \
     }
 
 OBJECTS(Buffers)
@@ -370,13 +408,27 @@ GLenum FakeCheckFramebufferStatus(GLenum target)
 GLuint FakeCreateShader(GLenum type)
 {
     Record("glCreateShader", type);
-    return ++state.last['P'];
+    return NewId('P');
 }
 
 GLuint FakeCreateProgram()
 {
     Record("glCreateProgram");
-    return ++state.last['P'];
+    return NewId('P');
+}
+
+void FakeDeleteProgram(GLuint program)
+{
+    Record("glDeleteProgram", program);
+    // One in use stays until another one is.
+    if (program != state.program)
+        Forget('P', program);
+}
+
+void FakeDeleteShader(GLuint shader)
+{
+    Record("glDeleteShader", shader);
+    Forget('P', shader);
 }
 
 void FakeShaderSource(GLuint shader, GLsizei count, const GLchar* const* texts, const GLint* lengths)

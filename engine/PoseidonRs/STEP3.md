@@ -162,6 +162,11 @@ These are in the original, so the port repeats them, except that Rust never writ
   of the texture matrix, which the shader multiplies by 0; it belongs in the fourth, `move[12]` and `move[13]`. The
   file with compiled shaders does not notice shaders from `--shader-override-dir`: a file from before hides them, and
   one made with them keeps them when they are gone.
+- Textures (G5 B): the limit for textures is what is in use plus what is free, and at most 512 MB count as free. With
+  a card that has clearly more, or a driver that does not say, the limit grows with the use, and nothing is ever
+  evicted. A texture whose file gets larger while it is loaded keeps its old sizes: the picture can turn black, and
+  C++ writes past the end of its memory. C++ does so too for widths such as 5 pixels, and crashes when a texture is
+  mixed with one that is missing. Rust has room for these and shows black.
 
 One difference on purpose: on Windows, the original reads the folder of the shader cache, and that of
 `--shader-override-dir`, in the code page of the system although the name is UTF-8. With a user name such as `Jörg` it
