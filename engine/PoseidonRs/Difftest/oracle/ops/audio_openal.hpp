@@ -28,7 +28,8 @@ struct State
 {
     std::string log;
     int error = AL_NO_ERROR;
-    int failIn = 0; // this many calls from now, one fails
+    int failIn = 0;          // this many calls from now, one fails
+    bool queriesFail = true; // whether that may also be one that asks for something
     unsigned lastId = 0;
     uintptr_t lastDevice = 0;
     std::map<unsigned, Source> sources;
@@ -56,6 +57,16 @@ inline bool Call(const std::string& text)
         al.error = AL_OUT_OF_MEMORY;
         return false;
     }
+    return true;
+}
+
+inline bool Query(const std::string& text)
+{
+    if (Get().queriesFail)
+    {
+        return Call(text);
+    }
+    Get().log += text + "\n";
     return true;
 }
 
@@ -225,7 +236,7 @@ inline void Install()
     };
     api.alGetSourcef = [](ALuint id, ALenum what, ALfloat* value) noexcept
     {
-        if (Call(Join("get_source_f", I(id), I(what))))
+        if (Query(Join("get_source_f", I(id), I(what))))
         {
             const Source& source = Get().sources[id];
             *value = what == AL_PITCH ? source.pitch : source.seconds;
@@ -234,7 +245,7 @@ inline void Install()
     api.alGetSource3f = [](ALuint, ALenum, ALfloat*, ALfloat*, ALfloat*) noexcept { Call("get_source_3f"); };
     api.alGetSourcei = [](ALuint id, ALenum what, ALint* value) noexcept
     {
-        if (Call(Join("get_source_i", I(id), I(what))))
+        if (Query(Join("get_source_i", I(id), I(what))))
         {
             const Source& source = Get().sources[id];
             *value = what == AL_SOURCE_STATE        ? source.state
@@ -293,7 +304,7 @@ inline void Install()
     api.alSourceUnqueueBuffers = [](ALuint id, ALsizei, ALuint* ids) noexcept
     {
         Source& source = Get().sources[id];
-        if (Call(Join("source_unqueue_buffer", I(id))) && source.processed > 0)
+        if (Query(Join("source_unqueue_buffer", I(id))) && source.processed > 0)
         {
             source.processed--;
             *ids = source.queue.front();
@@ -337,7 +348,7 @@ inline void Install()
     api.alcDestroyContext = [](ALCcontext* context) noexcept { Call(Join("destroy_context", P(context))); };
     api.alcGetIntegerv = [](ALCdevice* device, ALCenum what, ALCsizei, ALCint* value) noexcept
     {
-        if (Call(Join("get_integer", P(device), I(what))))
+        if (Query(Join("get_integer", P(device), I(what))))
         {
             *value = Get().captured;
         }

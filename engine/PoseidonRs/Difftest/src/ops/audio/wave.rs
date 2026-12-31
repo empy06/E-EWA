@@ -532,7 +532,7 @@ fn kind_of(kind: i32) -> Kind {
     [Kind::Effect, Kind::Speech, Kind::Music][kind as usize]
 }
 
-fn write_log(al: &FakeAl, out: &mut Dump) {
+pub fn write_log(al: &FakeAl, out: &mut Dump) {
     al.take_log().iter().for_each(|call| out.text("call", call.as_bytes()));
 }
 

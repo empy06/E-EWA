@@ -35,6 +35,8 @@ pub struct FakeAl {
     error: Cell<i32>,
     /// This many calls from now, one fails.
     pub fail_in: Cell<i32>,
+    /// Whether that may also be one that asks for something.
+    pub queries_fail: Cell<bool>,
     last_id: Cell<u32>,
     last_device: Cell<Handle>,
     sources: RefCell<BTreeMap<u32, Source>>,
@@ -45,7 +47,7 @@ pub struct FakeAl {
     pub efx: Cell<bool>,
     /// Samples from the microphone that wait.
     pub captured: Cell<i32>,
-    next_sample: Cell<i16>,
+    pub next_sample: Cell<i16>,
 }
 
 impl Default for FakeAl {
@@ -54,6 +56,7 @@ impl Default for FakeAl {
             log: RefCell::default(),
             error: Cell::new(openal::NO_ERROR),
             fail_in: Cell::new(0),
+            queries_fail: Cell::new(true),
             last_id: Cell::new(0),
             last_device: Cell::new(0),
             sources: RefCell::default(),
@@ -85,6 +88,15 @@ impl FakeAl {
             self.error.set(OUT_OF_MEMORY);
         }
         fail_in != 1
+    }
+
+    fn query(&self, text: String) -> bool {
+        if self.queries_fail.get() {
+            self.call(text)
+        } else {
+            self.log(text);
+            true
+        }
     }
 
     fn new_id(&self) -> u32 {
@@ -191,7 +203,7 @@ impl Al for FakeAl {
         self.call(format!("source_3f {source} {what} {}", numbers(&value)));
     }
     fn get_source_i(&self, source: u32, what: i32, value: i32) -> i32 {
-        if !self.call(format!("get_source_i {source} {what}")) {
+        if !self.query(format!("get_source_i {source} {what}")) {
             return value;
         }
         self.with(source, |source| match what {
@@ -202,7 +214,7 @@ impl Al for FakeAl {
         })
     }
     fn get_source_f(&self, source: u32, what: i32, value: f32) -> f32 {
-        if !self.call(format!("get_source_f {source} {what}")) {
+        if !self.query(format!("get_source_f {source} {what}")) {
             return value;
         }
         let pitch = what == openal::PITCH;
@@ -240,7 +252,7 @@ impl Al for FakeAl {
         }
     }
     fn source_unqueue_buffer(&self, source: u32) -> u32 {
-        let works = self.call(format!("source_unqueue_buffer {source}"));
+        let works = self.query(format!("source_unqueue_buffer {source}"));
         self.with(source, |source| {
             if !works || source.processed == 0 {
                 return 0;
@@ -349,7 +361,7 @@ impl Al for FakeAl {
         self.call(format!("capture_stop {device}"));
     }
     fn captured_samples(&self, device: Handle) -> i32 {
-        let works = self.call(format!("get_integer {device} {}", openal::CAPTURE_SAMPLES));
+        let works = self.query(format!("get_integer {device} {}", openal::CAPTURE_SAMPLES));
         if works {
             self.captured.get()
         } else {

@@ -361,6 +361,91 @@ extern "C"
     /* What happened since the last call. 1: another volume, 2: a 3D wave is louder because it is played as 2D. */
     uint32_t prs_wave_take_volume_log(prs_wave* wave);
 
+    /* --- Voice over net: VonBuffer.cpp and PoseidonOpenAL/Voice --- */
+
+    typedef struct prs_jitter prs_jitter;
+    prs_jitter* prs_jitter_new(int32_t capacity, int32_t frame_samples);
+    void prs_jitter_free(prs_jitter* buffer);
+    /* Returns a VoNJitterPush. */
+    uint8_t prs_jitter_push(prs_jitter* buffer, uint64_t origin, const int16_t* pcm, int32_t samples);
+    /* Returns the size of a frame, or 0. */
+    int32_t prs_jitter_pull(prs_jitter* buffer, int16_t* out, int32_t max_samples);
+    void prs_jitter_reset(prs_jitter* buffer);
+    typedef struct prs_jitter_info
+    {
+        uint64_t next_origin;
+        int32_t buffered;
+        int32_t gaps;
+        bool started;
+    } prs_jitter_info;
+    prs_jitter_info prs_jitter_get_info(const prs_jitter* buffer);
+
+    /* VoNSpeakerOpenAL */
+    typedef struct prs_speaker prs_speaker;
+    prs_speaker* prs_speaker_new(void);
+    void prs_speaker_free(prs_speaker* speaker);
+    /* Returns 0, 1 if there is no source or 2 if there are no buffers. */
+    uint8_t prs_speaker_init(prs_speaker* speaker, const prs_openal* al);
+    /* Without a source, neither this one nor the others use OpenAL. */
+    void prs_speaker_destroy(prs_speaker* speaker, const prs_openal* al);
+    void prs_speaker_set_direct(prs_speaker* speaker, const prs_openal* al, bool direct);
+    void prs_speaker_set_position(prs_speaker* speaker, const prs_openal* al, const float (*position)[3]);
+    void prs_speaker_stop(prs_speaker* speaker, const prs_openal* al);
+    /* Returns how many frames to queue at most. Then comes prs_speaker_end_feed. */
+    size_t prs_speaker_begin_feed(prs_speaker* speaker, const prs_openal* al);
+    void prs_speaker_queue(prs_speaker* speaker, const prs_openal* al, const int16_t (*frame)[320]);
+    /* What to log, and the result. */
+    typedef struct prs_speaker_events
+    {
+        int32_t recycle_error;
+        int32_t queue_error;
+        int32_t play_error;
+        int32_t queued;
+        uint32_t resumes; /* how many so far, or 0 if there was none now */
+        bool started;
+        bool drained;
+        bool plays;
+    } prs_speaker_events;
+    prs_speaker_events prs_speaker_end_feed(prs_speaker* speaker, const prs_openal* al, bool fed);
+    bool prs_speaker_is_active(const prs_speaker* speaker);
+    float prs_speaker_level(const prs_speaker* speaker);
+    uint32_t prs_speaker_source(const prs_speaker* speaker);
+
+    /* VoNCaptureOpenAL */
+    typedef struct prs_capture prs_capture;
+    prs_capture* prs_capture_new(void);
+    void prs_capture_free(prs_capture* capture);
+    /* The name may be null. */
+    bool prs_capture_open(prs_capture* capture, const prs_openal* al, const char* name, int32_t sample_rate,
+                          int32_t buffer_samples);
+    void prs_capture_close(prs_capture* capture, const prs_openal* al);
+    void prs_capture_start(prs_capture* capture, const prs_openal* al);
+    void prs_capture_stop(prs_capture* capture, const prs_openal* al);
+    int32_t prs_capture_available(const prs_capture* capture, const prs_openal* al);
+    int32_t prs_capture_read(prs_capture* capture, const prs_openal* al, int16_t* to, int32_t max_samples);
+    typedef struct prs_capture_info
+    {
+        int32_t sample_rate;
+        float peak;
+        bool open;
+        bool capturing;
+    } prs_capture_info;
+    prs_capture_info prs_capture_get_info(const prs_capture* capture);
+    void prs_capture_devices(const prs_openal* al, prs_write_fn write, void* context);
+
+    /* MicLoopbackOpenAL */
+    typedef struct prs_loopback prs_loopback;
+    prs_loopback* prs_loopback_new(void);
+    void prs_loopback_free(prs_loopback* loopback);
+    /* Returns 0, 1 if there is no source or 2 if there are no buffers. */
+    uint8_t prs_loopback_open(prs_loopback* loopback, const prs_openal* al, int32_t rate);
+    void prs_loopback_close(prs_loopback* loopback, const prs_openal* al);
+    bool prs_loopback_is_open(const prs_loopback* loopback);
+    /* Returns how many blocks to queue at most. Then comes prs_loopback_end_tick. */
+    size_t prs_loopback_begin_tick(prs_loopback* loopback, const prs_openal* al);
+    void prs_loopback_queue(prs_loopback* loopback, const prs_openal* al, const int16_t* samples, size_t count);
+    void prs_loopback_end_tick(prs_loopback* loopback, const prs_openal* al);
+
 #ifdef __cplusplus
 }
 #endif

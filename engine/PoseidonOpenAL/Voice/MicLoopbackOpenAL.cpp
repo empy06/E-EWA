@@ -10,6 +10,63 @@
 
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+MicLoopbackOpenAL::MicLoopbackOpenAL() : _rust(prs_loopback_new()) {}
+
+MicLoopbackOpenAL::~MicLoopbackOpenAL()
+{
+    close();
+    prs_loopback_free(_rust);
+}
+
+bool MicLoopbackOpenAL::open(int sampleRate)
+{
+    if (isOpen())
+        return true;
+    if (!OpenALRuntime::EnsureLoaded())
+    {
+        LOG_ERROR(Audio, "MicLoopback: OpenAL runtime unavailable ({})", OpenALRuntime::LastError());
+        return false;
+    }
+    switch (prs_loopback_open(_rust, OpenALRuntime::RustApi(), sampleRate))
+    {
+        case 1: LOG_ERROR(Audio, "MicLoopback: alGenSources failed"); return false;
+        case 2: LOG_ERROR(Audio, "MicLoopback: alGenBuffers failed"); return false;
+        default: return true;
+    }
+}
+
+void MicLoopbackOpenAL::close()
+{
+    prs_loopback_close(_rust, OpenALRuntime::RustApi());
+}
+
+bool MicLoopbackOpenAL::isOpen() const
+{
+    return prs_loopback_is_open(_rust);
+}
+
+void MicLoopbackOpenAL::tick(VoNCapture& capture)
+{
+    if (!isOpen() || !capture.isCapturing())
+        return;
+
+    const prs_openal* al = OpenALRuntime::RustApi();
+    constexpr int kSamplesPerBuffer = 1024;
+    size_t room = prs_loopback_begin_tick(_rust, al);
+    int avail = capture.availableSamples();
+    for (; avail >= kSamplesPerBuffer && room > 0; --room)
+    {
+        int16_t scratch[kSamplesPerBuffer];
+        const int got = capture.read(scratch, kSamplesPerBuffer);
+        if (got <= 0)
+            break;
+        prs_loopback_queue(_rust, al, scratch, got);
+        avail -= got;
+    }
+    prs_loopback_end_tick(_rust, al);
+}
+#else
 MicLoopbackOpenAL::~MicLoopbackOpenAL()
 {
     close();
@@ -132,5 +189,6 @@ void MicLoopbackOpenAL::tick(VoNCapture& capture)
     if (state != AL_PLAYING && queued > 0)
         alSourcePlay(_source);
 }
+#endif
 
 } // namespace Poseidon

@@ -10,6 +10,7 @@ pub mod openal;
 pub mod pcm_cache;
 pub mod stream;
 pub mod system;
+pub mod voice;
 pub mod wave;
 
 /// `Vector3`, in the left-handed coordinates of the game.

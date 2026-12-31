@@ -18,55 +18,61 @@ type SetInt = unsafe extern "C" fn(id: Id, what: c_int, value: c_int);
 type SetFloat = unsafe extern "C" fn(id: Id, what: c_int, value: f32);
 
 /// `OpenALRuntime::Api`, checked there. C++ promises that these can be called as OpenAL says.
+/// They are null while OpenAL is not loaded; then nothing here has a source or a device, and
+/// calls none of them.
 #[repr(C)]
 pub struct OpenAl {
-    effect_slot_i: SetInt,
-    buffer_data: unsafe extern "C" fn(Id, c_int, *const c_void, c_int, c_int),
-    delete_effect_slots: Delete,
-    delete_buffers: Delete,
-    delete_effects: Delete,
-    delete_sources: Delete,
-    distance_model: unsafe extern "C" fn(model: c_int),
-    doppler_factor: unsafe extern "C" fn(factor: f32),
-    effect_f: SetFloat,
-    effect_fv: unsafe extern "C" fn(id: Id, what: c_int, values: *const f32),
-    effect_i: SetInt,
-    gen_effect_slots: Generate,
-    gen_buffers: Generate,
-    gen_effects: Generate,
-    gen_sources: Generate,
-    get_error: unsafe extern "C" fn() -> c_int,
-    get_source_f: unsafe extern "C" fn(id: Id, what: c_int, value: *mut f32),
-    get_source_3f: unsafe extern "C" fn(Id, c_int, *mut f32, *mut f32, *mut f32),
-    get_source_i: unsafe extern "C" fn(id: Id, what: c_int, value: *mut c_int),
-    listener_3f: unsafe extern "C" fn(what: c_int, f32, f32, f32),
-    listener_f: unsafe extern "C" fn(what: c_int, value: f32),
-    listener_fv: unsafe extern "C" fn(what: c_int, values: *const f32),
-    source_3f: unsafe extern "C" fn(Id, c_int, f32, f32, f32),
-    source_3i: unsafe extern "C" fn(Id, c_int, c_int, c_int, c_int),
-    source_pause: OnId,
-    source_play: OnId,
-    source_queue_buffers: unsafe extern "C" fn(id: Id, count: c_int, buffers: *const Id),
-    source_rewind: OnId,
-    source_stop: OnId,
-    source_unqueue_buffers: unsafe extern "C" fn(id: Id, count: c_int, buffers: *mut Id),
-    source_f: SetFloat,
-    source_i: SetInt,
-    capture_close_device: unsafe extern "C" fn(device: Device) -> c_char,
-    capture_open_device: unsafe extern "C" fn(*const c_char, c_uint, c_int, c_int) -> Device,
-    capture_samples: unsafe extern "C" fn(device: Device, samples: *mut c_void, count: c_int),
-    capture_start: OnDevice,
-    capture_stop: OnDevice,
-    close_device: unsafe extern "C" fn(device: Device) -> c_char,
-    create_context: unsafe extern "C" fn(device: Device, attributes: *const c_int) -> Context,
-    destroy_context: OnContext,
-    get_integers: unsafe extern "C" fn(Device, what: c_int, count: c_int, *mut c_int),
-    get_string: unsafe extern "C" fn(device: Device, what: c_int) -> *const c_char,
-    is_extension_present: unsafe extern "C" fn(device: Device, name: *const c_char) -> c_char,
-    make_context_current: unsafe extern "C" fn(context: Context) -> c_char,
-    open_device: unsafe extern "C" fn(name: *const c_char) -> Device,
-    process_context: OnContext,
-    suspend_context: OnContext,
+    effect_slot_i: Option<SetInt>,
+    buffer_data: Option<unsafe extern "C" fn(Id, c_int, *const c_void, c_int, c_int)>,
+    delete_effect_slots: Option<Delete>,
+    delete_buffers: Option<Delete>,
+    delete_effects: Option<Delete>,
+    delete_sources: Option<Delete>,
+    distance_model: Option<unsafe extern "C" fn(model: c_int)>,
+    doppler_factor: Option<unsafe extern "C" fn(factor: f32)>,
+    effect_f: Option<SetFloat>,
+    effect_fv: Option<unsafe extern "C" fn(id: Id, what: c_int, values: *const f32)>,
+    effect_i: Option<SetInt>,
+    gen_effect_slots: Option<Generate>,
+    gen_buffers: Option<Generate>,
+    gen_effects: Option<Generate>,
+    gen_sources: Option<Generate>,
+    get_error: Option<unsafe extern "C" fn() -> c_int>,
+    get_source_f: Option<unsafe extern "C" fn(id: Id, what: c_int, value: *mut f32)>,
+    get_source_3f: Option<unsafe extern "C" fn(Id, c_int, *mut f32, *mut f32, *mut f32)>,
+    get_source_i: Option<unsafe extern "C" fn(id: Id, what: c_int, value: *mut c_int)>,
+    listener_3f: Option<unsafe extern "C" fn(what: c_int, f32, f32, f32)>,
+    listener_f: Option<unsafe extern "C" fn(what: c_int, value: f32)>,
+    listener_fv: Option<unsafe extern "C" fn(what: c_int, values: *const f32)>,
+    source_3f: Option<unsafe extern "C" fn(Id, c_int, f32, f32, f32)>,
+    source_3i: Option<unsafe extern "C" fn(Id, c_int, c_int, c_int, c_int)>,
+    source_pause: Option<OnId>,
+    source_play: Option<OnId>,
+    source_queue_buffers: Option<unsafe extern "C" fn(id: Id, count: c_int, buffers: *const Id)>,
+    source_rewind: Option<OnId>,
+    source_stop: Option<OnId>,
+    source_unqueue_buffers: Option<unsafe extern "C" fn(id: Id, count: c_int, buffers: *mut Id)>,
+    source_f: Option<SetFloat>,
+    source_i: Option<SetInt>,
+    capture_close_device: Option<unsafe extern "C" fn(device: Device) -> c_char>,
+    capture_open_device:
+        Option<unsafe extern "C" fn(*const c_char, c_uint, c_int, c_int) -> Device>,
+    capture_samples:
+        Option<unsafe extern "C" fn(device: Device, samples: *mut c_void, count: c_int)>,
+    capture_start: Option<OnDevice>,
+    capture_stop: Option<OnDevice>,
+    close_device: Option<unsafe extern "C" fn(device: Device) -> c_char>,
+    create_context:
+        Option<unsafe extern "C" fn(device: Device, attributes: *const c_int) -> Context>,
+    destroy_context: Option<OnContext>,
+    get_integers: Option<unsafe extern "C" fn(Device, what: c_int, count: c_int, *mut c_int)>,
+    get_string: Option<unsafe extern "C" fn(device: Device, what: c_int) -> *const c_char>,
+    is_extension_present:
+        Option<unsafe extern "C" fn(device: Device, name: *const c_char) -> c_char>,
+    make_context_current: Option<unsafe extern "C" fn(context: Context) -> c_char>,
+    open_device: Option<unsafe extern "C" fn(name: *const c_char) -> Device>,
+    process_context: Option<OnContext>,
+    suspend_context: Option<OnContext>,
 }
 
 /// A name from C++, so there is no 0 in it.
@@ -78,22 +84,24 @@ fn pointer(name: &Option<CString>) -> *const c_char {
     name.as_ref().map_or(null(), |name| name.as_ptr())
 }
 
+const NOT_LOADED: &str = "OpenAL must be loaded";
+
 /// Calls a function of the table that takes no pointers, or a pointer to an argument here.
 macro_rules! call {
     ($self:ident.$name:ident($($argument:expr),*)) => {{
         // SAFETY: the table is promised to be good, and OpenAL checks ids and devices itself.
         // What a pointer leads to lives during the call and has the size given with it.
-        unsafe { ($self.$name)($($argument),*) }
+        unsafe { $self.$name.expect(NOT_LOADED)($($argument),*) }
     }};
 }
 
 impl OpenAl {
-    fn generate(generate: Generate, ids: &mut [u32]) {
+    fn generate(generate: Option<Generate>, ids: &mut [u32]) {
         // SAFETY: as in `call`.
-        unsafe { generate(ids.len() as c_int, ids.as_mut_ptr()) };
+        unsafe { generate.expect(NOT_LOADED)(ids.len() as c_int, ids.as_mut_ptr()) };
     }
 
-    fn generate_one(generate: Generate) -> u32 {
+    fn generate_one(generate: Option<Generate>) -> u32 {
         let mut id = [0];
         Self::generate(generate, &mut id);
         id[0]
