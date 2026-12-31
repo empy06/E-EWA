@@ -7,10 +7,11 @@ use crate::mutate::Rng;
 
 use super::{no_setup, Op};
 
+mod frame;
 mod pass;
 mod shadow;
 
-pub const OPS: &[Op] = &[shadow::SHADOW, pass::PASS];
+pub const OPS: &[Op] = &[shadow::SHADOW, pass::PASS, frame::FRAME];
 
 /// Reads a script, or writes one: with `recorded`, every number asked for is made up and kept.
 /// The counterpart of `Script` in `render.hpp`.
@@ -108,6 +109,10 @@ impl Script<'_> {
 fn computed(out: &mut Dump, key: &str, values: &[f32]) {
     let alike = |&value: &f32| if value.is_nan() { f32::from_bits(0x7fc0_0000) } else { value };
     out.floats(key, &values.iter().map(alike).collect::<Vec<_>>());
+}
+
+fn ints<T: Into<i64>>(out: &mut Dump, key: &str, values: impl IntoIterator<Item = T>) {
+    values.into_iter().for_each(|value| out.int(key, value));
 }
 
 /// Both sides stop after this many steps.

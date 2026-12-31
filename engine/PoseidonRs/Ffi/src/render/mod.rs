@@ -3,8 +3,10 @@
 //! Structures that consist only of numbers have the same layout on both sides and are passed by
 //! value.
 
+mod frame;
 mod pass;
 mod shadow;
 
+pub use frame::*;
 pub use pass::*;
 pub use shadow::*;

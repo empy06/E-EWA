@@ -80,6 +80,60 @@ extern "C"
     /* The first contradiction, or null. The text is never freed. */
     const char* prs_render_pass_validate(const uint8_t descriptor[16]);
 
+    /* Frames. Draws are of the type Poseidon::render::frame::Draw or SceneDraw, which have the same layout, and the
+       camera is a Poseidon::render::frame::CameraView. */
+
+    typedef struct
+    {
+        const void* data;
+        size_t count;
+    } prs_draws;
+
+    typedef struct
+    {
+        uint8_t kind; /* a FramePassKind */
+        bool clear;
+        prs_draws draws;
+    } prs_frame_pass;
+
+    typedef struct
+    {
+        bool shadows_enabled, in_first_person_view, hud_enabled;
+        uint32_t current_debug_error_count, last_observed_debug_error_count;
+        prs_draws shadow, sky, world_opaque, world_cutout, surface_overlay, water, world_transparent, cockpit, hud;
+    } prs_frame_scene;
+
+    typedef struct
+    {
+        uint32_t new_debug_errors;
+        uint32_t pass_count;
+        prs_frame_pass passes[9]; /* with draws of the scene */
+    } prs_frame_plan;
+
+    typedef struct
+    {
+        float camera[42];
+        uint32_t new_debug_errors;
+        const char* last_debug_message;
+        size_t last_debug_message_size;
+        const prs_frame_pass* passes;
+        size_t pass_count;
+    } prs_frame;
+
+    /* Called for every rule that is broken. The rule is never freed; the text is only valid during the call. */
+    typedef void (*prs_frame_report)(void* context, const char* rule, const char* detail, size_t detail_size);
+
+    prs_frame_plan prs_frame_build(const prs_frame_scene* scene);
+    void prs_frame_validate(const prs_frame* frame, prs_frame_report report, void* context);
+    void prs_frame_detect_black(bool had_3d_content, const uint8_t center_pixel[3], int32_t threshold,
+                                prs_frame_report report, void* context);
+    void prs_frame_detect_missing_meshes(uint32_t draws, uint32_t without_mesh, prs_frame_report report, void* context);
+    /* The viewports are x, y, width and height. */
+    void prs_frame_detect_viewport_mismatch(const int32_t expected[4], const int32_t live[4], int32_t tolerance,
+                                            prs_frame_report report, void* context);
+    void prs_frame_detect_bind_divergence(int32_t unit, uint32_t cached, uint32_t live, prs_frame_report report,
+                                          void* context);
+
 #ifdef __cplusplus
 }
 #endif

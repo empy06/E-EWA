@@ -3,6 +3,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+
+#include <cstddef>
+#endif
 
 namespace Poseidon
 {
@@ -27,6 +32,66 @@ Draw makeDraw(const SceneDraw& d)
     out.textures = d.textures;
     return out;
 }
+
+#if POSEIDON_USE_RUST
+
+static_assert(sizeof(SceneDraw) == 124 && offsetof(SceneDraw, world) == 16 && offsetof(SceneDraw, mesh) == 80 &&
+              offsetof(SceneDraw, indexBegin) == 100 && offsetof(SceneDraw, indexCount) == 104 &&
+              offsetof(SceneDraw, textures) == 108);
+static_assert(sizeof(MeshHandle) == 20 && offsetof(MeshHandle, vbo) == 4 && offsetof(MeshHandle, ibo) == 12 &&
+              offsetof(BufferHandle, usage) == 4);
+
+prs_draws ToRust(const std::vector<SceneDraw>& draws)
+{
+    return {draws.data(), draws.size()};
+}
+
+} // namespace
+
+// Rust chooses the passes; what the scene and the frame have in common is copied here.
+Frame BuildFrame(const SceneInputs& s)
+{
+    const prs_frame_scene scene = {s.flags.shadowsEnabled,
+                                   s.flags.inFirstPersonView,
+                                   s.flags.hudEnabled,
+                                   s.currentDebugErrorCount,
+                                   s.lastObservedDebugErrorCount,
+                                   ToRust(s.shadowDraws),
+                                   ToRust(s.skyDraws),
+                                   ToRust(s.worldOpaqueDraws),
+                                   ToRust(s.worldCutoutDraws),
+                                   ToRust(s.surfaceOverlayDraws),
+                                   ToRust(s.waterDraws),
+                                   ToRust(s.worldTransparentDraws),
+                                   ToRust(s.cockpitDraws),
+                                   ToRust(s.hudDraws)};
+    const prs_frame_plan plan = prs_frame_build(&scene);
+
+    Frame f;
+    f.camera = s.camera;
+    f.sunMatrix = s.sunMatrix;
+    f.sunEnabled = s.sunEnabled;
+    f.fogStart = s.fogStart;
+    f.fogEnd = s.fogEnd;
+    f.fogColorRGBA = s.fogColorRGBA;
+    f.newDebugErrors = plan.new_debug_errors;
+    f.lastDebugMessage = s.lastDebugMessage;
+    f.passes.resize(plan.pass_count);
+    for (std::size_t i = 0; i < f.passes.size(); ++i)
+    {
+        const prs_frame_pass& from = plan.passes[i];
+        Pass& p = f.passes[i];
+        p.kind = static_cast<FramePassKind>(from.kind);
+        p.clearColor = p.clearDepth = p.clearStencil = from.clear;
+        p.draws.reserve(from.draws.count);
+        const auto* draws = static_cast<const SceneDraw*>(from.draws.data);
+        for (std::size_t j = 0; j < from.draws.count; ++j)
+            p.draws.push_back(makeDraw(draws[j]));
+    }
+    return f;
+}
+
+#else
 
 // Emit a Pass with the given kind and the supplied draws.  Empty
 // passes are skipped (see contract in BuildFrame.hpp).  Returns
@@ -118,6 +183,8 @@ Frame BuildFrame(const SceneInputs& s)
 
     return f;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace render::frame
 

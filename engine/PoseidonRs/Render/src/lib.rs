@@ -3,5 +3,6 @@
 
 mod number;
 
+pub mod frame;
 pub mod pass;
 pub mod shadow;

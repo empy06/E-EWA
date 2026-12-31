@@ -11,6 +11,8 @@ mod flags;
 mod id;
 mod validate;
 
+pub(crate) use descriptor::byte_enum;
+
 pub use build::{build_render_pass_descriptor, BuildContext};
 pub use descriptor::{
     AlphaMode, BlendMode, CullMode, DepthMode, FogMode, FrontFaceMode, LightingMode, PassKind,
