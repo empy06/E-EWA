@@ -789,7 +789,8 @@ void NetworkComponent::DecodeMessage(int from, NetworkMessageRaw& src)
 #if _ENABLE_CHEATS
             int oldPos = src.GetPos();
 #endif
-            src.Get((int&)type, NCTSmallUnsigned);
+            if (!src.Get((int&)type, NCTSmallUnsigned))
+                return;
             NetworkMessageFormatBase* format = GetFormat(type);
             if (!format)
             {
