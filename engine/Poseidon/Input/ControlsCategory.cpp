@@ -1,7 +1,65 @@
 #include <Poseidon/Input/ControlsCategory.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#include <algorithm>
+#include <vector>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+const UserAction* GetControlsCategoryActions(ControlsCategory cat)
+{
+    // As in Rust, with UAN at the end.
+    static const std::vector<std::vector<UserAction>> lists = []
+    {
+        std::vector<std::vector<UserAction>> lists;
+        for (int i = 0; i < ControlsCategoryCount; i++)
+        {
+            size_t count;
+            const int32_t* actions = prs_category_actions(i, &count);
+            std::vector<UserAction>& list = lists.emplace_back();
+            for (size_t j = 0; j < count; j++)
+                list.push_back(static_cast<UserAction>(actions[j]));
+            list.push_back(static_cast<UserAction>(UAN));
+        }
+        return lists;
+    }();
+    return lists[cat < 0 || cat >= ControlsCategoryCount ? ControlsCategoryOnFoot : cat].data();
+}
+
+int GetControlsCategoryActionCount(ControlsCategory cat)
+{
+    size_t count;
+    prs_category_actions(cat, &count);
+    return static_cast<int>(count);
+}
+
+bool IsActionInControlsCategory(UserAction action, ControlsCategory cat)
+{
+    size_t count;
+    const int32_t* actions = prs_category_actions(cat, &count);
+    return std::find(actions, actions + count, static_cast<int32_t>(action)) != actions + count;
+}
+
+const char* GetControlsCategoryName(ControlsCategory cat)
+{
+    return prs_category_name(cat);
+}
+
+bool IsActionVisibleOnKeyboard(UserAction action, ControlsCategory cat)
+{
+    return prs_action_shown(action, cat, false);
+}
+
+bool IsActionVisibleOnGamepad(UserAction action, ControlsCategory cat)
+{
+    return prs_action_shown(action, cat, true);
+}
+
+#else
 
 namespace
 {
@@ -142,4 +200,6 @@ bool IsActionVisibleOnGamepad(UserAction action, ControlsCategory cat)
         return false;
     return true;
 }
+
+#endif
 } // namespace Poseidon

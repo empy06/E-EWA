@@ -22,6 +22,9 @@
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
 #include <Poseidon/Foundation/Types/Memtype.h>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -32,6 +35,82 @@ using namespace Poseidon;
 
 extern World* ::Poseidon::GWorld;
 extern Engine* ::Poseidon::GEngine;
+
+#if POSEIDON_USE_RUST
+
+// What is on its way to the menus: keys, characters, and actions of the controller.
+static prs_ui_queue* UiQueue()
+{
+    static prs_ui_queue* const queue = prs_ui_queue_new();
+    return queue;
+}
+
+void SDLInput_BufferMouseButton(int btn, bool down);
+
+void SDLInput_BufferUIKeyEvent(SDL_Keycode key, bool down)
+{
+    if (prs_ui_queue_push_key(UiQueue(), key, down) && GUIRecorder)
+        GUIRecorder->RecordKey((int)key, down);
+}
+
+void SDLInput_BufferControllerUiAction(ControllerUiAction action, bool menuFallback)
+{
+    prs_ui_queue_push_action(UiQueue(), static_cast<int32_t>(action), menuFallback);
+}
+
+void SDLInput_BufferUICharEvent(const char* text)
+{
+    if (text)
+        prs_ui_queue_push_text(UiQueue(), Rust::Bytes(text), strlen(text));
+}
+
+static void SendControllerUiAction(int32_t action, bool pointer)
+{
+    const int button = prs_ui_queue_send(UiQueue(), action, pointer);
+    if (button >= 0)
+        SDLInput_BufferMouseButton(0, button != 0);
+}
+
+void SDLInput_DispatchUIKeys()
+{
+    prs_ui_queue* const queue = UiQueue();
+    if (prs_ui_queue_take_release(queue))
+        SDLInput_BufferMouseButton(0, false);
+
+    if (!GWorld)
+    {
+        prs_ui_queue_clear(queue);
+        return;
+    }
+
+    int32_t action;
+    bool fallback;
+    while (prs_ui_queue_next_action(queue, &action, &fallback))
+    {
+        const prs_scene scene = Rust::Lend(GWorld->GetControllerUiScene());
+        const int32_t route = prs_ui_route(&scene, action);
+        if (route == PRS_ROUTE_POINTER)
+            SendControllerUiAction(action, true);
+        else if (route == PRS_ROUTE_WORLD && !GWorld->DoControllerUiAction(static_cast<ControllerUiAction>(action)) &&
+                 fallback && scene.menu_fallback)
+            SendControllerUiAction(action, false);
+    }
+
+    prs_ui_key key;
+    while (prs_ui_queue_next_key(queue, &key))
+    {
+        if (key.down)
+            GWorld->DoKeyDown(key.key, 1, 0);
+        else
+            GWorld->DoKeyUp(key.key, 1, 0);
+    }
+
+    uint32_t code;
+    while (prs_ui_queue_next_char(queue, &code))
+        GWorld->DoChar(code, 1, 0);
+}
+
+#else
 
 // UI key event dispatch — routes SDL key events to World::DoKeyDown/DoKeyUp
 
@@ -184,6 +263,8 @@ void SDLInput_DispatchUIKeys()
     sUICharCount = 0;
 }
 
+#endif
+
 void SDLInput_BufferKeyEvent(SDL_Scancode sc, bool down, DWORD timestamp)
 {
     GInput.keyboard.BufferKeyEvent((int)sc, down, timestamp);
@@ -226,6 +307,22 @@ void ProcessMouse_SDL(DWORD timeDelta)
         return;
     }
 
+#if POSEIDON_USE_RUST
+    MouseState::CursorClamp clamp;
+    const MouseState::CursorClamp* clampPtr = nullptr;
+    float aimAspectRatio = MouseState::kBaseAspectRatio;
+    float cursorAspectRatio = MouseState::kBaseAspectRatio;
+    if (::Poseidon::GEngine)
+    {
+        AspectSettings as;
+        ::Poseidon::GEngine->GetAspectSettings(as);
+        const prs_bounds bounds = prs_cursor_bounds(as.uiTopLeftX, as.uiTopLeftY, as.uiBottomRightX, as.uiBottomRightY);
+        clamp = {bounds.min_x, bounds.max_x, bounds.min_y, bounds.max_y};
+        clampPtr = &clamp;
+        aimAspectRatio = prs_aspect(::Poseidon::GEngine->Width(), ::Poseidon::GEngine->Height());
+        cursorAspectRatio = prs_aspect(::Poseidon::GEngine->Width2D(), ::Poseidon::GEngine->Height2D());
+    }
+#else
     // Compute cursor clamp from aspect settings
     MouseState::CursorClamp clamp;
     const MouseState::CursorClamp* clampPtr = nullptr;
@@ -261,6 +358,7 @@ void ProcessMouse_SDL(DWORD timeDelta)
         if (uiH > 0)
             cursorAspectRatio = static_cast<float>(::Poseidon::GEngine->Width2D()) / static_cast<float>(uiH);
     }
+#endif
 
     bool markKeyboardTurn = GInput.mouse.Update(GInput.cursor, GInput.gameFocusLost, GInput.lookAroundEnabled,
                                                 Glob.uiTime, clampPtr, cursorAspectRatio, aimAspectRatio);
@@ -283,6 +381,10 @@ void SDLInput_GamepadRemoved(SDL_JoystickID which)
         return;
     SDL_CloseGamepad(sGamepad);
     sGamepad = nullptr;
+#if POSEIDON_USE_RUST
+    const prs_gamepad pad = Rust::Lend(GInput.gamepad);
+    prs_gamepad_disconnect(&pad);
+#else
     for (int i = 0; i < N_JOYSTICK_BUTTONS; i++)
     {
         GInput.gamepad.stickButtons[i] = 0;
@@ -296,7 +398,121 @@ void SDLInput_GamepadRemoved(SDL_JoystickID which)
         GInput.gamepad.stickPovToDo[i] = false;
         GInput.gamepad.stickPovOld[i] = false;
     }
+#endif
 }
+
+#if POSEIDON_USE_RUST
+
+static prs_controller* PadController()
+{
+    static prs_controller* const controller = prs_controller_new();
+    return controller;
+}
+
+void SDLGamepad_SetEngine(float mag)
+{
+    prs_controller_set_engine(PadController(), mag);
+}
+void SDLGamepad_PlayRamp(float beg, float end, float dur)
+{
+    prs_controller_play(PadController(), beg, end, dur, static_cast<uint32_t>(SDL_GetTicks()));
+}
+
+// See ProcessJoystick_SDL below.
+static void OpenFirstGamepad()
+{
+    if (!SDL_WasInit(SDL_INIT_GAMEPAD))
+        SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    if (SDL_HasGamepad())
+    {
+        int count = 0;
+        SDL_JoystickID* ids = SDL_GetGamepads(&count);
+        if (ids && count > 0)
+            sGamepad = SDL_OpenGamepad(ids[0]);
+        SDL_free(ids);
+    }
+}
+
+static prs_pad_reading ReadGamepad(SDL_Gamepad* pad)
+{
+    static const SDL_GamepadButton kButtons[PRS_PAD_BUTTONS] = {
+        SDL_GAMEPAD_BUTTON_SOUTH,   SDL_GAMEPAD_BUTTON_EAST,          SDL_GAMEPAD_BUTTON_WEST,
+        SDL_GAMEPAD_BUTTON_NORTH,   SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+        SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,       SDL_GAMEPAD_BUTTON_BACK,
+        SDL_GAMEPAD_BUTTON_START,   SDL_GAMEPAD_BUTTON_LEFT_STICK,    SDL_GAMEPAD_BUTTON_RIGHT_STICK};
+    prs_pad_reading reading = {};
+    reading.left_x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+    reading.left_y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+    reading.right_x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX);
+    reading.right_y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
+    reading.left_trigger = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+    reading.right_trigger = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+    for (int i = 0; i < PRS_PAD_BUTTONS; i++)
+    {
+        if (kButtons[i] != SDL_GAMEPAD_BUTTON_INVALID)
+            reading.buttons[i] = SDL_GetGamepadButton(pad, kButtons[i]);
+    }
+    reading.up = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    reading.down = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    reading.left = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    reading.right = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    return reading;
+}
+
+void ProcessJoystick_SDL()
+{
+    if (!sGamepad)
+        OpenFirstGamepad();
+
+    float synthetic[2] = {};
+    const bool hasSynthetic = InputSubsystem::Instance().GetSyntheticLeftStick(synthetic[0], synthetic[1]);
+
+    GamepadState& gamepad = GInput.gamepad;
+    prs_pad_reading reading;
+    prs_pad_frame frame = {};
+    frame.now = Glob.uiTime.toInt();
+    frame.focus_lost = GInput.gameFocusLost;
+    frame.settings = {gamepad.reverseYStick, gamepad.deadzoneStick, gamepad.deadzoneTrigger, gamepad.lookSensitivity};
+    if (hasSynthetic)
+        frame.synthetic = synthetic;
+    if ((sGamepad || hasSynthetic) && GWorld->IsUserInputEnabled())
+    {
+        frame.enabled = true;
+        frame.camera_effect = GWorld->GetCameraEffect() != nullptr;
+        frame.editor = GWorld->IsEditorControllerUiActive();
+        if (sGamepad)
+        {
+            reading = ReadGamepad(sGamepad);
+            frame.reading = &reading;
+        }
+    }
+
+    const prs_gamepad pad = Rust::Lend(gamepad);
+    const prs_pad_outcome outcome =
+        prs_controller_update(PadController(), &pad, Rust::Cursor(GInput.cursor), UiQueue(), &frame);
+    if (outcome.moved)
+        gamepad.moveLastActive = Glob.uiTime;
+    if (outcome.looked)
+    {
+        GInput.mouse.cursorLastActive = Glob.uiTime;
+        GInput.mouse.turnLastActive = Glob.uiTime;
+    }
+    if (outcome.escape)
+    {
+        const DWORD now = GlobalTickCount();
+        SDLInput_BufferKeyEvent(SDL_SCANCODE_ESCAPE, true, now);
+        SDLInput_BufferKeyEvent(SDL_SCANCODE_ESCAPE, false, now + 1);
+    }
+
+    if (sGamepad)
+    {
+        uint16_t left, right;
+        prs_controller_motors(PadController(), static_cast<uint32_t>(SDL_GetTicks()), &left, &right);
+        SDL_RumbleGamepad(sGamepad, left, right, 50);
+    }
+}
+
+#else
 
 // SDLRumble — 3-source model (engine continuous + weapon ramp)
 
@@ -663,6 +879,8 @@ void ProcessJoystick_SDL()
 
     sRumble.Update(sGamepad);
 }
+
+#endif
 
 static bool SkipKeys = false;
 

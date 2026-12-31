@@ -1,5 +1,8 @@
 #include <Poseidon/Input/ViewerController.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -28,6 +31,37 @@ class InputSubsystemViewerProvider : public IViewerInputProvider
 // table.  See ViewerController.hpp for the full mouse + key map.
 ViewerControls ViewerController::Poll(IViewerInputProvider& input)
 {
+#if POSEIDON_USE_RUST
+    // As below, only keys that went down are consumed.
+    auto edge = [&input](SDL_Scancode key)
+    {
+        const bool pressed = input.KeyPressed(key);
+        if (pressed)
+            input.ConsumeKeyPress(key);
+        return pressed;
+    };
+    prs_viewer_input lent = {};
+    lent.mouse_x = input.MouseDeltaX();
+    lent.mouse_y = input.MouseDeltaY();
+    lent.wheel = input.ConsumeWheel();
+    lent.left = input.MouseLeft();
+    lent.right = input.MouseRight();
+    lent.middle = input.MouseMiddle();
+    lent.scrub_back = input.KeyDown(SDL_SCANCODE_LEFTBRACKET);
+    lent.scrub_forward = input.KeyDown(SDL_SCANCODE_RIGHTBRACKET);
+    lent.help_key = input.KeyDown(SDL_SCANCODE_F1);
+    lent.slash = input.KeyDown(SDL_SCANCODE_SLASH);
+    lent.shift = input.KeyDown(SDL_SCANCODE_LSHIFT) || input.KeyDown(SDL_SCANCODE_RSHIFT);
+    lent.play_pause = edge(SDL_SCANCODE_SPACE);
+    lent.reset_animation = edge(SDL_SCANCODE_R);
+    lent.open_animation = edge(SDL_SCANCODE_O);
+    lent.reload_textures = edge(SDL_SCANCODE_F5);
+    lent.reset_viewer = edge(SDL_SCANCODE_F6);
+    lent.toggle_cursor_lock = edge(SDL_SCANCODE_L);
+    lent.exit = edge(SDL_SCANCODE_ESCAPE);
+    const prs_viewer_controls controls = prs_viewer_poll(&lent, &_slashLatched);
+    return *Rust::Same<const ViewerControls>(&controls);
+#else
     ViewerControls ctrl;
 
     // Mouse drags — continuous, active only while the corresponding
@@ -94,6 +128,7 @@ ViewerControls ViewerController::Poll(IViewerInputProvider& input)
     _slashLatched = toggleDown;
 
     return ctrl;
+#endif
 }
 
 ViewerControls ViewerController::Poll()

@@ -5,20 +5,28 @@
 #include <algorithm>
 
 #include <SDL3/SDL_scancode.h>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 namespace Poseidon
 {
 
 int DefaultModifierForDefaultKey(UserAction action, int packedKey)
 {
+#if POSEIDON_USE_RUST
+    return prs_action_default_modifier(action, packedKey);
+#else
     if (action == UACheatEntry && packedKey == SDL_SCANCODE_KP_MINUS)
         return SDL_SCANCODE_LSHIFT;
     return -1;
+#endif
 }
 
 const std::vector<InputCode> InputProfile::emptyBindings_;
 const std::vector<InputBinding> InputProfile::emptyBindingEntries_;
 
+#if !POSEIDON_USE_RUST
 namespace
 {
 bool IsLegacyGamepadCode(int packedCode)
@@ -27,6 +35,7 @@ bool IsLegacyGamepadCode(int packedCode)
     return dev == INPUT_DEVICE_STICK || dev == INPUT_DEVICE_STICK_AXIS || dev == INPUT_DEVICE_STICK_POV;
 }
 } // namespace
+#endif
 
 void InputProfile::Bind(UserAction action, InputCode code)
 {
@@ -39,7 +48,11 @@ void InputProfile::Bind(UserAction action, InputBinding binding)
     if (idx < 0 || idx >= UAN)
         return;
     auto& binds = bindings_[idx];
+#if POSEIDON_USE_RUST
+    if (prs_bindings_find(Rust::Lend(binds), Rust::Same<prs_binding>(&binding), false) < 0)
+#else
     if (std::find(binds.begin(), binds.end(), binding) == binds.end())
+#endif
     {
         binds.push_back(binding);
         MarkDirty(action);
@@ -53,9 +66,15 @@ void InputProfile::Unbind(UserAction action, InputCode code)
         return;
     auto& binds = bindings_[idx];
     auto oldSize = binds.size();
+#if POSEIDON_USE_RUST
+    const prs_binding wanted = {code.raw, 0, 0, 0.0f};
+    for (int i; (i = prs_bindings_find(Rust::Lend(binds), &wanted, true)) >= 0;)
+        binds.erase(binds.begin() + i);
+#else
     binds.erase(std::remove_if(binds.begin(), binds.end(),
                                [code](const InputBinding& binding) { return binding.code == code; }),
                 binds.end());
+#endif
     if (binds.size() != oldSize)
         MarkDirty(action);
 }
@@ -67,7 +86,12 @@ void InputProfile::Unbind(UserAction action, InputBinding binding)
         return;
     auto& binds = bindings_[idx];
     auto oldSize = binds.size();
+#if POSEIDON_USE_RUST
+    for (int i; (i = prs_bindings_find(Rust::Lend(binds), Rust::Same<prs_binding>(&binding), false)) >= 0;)
+        binds.erase(binds.begin() + i);
+#else
     binds.erase(std::remove(binds.begin(), binds.end(), binding), binds.end());
+#endif
     if (binds.size() != oldSize)
         MarkDirty(action);
 }
@@ -121,8 +145,13 @@ bool InputProfile::HasBinding(UserAction action, InputCode code) const
     if (idx < 0 || idx >= UAN)
         return false;
     const auto& binds = bindings_[idx];
+#if POSEIDON_USE_RUST
+    const prs_binding wanted = {code.raw, 0, 0, 0.0f};
+    return prs_bindings_find(Rust::Lend(binds), &wanted, true) >= 0;
+#else
     return std::find_if(binds.begin(), binds.end(),
                         [code](const InputBinding& binding) { return binding.code == code; }) != binds.end();
+#endif
 }
 
 bool InputProfile::HasBinding(UserAction action, InputBinding binding) const
@@ -131,7 +160,11 @@ bool InputProfile::HasBinding(UserAction action, InputBinding binding) const
     if (idx < 0 || idx >= UAN)
         return false;
     const auto& binds = bindings_[idx];
+#if POSEIDON_USE_RUST
+    return prs_bindings_find(Rust::Lend(binds), Rust::Same<prs_binding>(&binding), false) >= 0;
+#else
     return std::find(binds.begin(), binds.end(), binding) != binds.end();
+#endif
 }
 
 int InputProfile::BindingCount(UserAction action) const
@@ -144,6 +177,14 @@ int InputProfile::BindingCount(UserAction action) const
 
 void InputProfile::LoadDefaults()
 {
+#if POSEIDON_USE_RUST
+    ClearAll();
+    for (int i = 0; i < UAN; i++)
+    {
+        for (const InputBinding& binding : Rust::DefaultBindings(UserAction(i)))
+            Bind(UserAction(i), binding);
+    }
+#else
     ClearAll();
     UserActionDesc* descs = InputSubsystem::GetUserActionDesc();
     for (int i = 0; i < UAN; i++)
@@ -163,6 +204,7 @@ void InputProfile::LoadDefaults()
                 Bind(static_cast<UserAction>(i), code);
         }
     }
+#endif
 }
 
 void InputProfile::SetBindingsFromLegacy(UserAction action, const int* keys, int count)

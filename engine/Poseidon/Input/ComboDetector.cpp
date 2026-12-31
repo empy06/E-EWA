@@ -1,7 +1,46 @@
 #include <Poseidon/Input/ComboDetector.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Input.h>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+void ComboDetector::Send(int event, float deltaMs)
+{
+    prs_combo combo = {doubleTapWindowMs,  holdThresholdMs, timer_, holdTimer_, static_cast<int32_t>(state_),
+                       doubleTapDetected_, holdDetected_};
+    prs_combo_event(&combo, event, deltaMs);
+    timer_ = combo.timer;
+    holdTimer_ = combo.hold_timer;
+    state_ = static_cast<ComboState>(combo.state);
+    doubleTapDetected_ = combo.double_tap;
+    holdDetected_ = combo.hold;
+}
+
+void ComboDetector::Update(float deltaMs)
+{
+    Send(PRS_COMBO_FRAME, deltaMs);
+}
+
+void ComboDetector::OnPress()
+{
+    Send(PRS_COMBO_PRESS);
+}
+
+void ComboDetector::OnRelease()
+{
+    Send(PRS_COMBO_RELEASE);
+}
+
+void ComboDetector::Reset()
+{
+    Send(PRS_COMBO_RESET);
+}
+
+#else
 
 void ComboDetector::Update(float deltaMs)
 {
@@ -76,4 +115,6 @@ void ComboDetector::Reset()
     doubleTapDetected_ = false;
     holdDetected_ = false;
 }
+
+#endif
 } // namespace Poseidon

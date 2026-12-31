@@ -2,6 +2,9 @@
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -32,6 +35,62 @@ void MouseState::DiscardBuffered()
     bufDeltaX_ = bufDeltaY_ = bufWheel_ = 0;
     smoothX_ = smoothY_ = 0;
 }
+
+#if POSEIDON_USE_RUST
+
+static_assert(N_MOUSE_BUTTONS == PRS_MOUSE_BUTTONS);
+
+bool MouseState::Update(CursorAccum& cursor, int gameFocusLost, bool lookAroundEnabled, UITime currentTime,
+                        const CursorClamp* clamp, float cursorAspectRatio, float aimAspectRatio)
+{
+    const prs_mouse_buttons lent = {buttons, buttonsToDo, buttonsDoubleToDo, buttonsDoubleActive, buttonLastPressedMs_};
+    prs_motion motion = {bufDeltaX_,
+                         bufDeltaY_,
+                         bufWheel_,
+                         smoothX_,
+                         smoothY_,
+                         rawDeltaX,
+                         rawDeltaY,
+                         deltaX,
+                         deltaY,
+                         deltaZ,
+                         cursorLastActive.toInt(),
+                         turnLastActive.toInt()};
+    const prs_mouse_settings settings = {sensitivityX,        sensitivityY,         reverseY,
+                                         buttonsReversed,     tuning.baseScale,     tuning.dpiNormalize,
+                                         tuning.mouseDpi,     tuning.referenceDpi,  tuning.smoothing,
+                                         tuning.acceleration, tuning.accelExponent, tuning.menuCursorScale,
+                                         tuning.extendedRange};
+    const prs_mouse_frame frame = {currentTime.toInt(), gameFocusLost,
+                                   lookAroundEnabled,   Rust::Same<const prs_bounds>(clamp),
+                                   cursorAspectRatio,   aimAspectRatio};
+    const bool keyboardTurn = prs_mouse_update(&lent, &motion, Rust::Same<prs_button_event>(&btnBuffer_[0]), btnCount_,
+                                               &settings, Rust::Cursor(cursor), &frame, &doubleClickToDo);
+    btnCount_ = 0;
+
+    bufDeltaX_ = motion.pending_x;
+    bufDeltaY_ = motion.pending_y;
+    bufWheel_ = motion.pending_wheel;
+    smoothX_ = motion.smooth_x;
+    smoothY_ = motion.smooth_y;
+    rawDeltaX = motion.raw_x;
+    rawDeltaY = motion.raw_y;
+    deltaX = motion.delta_x;
+    deltaY = motion.delta_y;
+    deltaZ = motion.delta_wheel;
+    cursorLastActive = UITime(motion.cursor_active);
+    turnLastActive = UITime(motion.turn_active);
+
+    left = buttons[0] > 0;
+    right = buttons[1] > 0;
+    middle = buttons[2] > 0;
+    leftToDo = buttonsToDo[0];
+    rightToDo = buttonsToDo[1];
+    middleToDo = buttonsToDo[2];
+    return keyboardTurn;
+}
+
+#else
 
 bool MouseState::Update(CursorAccum& cursor, int gameFocusLost, bool lookAroundEnabled, UITime currentTime,
                         const CursorClamp* clamp, float cursorAspectRatio, float aimAspectRatio)
@@ -180,6 +239,8 @@ bool MouseState::Update(CursorAccum& cursor, int gameFocusLost, bool lookAroundE
 
     return turnActiveThisFrame;
 }
+
+#endif
 
 void MouseState::FlushAndReset()
 {

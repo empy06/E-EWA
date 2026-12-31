@@ -4,6 +4,9 @@
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 using Poseidon::Foundation::EnumName;
 using Poseidon::Foundation::GetEnumNames;
@@ -28,6 +31,7 @@ namespace Poseidon
 {
 extern RString GetKeyName(int dikCode);
 
+#if !POSEIDON_USE_RUST
 namespace
 {
 RString GetCheatKeyName(int dikCode)
@@ -47,6 +51,7 @@ RString GetCheatKeyName(int dikCode)
     return GetKeyName(dikCode);
 }
 } // namespace
+#endif
 
 void KeyboardState::BufferKeyEvent(int scancode, bool down, DWORD timestamp)
 {
@@ -61,6 +66,72 @@ void KeyboardState::DiscardBuffered()
 {
     keyCount_ = 0;
 }
+
+#if POSEIDON_USE_RUST
+
+#if _ENABLE_CHEATS
+#error "Not ported"
+#endif
+
+static_assert(SDL_SCANCODE_COUNT == PRS_KEYS);
+
+static prs_keys Lend(KeyboardState& keyboard)
+{
+    return {Rust::Same<uint32_t>(&keyboard.keyPressed[0]),
+            Rust::Same<uint32_t>(&keyboard.keyLastPressed[0]),
+            keyboard.keys,
+            keyboard.keysToDo,
+            keyboard.keysDoubleTapToDo,
+            keyboard.keysDoubleTapActive};
+}
+
+void KeyboardState::Update(DWORD sysTime, DWORD timeDelta, bool userInputEnabled)
+{
+    const auto text = [](const RString& string) -> prs_text
+    { return {Rust::Bytes((const char*)string), static_cast<size_t>(string.GetLength())}; };
+
+    RString nameTexts[kKeyBufferSize];
+    prs_text names[kKeyBufferSize] = {};
+    if (awaitCheat && userInputEnabled)
+    {
+        for (int i = 0; i < keyCount_; i++)
+        {
+            if (keyBuffer_[i].down)
+            {
+                nameTexts[i] = GetKeyName(keyBuffer_[i].dik);
+                names[i] = text(nameTexts[i]);
+            }
+        }
+    }
+
+    const prs_keys lent = Lend(*this);
+    prs_cheats cheats = {cheatEntryTrigger, awaitCheat, text(cheatInProgress)};
+    Rust::Reply reply;
+    const int completed =
+        prs_keyboard_update(&lent, Rust::Same<prs_key_event>(&keyBuffer_[0]), names, keyCount_, &cheats, sysTime,
+                            timeDelta, userInputEnabled, Rust::Reply::Write, &reply);
+    keyCount_ = 0;
+    awaitCheat = cheats.waiting;
+    cheatInProgress = reply.Text().c_str();
+    if (completed != CheatNone)
+    {
+        cheatActive = static_cast<CheatCode>(completed);
+        Foundation::GlobalShowMessage(1000, "Activated %s", reply.Text().c_str());
+    }
+}
+
+void KeyboardState::ForgetKeys()
+{
+    const prs_keys lent = Lend(*this);
+    prs_keyboard_forget(&lent);
+    keyCount_ = 0;
+    cheatActive = CheatNone;
+    awaitCheat = false;
+    cheatEntryTrigger = false;
+    cheatInProgress = RString();
+}
+
+#else
 
 void KeyboardState::Update(DWORD sysTime, DWORD timeDelta, bool userInputEnabled)
 {
@@ -186,4 +257,6 @@ void KeyboardState::ForgetKeys()
     cheatEntryTrigger = false;
     cheatInProgress = RString();
 }
+
+#endif
 } // namespace Poseidon

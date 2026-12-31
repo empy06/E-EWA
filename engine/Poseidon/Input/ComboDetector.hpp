@@ -35,6 +35,10 @@ class ComboDetector
     ComboState GetState() const { return state_; }
 
   private:
+#if POSEIDON_USE_RUST
+    void Send(int event, float deltaMs = 0.0f);
+
+#endif
     ComboState state_ = ComboState::Idle;
     float timer_ = 0.0f;
     float holdTimer_ = 0.0f;
