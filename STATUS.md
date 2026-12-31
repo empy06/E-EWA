@@ -17,10 +17,30 @@ next to it.
 | 3. Sound, input and graphics | 65,000 | Started: divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Not started |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000 | Not started; needs a design first |
+| 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
 
 Step 1 leaves these in C++ until the code that calls them is ported: saved games
 (`ParamArchive`; the Rust version exists), saving and merging configs, packing PBO archives, and
 `Pactext`, which sends textures to the graphics card.
+
+That is all of `engine/` without the Rust code: about 489,000 lines, headers and comments included. About
+31,000 of them have been rewritten so far. The programs in `apps/` come on top (17,000) and are not
+planned yet.
+
+Step 6 is made of the parts every other step uses, so each goes when its last user has gone:
+
+| Part | Lines | What happens to it |
+|---|---|---|
+| `Foundation`: containers, strings, memory, threads, vector arithmetic, system calls | 30,000 | Mostly not ported: Rust's standard library or `Core` does the job. Vector arithmetic comes in step 3 (G2) |
+| `Core`: start-up, main loop, settings, profiles, mods and their downloads, progress, task pool | 9,800 | Ported in step 6. Its small types go along with their users in step 5 |
+| `Dev`: debug overlay, diagnostics, test harness | 7,000 | Stays C++ until step 5 is done; then only what is still used |
+| `Asset/Probes`: inspection for `PoseidonTools` | 1,900 | With the tools |
+| `Asset/Addon`: loading of add-ons | 900 | Step 5, with the config classes it registers |
+| `Asset/Cache` | 400 | Step 3, with shapes and textures (G3, G4) |
+| `IO/FileServer`, `LockCache`, `MapFile`: reading ahead, field locks, symbols for diagnostics | 1,400 | Step 5; `MapFile` with `Dev` |
+| `PoseidonFormats`: C interface for other programs | 900 | Replaced by the Rust modules once nothing else uses it |
+| `Random` | 600 | Step 5. Must give the same numbers as now |
+| `Security` | 200 | Done, but for its header |
 
 ## What has been checked
 
