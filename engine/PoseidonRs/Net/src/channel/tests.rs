@@ -277,8 +277,10 @@ fn closing_waits_for_the_message_that_is_being_sent() {
             }
             scope.spawn(|| close(&end.peer, &end.log));
             thread::sleep(std::time::Duration::from_millis(30));
-            assert_eq!(*lock(&end.log.sent), []);
+            let early = lock(&end.log.sent).clone();
+            // Before the check, so that a failure ends the threads instead of waiting for them.
             end.wire.slow.store(false, Ordering::Relaxed);
+            assert_eq!(early, []);
         });
         let expected = [(channel, 1, Status::Sent), (channel, 2, Status::Cancelled)];
         assert_eq!(*lock(&end.log.sent), expected);
