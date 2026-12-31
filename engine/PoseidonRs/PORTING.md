@@ -8,6 +8,7 @@ How C++ engine code moves to Rust. The game keeps building and running after eve
 | `Formats` (`poseidon-formats`) | File formats, one module each |
 | `Script` (`poseidon-script`) | The script language, SQF and SQS, without the commands of the game |
 | `Audio`, `Input`, `Render` | Sound, input and graphics; divided up in [STEP3.md](STEP3.md) |
+| `Net` | Networking; planned in [STEP4.md](STEP4.md) |
 | `Ffi` (`poseidon-ffi`) | C interface the C++ engine calls; the only crate with `unsafe`, but for one call in `Core::path` |
 | `Difftest` (`poseidon-difftest`) | Runs C++ and Rust on the same inputs and compares |
 
