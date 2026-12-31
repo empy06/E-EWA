@@ -15,6 +15,10 @@
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+#endif
+
 namespace Poseidon
 {
 
@@ -29,6 +33,32 @@ void Shape::SurfaceSplit(const Landscape* land, const Matrix4& toWorld, float y,
 {
     // selection must be ingored: otherwise they would be invalidated
     _sel.Clear();
+#if POSEIDON_USE_RUST
+    struct Laid
+    {
+        Shape& shape;
+        FaceArray faces;
+    } result{*this, FaceArray(_face.Size() * 3 + 16, false)};
+    const auto addVertex = [](void* context, const prs_vertex* from)
+    {
+        static_cast<Laid*>(context)->shape.AddVertexFast(Rust::Same(from->position), Rust::Same(from->normal),
+                                                         from->flags, from->uv.u, from->uv.v);
+    };
+    const auto setFaces = [](void* context, const void* faces, int32_t size, int32_t count)
+    { static_cast<Laid*>(context)->faces.Merge(static_cast<const char*>(faces), size, count); };
+    const prs_laid laid = {&result, addVertex, setFaces};
+    const prs_faces faces = Rust::Faces(_face);
+    const prs_vertex_arrays vertices = {Rust::Same(_pos.Data()),
+                                        Rust::Same(_norm.Data()),
+                                        _clip.Data(),
+                                        reinterpret_cast<prs_uv*>(_tex.Data()),
+                                        nullptr,
+                                        NVertex()};
+    const prs_ground ground = Rust::Ground(*land, toWorld, y);
+    prs_faces_lay_on_ground(&faces, &vertices, &ground, useOrigY, &laid);
+    _face = result.faces;            // copy to compact array
+    _face.GetData().UnlinkStorage(); // unlink from static storage
+#else
     // start: fit all vertices to landscape
     Matrix4 fromWorld(MInverseGeneral, toWorld);
 
@@ -147,5 +177,6 @@ void Shape::SurfaceSplit(const Landscape* land, const Matrix4& toWorld, float y,
     {
         SetClip(ii, Clip(ii) & ~ClipLandMask);
     }
+#endif
 }
 } // namespace Poseidon

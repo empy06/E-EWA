@@ -18,6 +18,10 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Memory/MemAlloc.hpp>
 
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+#endif
+
 extern bool DisableTextures;
 
 namespace Poseidon
@@ -111,6 +115,94 @@ FaceArray::FaceArray(int size, bool dynamic)
     }
 }
 
+#if POSEIDON_USE_RUST
+
+// The table and the sections of faces that are being cut, as Rust sees them.
+namespace
+{
+class ClippedTable
+{
+  public:
+    ClippedTable(TLVertexTable& mesh, FaceArray& clipped)
+        : target{this, AddVertex, SetFaces}, _mesh(mesh), _clipped(clipped), _count(mesh.NVertex())
+    {
+        _flags.SetStorage(FlagStorage.Init(4096));
+        _flags.Resize(_count);
+        for (int i = 0; i < _count; i++)
+        {
+            _flags[i] = mesh.Clip(i);
+        }
+        const auto* vertices = reinterpret_cast<const prs_screen_vertex*>(mesh.VertexData());
+        screen = {_count > 0 ? Rust::Same(&mesh.SetTransPos(0)) : nullptr, vertices, _flags.Data(), _count};
+        _clipped.Clear();
+    }
+    ClippedTable(const ClippedTable&) = delete;
+    ClippedTable& operator=(const ClippedTable&) = delete;
+
+    prs_screen_table screen;
+    const prs_clipped target;
+
+  private:
+    static void AddVertex(void* context, const prs_new_vertex* vertex)
+    {
+        Rust::AddVertex(static_cast<ClippedTable*>(context)->_mesh, *vertex);
+    }
+    static void SetFaces(void* context, const void* faces, int32_t size, int32_t count)
+    {
+        ClippedTable& table = *static_cast<ClippedTable*>(context);
+        table._clipped.Merge(static_cast<const char*>(faces), size, count);
+        for (int i = 0; i < table._count; i++)
+        {
+            table._mesh.SetClip(i, table._flags[i]);
+        }
+    }
+
+    static StaticStorage<ClipFlags> FlagStorage;
+    StaticArray<ClipFlags> _flags;
+    TLVertexTable& _mesh;
+    FaceArray& _clipped;
+    const int _count;
+};
+StaticStorage<ClipFlags> ClippedTable::FlagStorage;
+} // namespace
+
+// Copies the sections; Rust changes only their places.
+template <class Ranges>
+static void CopySections(StaticArray<ShapeSection>& sections, const StaticArray<ShapeSection>& from, Ranges& ranges)
+{
+    sections.Clear();
+    sections.Realloc(from.Size());
+    for (int i = 0; i < from.Size(); i++)
+    {
+        sections.Append() = from[i];
+        ranges.Add({OffsetDiff(from[i].beg, Offset(0)), OffsetDiff(from[i].end, Offset(0))});
+    }
+}
+
+template <class Ranges>
+static void PlaceSections(StaticArray<ShapeSection>& sections, const Ranges& ranges)
+{
+    for (int i = 0; i < sections.Size(); i++)
+    {
+        sections[i].beg = Offset(ranges[i].start);
+        sections[i].end = Offset(ranges[i].end);
+    }
+}
+
+void FaceArray::Clip(const FaceArray& faces, TLVertexTable& tlMesh, const Camera& camera, ClipFlags clipFlags,
+                     bool doCull)
+{
+    ClippedTable table(tlMesh, *this);
+    AUTO_STATIC_ARRAY(prs_range, ranges, 256);
+    CopySections(_sections, faces._sections, ranges);
+    const prs_faces source = Rust::Faces(faces);
+    const prs_frustum frustum = Rust::Frustum(camera);
+    prs_faces_clip(&source, &table.screen, &frustum, ranges.Data(), ranges.Size(), clipFlags, doCull, &table.target);
+    PlaceSections(_sections, ranges);
+}
+
+#else
+
 void FaceArray::Clip(const FaceArray& faces, TLVertexTable& tlMesh, const Camera& camera, ClipFlags clipFlags,
                      bool doCull)
 {
@@ -167,6 +259,8 @@ void FaceArray::Clip(const FaceArray& faces, TLVertexTable& tlMesh, const Camera
         DoAssert(_sections[_sections.Size() - 1].end == End());
     }
 }
+
+#endif
 
 Poly* FaceArray::AddClipped(const Poly& face, TLVertexTable& tlMesh, Scene& scene, ClipFlags clipFlags)
 {
@@ -291,6 +385,26 @@ void FaceArray::Draw(const IAnimator* matSource, TLVertexTable& tlTable, const L
         }
     }
 }
+
+#if POSEIDON_USE_RUST
+
+void FaceArray::SurfaceSplit(const FaceArray& faces, TLVertexTable& tlMesh, Scene& scene, ClipFlags, float y)
+{
+    ClippedTable table(tlMesh, *this);
+    AUTO_STATIC_ARRAY(prs_range, ranges, 256);
+    CopySections(_sections, faces._sections, ranges);
+    const prs_faces source = Rust::Faces(faces);
+    const prs_frustum frustum = Rust::Frustum(*scene.GetCamera());
+    const prs_ground ground = Rust::Ground(*scene.GetLandscape(), scene.CamInvTrans(), y);
+    const Matrix3Val normals = scene.CamNormalTrans();
+    const prs_vec3 axes[] = {Rust::Same(normals.DirectionAside()), Rust::Same(normals.DirectionUp()),
+                             Rust::Same(normals.Direction())};
+    prs_faces_clip_to_ground(&source, &table.screen, &frustum, ranges.Data(), ranges.Size(), &ground,
+                             Rust::Same(&scene.ScaledInvTransform()), axes, &table.target);
+    PlaceSections(_sections, ranges);
+}
+
+#else
 
 inline void swap(Poly*& a, Poly*& b)
 {
@@ -439,6 +553,8 @@ void FaceArray::SurfaceSplit(const FaceArray& faces, TLVertexTable& tlMesh, Scen
     }
     DoAssert(_sections.Size() == 0 || _sections[_sections.Size() - 1].end == End());
 }
+
+#endif
 
 void FaceArray::Draw(const IAnimator* matSource, const LightList& lights, const Shape& mesh, ClipFlags clip, int spec,
                      const Matrix4& transform, const Matrix4& invTransform) const

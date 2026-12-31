@@ -467,6 +467,231 @@ extern "C"
     int32_t prs_texture_levels(const prs_texture_size* texture, const prs_appearance* seen,
                                const prs_detail_settings* settings, uint32_t spec, int32_t* top);
 
+    /* Shapes. Textures are passed on as they are; null is none. */
+
+    /* A Poseidon::FaceArray. The sizes are in bytes: of all faces, from the start of a face to its first corner, and
+       of a face without its corners. */
+    typedef struct
+    {
+        void* data;
+        int32_t size;
+        int32_t corners, face_size;
+    } prs_faces;
+
+    typedef prs_color (*prs_texture_color)(const void* texture);
+    /* Coordinates on the texture itself, for those on the picture that it is part of. */
+    typedef prs_uv (*prs_texture_logical)(const void* texture, prs_uv uv);
+
+    /* The packed average colours, by the area of the faces and by the area as seen from above. */
+    void prs_faces_colors(const prs_faces* faces, const prs_vec3* points, int32_t point_count,
+                          prs_texture_color color_of, uint32_t result[2]);
+    /* Returns true if a face has a texture that is not among the textures. */
+    bool prs_faces_clamp(const prs_faces* faces, const void* const* textures, int32_t texture_count, const prs_uv* uvs,
+                         int32_t uv_count, prs_texture_logical logical);
+    /* Area per area on the texture, for every texture. Returns true if there are faces with fewer than 3 corners. */
+    bool prs_faces_areas(const prs_faces* faces, const prs_vertices* vertices, const void* const* textures,
+                         float* areas, int32_t texture_count, prs_texture_logical logical);
+    void prs_faces_change_flags(const prs_faces* faces, uint32_t keep, uint32_t add);
+    /* Unless full, the normals of the planes are still right. */
+    void prs_faces_planes(const prs_faces* faces, const prs_vec3* points, int32_t point_count, prs_plane* planes,
+                          int32_t plane_count, bool full);
+    void prs_faces_sort(const prs_faces* faces);
+    /* Gives the corners new numbers and returns how many faces there are. */
+    int32_t prs_faces_renumber(const prs_faces* faces, const int32_t* numbers, int32_t count);
+
+    /* The arrays with an entry for every vertex; points has the point that it was made from. */
+    typedef struct
+    {
+        prs_vec3 *positions, *normals;
+        uint32_t* flags;
+        prs_uv* uvs;
+        int16_t* points;
+        int32_t count;
+    } prs_vertex_arrays;
+
+    void prs_shape_sort_vertices(const prs_vertex_arrays* vertices, int16_t* point_to_vertex, int32_t point_count,
+                                 const prs_faces* faces);
+
+    /* The numbers of the faces of a named selection. */
+    typedef struct
+    {
+        int16_t* faces;
+        int32_t count;
+        bool needs_sections;
+    } prs_selection;
+
+    /* start and end are offsets in bytes. */
+    typedef struct
+    {
+        const void* texture;
+        uint32_t special;
+        int32_t material;
+        int32_t start, end;
+    } prs_section;
+
+    /* Sorts the faces and renumbers those of the selections, unless it returns false. Without flags of the vertices,
+       all materials are 0. add is called for every section when Rust has finished with the arrays. */
+    bool prs_shape_find_sections(const prs_faces* faces, const uint32_t* flags, int32_t flag_count,
+                                 const prs_selection* selections, int32_t selection_count,
+                                 void (*add)(void* context, const prs_section* section), void* context);
+    /* Splits a section where selections begin and end. The first part is what is left of it. */
+    void prs_shape_split_section(const prs_faces* faces, int32_t start, int32_t end, const prs_selection* selections,
+                                 int32_t selection_count, void (*add)(void* context, int32_t start, int32_t end),
+                                 void* context);
+    /* numbers gets the new number of every vertex of other. add is called for new vertices, in order, when Rust has
+       finished with the arrays. */
+    void prs_shape_merge_vertices(const prs_vertices* own, const prs_vertices* other, const prs_transform* to_own,
+                                  int32_t* numbers, void (*add)(void* context, const prs_vertex* vertex),
+                                  void* context);
+
+    /* The phases of an animation, of which times has the times. The first one returns where to insert another. */
+    int32_t prs_phases_place(const float* times, int32_t count, float time);
+    /* Returns how much of the phase to, instead of from, is shown. */
+    float prs_phases_mix(const float* times, int32_t count, float time, float base, int32_t* from, int32_t* to);
+    void prs_phases_show(prs_vec3* points, const prs_vec3* from, const prs_vec3* to, int32_t count, float t);
+
+    /* The levels of a Poseidon::LODShape. Shapes may be null; decals has a bit for every level to be avoided. */
+    typedef struct
+    {
+        const float* resolutions;
+        const void* const* shapes;
+        int32_t count;
+        uint32_t decals;
+    } prs_levels;
+
+    typedef bool (*prs_ask_level)(const void* context, int32_t level);
+
+    int32_t prs_levels_find(const prs_levels* levels, float resolution);      /* or -1 */
+    int32_t prs_levels_find_special(const prs_levels* levels, float special); /* or -1 */
+    int32_t prs_levels_find_by_square(const prs_levels* levels, float resolution2);
+    bool prs_levels_is_special(const prs_levels* levels, int32_t level, float special);
+    int32_t prs_levels_nearest_without(const prs_levels* levels, int32_t level, prs_ask_level has_property,
+                                       const void* context); /* or -1 */
+    /* How many of the first levels are not needed. is_needed may be null. */
+    int32_t prs_levels_too_fine(const float* resolutions, int32_t count, float sphere, float limit,
+                                prs_ask_level is_needed, const void* context);
+    /* The levels, or -1: geometry, memory, land contact, roadway, paths, hitpoints, geometry for views, for shots, for
+       the views of pilot, gunner, commander and cargo. */
+    void prs_levels_special(const float* resolutions, int32_t count, int32_t result[12]);
+    /* What stands in for missing geometry. */
+    void prs_levels_fill_in(int32_t levels[12], bool use_for_view, bool use_for_fire);
+    /* Null for levels that are drawn. The name is never freed. */
+    const char* prs_level_name(float resolution);
+
+    /* The largest square of a distance from the origin, or max. */
+    float prs_points_distance2(const prs_vec3* points, int32_t count, float max);
+    /* The same after moving the points. */
+    float prs_points_move_origin(prs_vec3* points, int32_t count, prs_vec3 origin, float max);
+    /* center is added first. */
+    void prs_points_transform(prs_vec3* points, int32_t count, prs_vec3 center, const prs_transform* transform);
+    void prs_box_around(const prs_vec3 (*boxes)[2], int32_t count, prs_vec3 result[2]);
+    prs_vec3 prs_box_move_to_center(const prs_vec3 corners[2], bool is_on_ground);
+
+    typedef struct
+    {
+        float mass, inv_mass;
+        prs_vec3 center;
+        prs_vec3 inv_inertia[3];
+    } prs_mass;
+
+    /* The masses are at the vertices. Vertices without one count as 0. */
+    void prs_shape_mass(const prs_vec3* points, int32_t point_count, const int16_t* vertices, int32_t vertex_count,
+                        const float* masses, int32_t mass_count, prs_mass* result);
+    prs_transform prs_proxy_frame(const prs_vec3 corners[3]);
+
+    void prs_armor(float armor, float* inverse, float* logarithm);
+    float prs_view_density(uint8_t alpha, float factor);
+    int32_t prs_map_type(const char* name, int32_t size); /* a Poseidon::MapType, or -1 */
+    bool prs_needs_animation(uint32_t any, uint32_t all);
+
+    typedef struct
+    {
+        float sphere;
+        int32_t faces, view_faces;
+        bool has_can_occlude, own_can_occlude, has_can_be_occluded;
+    } prs_occlusion_rules;
+
+    /* The results keep their value where no rule applies. */
+    void prs_occlusion(const prs_occlusion_rules* shape, bool* can_occlude, bool* can_be_occluded);
+
+    /* A Poseidon::TLVertexTable whose points and flags may be changed. */
+    typedef struct
+    {
+        prs_vec3* points;
+        const prs_screen_vertex* vertices;
+        uint32_t* flags;
+        int32_t count;
+    } prs_screen_table;
+
+    /* Offsets of faces, in bytes. */
+    typedef struct
+    {
+        int32_t start, end;
+    } prs_range;
+
+    /* Takes all faces, after add_vertex was called for every vertex that has to be appended. Rust has finished with all
+       arrays then. */
+    typedef void (*prs_set_faces)(void* context, const void* faces, int32_t size, int32_t count);
+
+    typedef struct
+    {
+        void* context;
+        prs_add_vertex add_vertex;
+        prs_set_faces set_faces;
+    } prs_clipped;
+
+    typedef struct
+    {
+        void* context;
+        void (*add_vertex)(void* context, const prs_vertex* vertex);
+        prs_set_faces set_faces;
+    } prs_laid;
+
+    /* The size of a square of the landscape and its inverse, how high to be above it, and its height at a point. */
+    typedef struct
+    {
+        float grid, inv_grid;
+        float y;
+        const prs_transform* to_world;
+        float (*surface)(const void* context, float x, float z);
+        const void* context;
+    } prs_ground;
+
+    /* Cuts faces at the planes, by the flags of their vertices, and leaves out those that show their back if cull is
+       set. The sections get their new places. */
+    void prs_faces_clip(const prs_faces* faces, const prs_screen_table* screen, const prs_frustum* frustum,
+                        prs_range* sections, int32_t section_count, uint32_t planes, bool cull,
+                        const prs_clipped* clipped);
+    /* Cuts faces that lie on the surface into pieces for every triangle of the landscape and moves these there, and
+       cuts all of them at the planes of the view. normals has the axes of the world in the view. */
+    void prs_faces_clip_to_ground(const prs_faces* faces, const prs_screen_table* screen, const prs_frustum* frustum,
+                                  prs_range* sections, int32_t section_count, const prs_ground* ground,
+                                  const prs_transform* to_view, const prs_vec3 normals[3], const prs_clipped* clipped);
+    /* The same for a whole shape in the world. All of its vertices are moved, by keep_height of their own height above
+       the ground. */
+    void prs_faces_lay_on_ground(const prs_faces* faces, const prs_vertex_arrays* vertices, const prs_ground* ground,
+                                 float keep_height, const prs_laid* laid);
+
+    /* Turns the faces of a shape into those of its shadow. */
+    void prs_faces_darken(const prs_faces* faces);
+    /* Disables the faces of a shadow that are not lit. light is a direction in the space of the shape. set_faces, which
+       may be null, gets the others. */
+    void prs_faces_choose_lit(const prs_faces* originals, const prs_vec3* points, int32_t point_count,
+                              const prs_faces* faces, prs_vec3 light, prs_set_faces set_faces, void* context);
+    /* cast finds the shadow of a point in the world. */
+    void prs_points_cast(const prs_vec3* points, prs_vec3* shadow, int32_t count, const prs_transform* to_world,
+                         const prs_transform* from_world, float height,
+                         void (*cast)(void* context, const prs_vec3* point, prs_vec3* shadow), void* context);
+    /* The bias of the first face of a shadow, and how much smaller that of each other face is. */
+    float prs_faces_bias(const prs_faces* faces, float* step);
+
+    /* Calls add for every row of faces with the same texture and flags. */
+    void prs_faces_rows(const prs_faces* faces, void (*add)(void* context, int32_t start, int32_t end), void* context);
+    void prs_points_turn_around(prs_vec3* points, int32_t count);
+    /* Flags of a face in a file: those of the engine and the material of its vertices. False if they are not valid. */
+    bool prs_file_face_flags(uint32_t flags, uint32_t* special, uint32_t* material);
+    uint32_t prs_file_vertex_flags(uint32_t point, uint32_t material);
+
     /* Pictures and text (G4). */
 
     /* Pictures. Formats are those of Poseidon::PixelFormat; what is not one of them counts as unknown. */

@@ -100,6 +100,15 @@ fn cut_polygon<T: Copy>(
     }
 }
 
+/// Whether a polygon that no plane cuts is outside. `None` if it is cut or needs a closer look.
+pub(crate) fn common_side<T: Copy>(corners: &[T], is_outside: impl Fn(T) -> bool) -> Option<bool> {
+    let (&first, others) = corners.split_first()?;
+    let outside = is_outside(first);
+    ((3..=MAX_CORNERS).contains(&corners.len())
+        && others.iter().all(|&corner| is_outside(corner) == outside))
+    .then_some(outside)
+}
+
 /// What has fewer than 3 corners is no polygon.
 fn at_least_3<T>(mut corners: Vec<T>) -> Vec<T> {
     if corners.len() < 3 {

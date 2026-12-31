@@ -17,6 +17,10 @@ mod light;
 mod math;
 mod mesh;
 mod scene;
+mod shape;
+mod shape_body;
+mod shape_load;
+mod shape_split;
 mod table;
 // Pictures and text (G4).
 mod image;
@@ -34,6 +38,10 @@ pub const OPS: &[Op] = &[
     mesh::MESH,
     light::LIGHT,
     table::TABLE,
+    shape::SHAPE,
+    shape_body::SHAPE_BODY,
+    shape_load::SHAPE_LOAD,
+    shape_split::SHAPE_SPLIT,
     // Pictures and text (G4).
     image::IMAGE,
     image::DDS,
