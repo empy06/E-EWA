@@ -5,7 +5,8 @@ for every step, and [STEP3.md](STEP3.md) how modules with state meet C++. This f
 threads, time, loss, and input from strangers.
 
 **State:** N0 is done: the checks of voice packets, the fake network, and the faults it found in the C++. N4 is ported,
-reviewed and merged. N1 and N2 are ported; their review found work to do first (N1: speed, N2: limits in the C++).
+reviewed and merged. N1 is ported, reviewed and merged. N2 is ported; limits are being added to the C++ before its
+review.
 
 ## What the 58,000 lines are
 
@@ -147,6 +148,25 @@ Each piece also has to pass, as before: the C++ unit tests with the switch on an
 0 DIFFERENT on three seeds, clippy and rustfmt, and the Windows build on GitHub.
 
 ## Known behaviour to keep
+
+N1, encoding of messages:
+- With the switch on, `CalculateError` stays in C++ (NetworkMsg.cpp), as do `EncodedMatrix3::DirectionUp` and
+  `Direction`, which it uses. `NetworkServer::CalculateError` calls it once per item, and a call into Rust costs more
+  than the comparison. The Rust version (`Field::error`, `prs_message_error`) is finished and compared by the message
+  ops. Step 5 moves the caller and then compares a whole message in one call.
+- The formats for decoding are kept between messages, in a cache that is used only from the main thread. All
+  decoding happens there (`NetworkManager::OnSimulate`); a cache that other threads use would need a lock.
+- `FLOAT_COMPRESSION` is defined only in NetworkMsg.cpp, so floats are always sent as 4 bytes while sizes count them
+  as compressed, and the size of "mostly" floats uses +127 where the encoder uses -127. Kept, as changing either
+  changes the protocol.
+- Values that cannot be read are 0 in Rust; C++ leaves what was in memory (`DIVERGENCE`).
+
+N4, services:
+- `cJSON_Parse` ignores what follows the first value; after a failed heartbeat the server still counts as
+  registered; the FNV start value in MultiplayerAuth.cpp lacks its last digit; in XML, `<>` skips to the next `>`.
+  All kept.
+- `atoi` out of range gives the Linux result everywhere; a double out of the range of int64 gives the smallest int64
+  (`DIVERGENCE`).
 
 To be filled by the porters. Problems that others in a game could exploit are reported to the coordinator and fixed
 in both languages soon after the port of the piece, before this file describes them.
