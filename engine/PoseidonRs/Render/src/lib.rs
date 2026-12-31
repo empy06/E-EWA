@@ -21,3 +21,6 @@ pub mod transform;
 pub mod image;
 pub mod text;
 pub mod texture;
+
+// The OpenGL backend (G5).
+pub mod gl;

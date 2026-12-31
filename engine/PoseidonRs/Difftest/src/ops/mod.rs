@@ -11,6 +11,7 @@ mod csv;
 mod detect;
 mod font;
 mod fs;
+mod gl33;
 mod input;
 mod lzss;
 mod p3d;
@@ -96,6 +97,11 @@ const FORMATS: &[Op] = &[
 
 pub fn all() -> impl Iterator<Item = &'static Op> {
     [FORMATS, audio::OPS, input::OPS, render::OPS].into_iter().flatten()
+}
+
+/// Ops of `PoseidonOracleGL33`, for which both sides are programs.
+pub fn gl33() -> impl Iterator<Item = &'static Op> {
+    gl33::OPS.iter()
 }
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {

@@ -22,13 +22,30 @@ Sizes are lines of C++, with headers.
 | **G3** Shapes | `Rendering/Shape` | 9,600 | `Render` | 3 |
 | **G5** OpenGL backend | `PoseidonGL33` | 10,700 | `Render` | 3 and 4 |
 
-G5 is split again when its turn comes: shaders and their constants; textures; state, queues and 2D;
-mesh buffers and shadow maps; window and start-up last.
+G5 has five parts, see [below](#the-opengl-backend). Its groundwork is done: what is bound
+(`GL33BindCache`), the trait `Gl`, and the check.
 
 **Merged so far:** G1, G2, G4, I1, I2, I3, S1, S2, S3.
 
 A round has at most three porters, and a piece goes in only after a reviewer who did not write it
 has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
+
+### The OpenGL backend
+
+| Part | C++ in `PoseidonGL33` | Rust | After |
+|---|---|---|---|
+| **A** Shaders and their constants | `EngineGL33_{Shaders,Material}` | `gl/shader` | – |
+| **B** Textures | `TextureGL33*`, `TextureBankGL33_*` | `gl/texture` | – |
+| **C** Buffers, render targets, shadow maps | `EngineGL33_{VertexBuffer,ShadowDepth,2DRendering}`, `GLVertexAttribLayouts` | `gl/buffer` | – |
+| **D** State, queues, 2D, drawing | `EngineGL33_{State,Queue,2D,DrawShared,Mesh,Draw}`, test patterns of `_Lifecycle` | `gl/draw` | A |
+| **E** Window and start-up | `EngineGL33`, the rest of `_Lifecycle`, `SDLEventWindow` | mostly stays C++ | all |
+
+- `Render/src/gl` has one `Backend` with a field for each part, and the `Device`: OpenGL behind the trait `Gl`, what
+  is bound, and the log. `Ffi/src/gl33` and `GL33.h` are the C interface, a file for each part.
+- C++ gets the one backend from `RustGL33()`. Rust calls OpenGL through the variables of glad, so it does not matter
+  when they are loaded. Both languages can call OpenGL while the parts move one after the other; binds of vertex
+  arrays and 2D textures always go through the `Device`.
+- Shader texts, log messages for people and the names of debug groups stay the same.
 
 ### Not in this step
 
@@ -95,12 +112,20 @@ Generated scripts reach long and odd sequences that no test author thinks of.
 | I1, I2, I3 | The whole state after every step, actions of all contexts, and for menus the prompts and what gets sent | The feel of real devices |
 | G1, G2, G3 | Numbers as bits, for generated scenes, cameras and suns, and the model fixtures | – |
 | G4 | Pixels and bytes, as in step 1; for text the position of every letter | Fonts of the game |
-| G5 | **The list of OpenGL calls** with arguments and uploaded data, by replacing the `glad_gl*` pointers | – |
-| G5 | The picture. The real `EngineGL33` runs on a virtual screen with Mesa's software renderer | Drivers of real graphics cards |
+| G5 | **The list of OpenGL calls** with arguments and uploaded data, of the whole real `EngineGL33` | – |
+| G5 | The picture. The real `EngineGL33` draws with Mesa's software renderer | Drivers of real graphics cards |
 
-The last row has been tried: on Linux with `xvfb-run`, an op that creates `EngineGL33`, a `Scene` and a
-`LightSun` draws the engine's test patterns, reads pixels back, counts replaced calls, gives the same result
-each time, and takes under half a second. The engine needs `GApp`, `GEngine` and `GScene` to exist first.
+**The list of OpenGL calls** works differently from other ops. `Difftest/oracle/gl33` is a program of its own,
+`PoseidonOracleGL33`, which is built twice: with `POSEIDON_USE_RUST` off and on. Both run the same script on a fake
+OpenGL (`FakeGL.hpp`), and `poseidon-difftest --gl33 <program off> --gl33-rust <program on>` compares what they
+wrote. So the C++ shells are checked too, and nothing has to be written twice. `Stage.hpp` has the engine and a
+scene; a run takes about 10 ms. The fake can fail like a driver does: compile and link errors, mapping, framebuffers,
+missing extensions, little memory. The dump also says whether an error was logged, because `--strict` ends
+the game then.
+
+**The picture** needs no screen: `SDL_VIDEODRIVER=offscreen` gives an OpenGL by Mesa. An op that creates
+`EngineGL33`, a `Scene` and a `LightSun`, draws the test patterns of the engine and reads pixels back takes half a
+second.
 
 What no check here can judge is a run with the real game data and a real sound and graphics card. After each
 round, `STATUS.md` names the commit to try and what to look and listen for.
@@ -120,6 +145,8 @@ These are in the original, so the port repeats them, except that Rust never writ
   DXT4 lack a `break`. The textures look right. (G4)
 - `EngineGL33::DrawPoly` (both versions in `EngineGL33_2D.cpp`) fills buffers for 32 corners before it checks
   the number, and clipping can add up to four. Nothing is hit today: every caller passes 3 or 4 corners. (G5)
+- The backend calls `glProgramParameteri` without asking whether the driver has it. Plain OpenGL 3.3 does not, and the
+  game crashes at the start. OpenGL 4.1 does. (G5)
 - `VoNJitterBuffer::pull` never drops a voice packet whose origin is not a whole number of frames away from the
   others. It plays silence from then on, or, without a source, `drainDecodedOnly` does not end. The game itself
   never sends such a packet. Fix it before games with strangers, at the latest with step 4: drop what lies

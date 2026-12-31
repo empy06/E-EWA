@@ -58,22 +58,28 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 - The same with commit `863db8be`, which has input and the first part of graphics in Rust: terrain,
   soldiers, weapons and shadows look right. Walking, sprinting, turning with the mouse and shooting
   measure the same as before.
-
 - The same with commit `6838067`, which adds sound, clipping and light in Rust, against a C++ build of the same
   commit. Sound was written to files and measured, not listened to: single shots within 2 dB, balance within 1 dB,
   engine loop, music and fades within 0.5 dB; pause, minimise, save and load, a change of the output device, and
   quitting during gunfire behave the same. Light at night, dusk and dawn is the same, and no holes were seen close
   up. Speed with twelve soldiers: 155 frames per second in C++ and 149 in Rust, where single runs range from 133
   to 169; two other scenes show no clear difference.
+- The same with commit `f6de41c`, which adds pictures and text, compared with a build without Rust: pictures of
+  all kinds, text in eight languages with both kinds of fonts, briefings, and nine places on three islands are the
+  same to the pixel, except for what moves. Speed is the same within what single runs differ: twelve soldiers 135
+  pictures per second against 138 in C++. One difference was found, and is fixed since: for damaged textures Rust
+  logged an error where C++ does not.
 
 ## To try next
 
-What is still open in commit `6838067`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52937365748):
+What is still open in commit `f6de41c`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52946372065):
 
 - **Listen to it:** clicks, gaps, and whether close sounds are missing in a firefight. Measuring does not
   show all of that.
 - Echo in forests, towns and mountains; voices on the radio; the preview of the volumes and the test of the
   microphone in the options.
+- Names over soldiers and other text in the world; faces and flags of players (JPG files); textures of mods in
+  DDS, PNG or TGA files; the screens of the options and the editor.
 - Fog; Alt+Tab to another program.
 
 ## Windows builds

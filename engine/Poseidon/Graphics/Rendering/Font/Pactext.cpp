@@ -1895,7 +1895,11 @@ bool TextureSourcePac::Init(const char* name, PacLevelMem* mips, int maxMips)
     }
     if (!ok)
     {
-        Fail("Texture init failed.");
+        // Logged only if the size of a level is impossible, not for other damage.
+        if (header.levels_seen > 0)
+        {
+            Fail("Texture init failed.");
+        }
         return false;
     }
     _isPaa = header.is_paa;

@@ -1,4 +1,5 @@
 #include <PoseidonGL33/GL33BindCache.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <glad/gl.h>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/RuntimeChecks.hpp>
@@ -7,6 +8,65 @@ namespace Poseidon
 {
 namespace GL33Bind
 {
+
+#if POSEIDON_USE_RUST
+
+void Vao(unsigned int vao)
+{
+    prs_gl33_bind_array(RustGL33(), vao);
+}
+
+void Tex2D(int unit, unsigned int tex)
+{
+    prs_gl33_bind_texture(RustGL33(), unit, tex);
+}
+
+void ActiveUnit(int unit)
+{
+    prs_gl33_activate_unit(RustGL33(), unit);
+}
+
+void OnVaoDeleted(unsigned int vao)
+{
+    prs_gl33_array_deleted(RustGL33(), vao);
+}
+
+void OnTexDeleted(unsigned int tex)
+{
+    prs_gl33_texture_deleted(RustGL33(), tex);
+}
+
+void Invalidate()
+{
+    prs_gl33_invalidate_bindings(RustGL33());
+}
+
+bool IsTexBound(int unit, unsigned int tex)
+{
+    return prs_gl33_is_texture_bound(RustGL33(), unit, tex);
+}
+
+unsigned long long VaoRequests()
+{
+    return prs_gl33_bind_counts(RustGL33()).array_requests;
+}
+
+unsigned long long VaoBinds()
+{
+    return prs_gl33_bind_counts(RustGL33()).array_binds;
+}
+
+unsigned long long TexRequests()
+{
+    return prs_gl33_bind_counts(RustGL33()).texture_requests;
+}
+
+unsigned long long TexBinds()
+{
+    return prs_gl33_bind_counts(RustGL33()).texture_binds;
+}
+
+#else
 
 namespace
 {
@@ -99,10 +159,24 @@ void Invalidate()
     g_activeUnit = -1;
 }
 
-unsigned long long VaoRequests() { return g_vaoReq; }
-unsigned long long VaoBinds() { return g_vaoBind; }
-unsigned long long TexRequests() { return g_texReq; }
-unsigned long long TexBinds() { return g_texBind; }
+unsigned long long VaoRequests()
+{
+    return g_vaoReq;
+}
+unsigned long long VaoBinds()
+{
+    return g_vaoBind;
+}
+unsigned long long TexRequests()
+{
+    return g_texReq;
+}
+unsigned long long TexBinds()
+{
+    return g_texBind;
+}
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace GL33Bind
 } // namespace Poseidon
