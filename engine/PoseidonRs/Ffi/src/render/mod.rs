@@ -11,6 +11,7 @@ mod window;
 
 // Pictures and text (G4).
 mod image;
+mod text;
 mod texture;
 
 pub use frame::*;
@@ -21,4 +22,5 @@ pub use window::*;
 
 // Pictures and text (G4).
 pub use image::*;
+pub use text::*;
 pub use texture::*;

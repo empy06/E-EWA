@@ -15,6 +15,7 @@ mod sizes;
 
 // Pictures and text (G4).
 mod image;
+mod text;
 mod texture;
 mod texture_names;
 
@@ -34,6 +35,8 @@ pub const OPS: &[Op] = &[
     texture::PIXELS,
     texture_names::NAMES,
     texture_names::PICTURES,
+    text::TEXT,
+    text::FONT_NAMES,
 ];
 
 /// Reads a script, or writes one: with `recorded`, every number asked for is made up and kept.

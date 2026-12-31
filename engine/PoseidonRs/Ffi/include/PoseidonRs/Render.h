@@ -256,6 +256,91 @@ extern "C"
     /* memory must have room for as many pixels of the PacFormat. False if the format is not supported. */
     bool prs_picture_to_texture(const uint8_t* rgba, size_t size, uint8_t format, uint8_t* memory);
 
+    /* Text. Picture fonts have one byte per character. */
+
+    /* The number of the prefix for the name of a font, or -1. */
+    int32_t prs_text_font(const char* name, size_t size, const prs_render_text* prefixes, size_t count);
+    /* Reply: the files that can be the font, the best one first. */
+    void prs_text_font_paths(const char* path, size_t size, prs_write_fn write, void* context);
+
+    /* A character of a font: its size, and where it is in its texture. */
+    typedef struct
+    {
+        int32_t width, height, x, y, texture_width, texture_height;
+    } prs_text_glyph;
+
+    typedef struct
+    {
+        int32_t width, height;
+        int32_t text_height; /* of the part of the screen for text */
+        float top_fov, left_fov;
+    } prs_text_screen;
+
+    typedef struct
+    {
+        int32_t glyph; /* -1 if nothing is to be drawn */
+        float advance; /* to the next character, but only if this one has a texture */
+        float width, height;
+        float left, top, right, bottom; /* in pixels of the texture */
+    } prs_text_letter;
+
+    /* Reply: an array of prs_text_letter. */
+    void prs_text_layout(const prs_text_glyph* glyphs, size_t count, const char* text, size_t size,
+                         const prs_text_screen* screen, float font_height, float text_size, prs_write_fn write,
+                         void* context);
+    /* In pixels. scale is for the width. */
+    float prs_text_width(const prs_text_glyph* glyphs, size_t count, const char* text, size_t size, float scale);
+
+    /* A text in the world, and the part of it that may be seen: left, top, right and bottom, in heights of the
+       font. */
+    typedef struct
+    {
+        float up[3], direction[3];
+        float window[4];
+    } prs_text_plane;
+
+    typedef struct
+    {
+        int32_t index; /* of the glyph or quad */
+        float position[3];
+        float corners[4][3];            /* from position: at the top left and right, at the bottom left and right */
+        float left, top, right, bottom; /* in the texture; in pixels for picture fonts */
+    } prs_text_space_letter;
+
+    /* Reply: an array of prs_text_space_letter. */
+    void prs_text_space_layout(const prs_text_glyph* glyphs, size_t count, int32_t max_height, const char* text,
+                               size_t size, const float start[3], const prs_text_plane* plane, prs_write_fn write,
+                               void* context);
+    /* In heights of the font. */
+    float prs_text_space_width(const prs_text_glyph* glyphs, size_t count, int32_t max_height, const char* text,
+                               size_t size);
+
+    typedef struct
+    {
+        int32_t width, height; /* of the screen */
+        float left, top;       /* of the camera */
+        /* From the world to the camera and back: the axes x, y and z and the position. */
+        float inverse[4][3], transform[4][3];
+    } prs_text_view;
+
+    /* Pixels of the screen for each pixel of the font. up is the height of a line. */
+    float prs_text_space_scale(const prs_text_view* view, float distance, float up, int32_t max_height);
+    /* Moves position to a whole pixel of the screen. */
+    void prs_text_snap(const prs_text_view* view, float position[3]);
+
+    /* The same members as Poseidon::ui::GlyphQuad. */
+    typedef struct
+    {
+        float x, y, width, height;
+        float left, top, right, bottom;
+        int32_t page;
+    } prs_text_quad;
+
+    /* Cuts off what cannot be seen. scale makes heights of the font out of pixels. Reply: an array of
+       prs_text_space_letter without position. */
+    void prs_text_clip(const prs_text_quad* quads, size_t count, float scale, const prs_text_plane* plane,
+                       prs_write_fn write, void* context);
+
 #ifdef __cplusplus
 }
 #endif
