@@ -4,6 +4,9 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -82,6 +85,18 @@ TexMaterial::TexMaterial(const char* name)
 
 void TexMaterial::Combine(TLMaterial& dst, const TLMaterial& src)
 {
+#if POSEIDON_USE_RUST
+    const prs_texture_material own = {Rust::Same(_emmisive),      Rust::Same(_ambient),  Rust::Same(_diffuse),
+                                      Rust::Same(_forcedDiffuse), Rust::Same(_specular), _specularPower};
+    const prs_material both = prs_material_combine(&own, Rust::Same(&src), Rust::Same(GEngine->GetAccomodateEye()));
+    dst.emmisive = Rust::Same(both.emissive);
+    dst.ambient = Rust::Same(both.ambient);
+    dst.diffuse = Rust::Same(both.diffuse);
+    dst.specular = Rust::Same(both.specular);
+    dst.forcedDiffuse = Rust::Same(both.forced_diffuse);
+    dst.specFlags = both.flags;
+    dst.specularPower = both.specular_power;
+#else
     dst.ambient = src.ambient * _ambient;
     dst.diffuse = src.diffuse * _diffuse;
     dst.forcedDiffuse = src.forcedDiffuse * _forcedDiffuse;
@@ -95,6 +110,7 @@ void TexMaterial::Combine(TLMaterial& dst, const TLMaterial& src)
     dst.specularPower = (int)(src.specularPower + _specularPower);
     dst.emmisive = src.emmisive + _emmisive * accom;
     dst.specFlags = src.specFlags;
+#endif
 }
 
 TexMaterialBank::TexMaterialBank() = default;

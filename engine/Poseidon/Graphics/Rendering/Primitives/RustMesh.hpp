@@ -8,6 +8,7 @@
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <Poseidon/Graphics/Rendering/Primitives/Poly.hpp>
 #include <Poseidon/World/Entities/Vehicles/Plane.hpp>
+#include <Poseidon/World/Scene/Camera/Camera.hpp>
 
 #include <cstddef>
 #include <type_traits>
@@ -63,6 +64,12 @@ inline prs_vertices Vertices(const VertexTable& mesh)
         return {};
     }
     return {Same(&mesh.Pos(0)), Same(&mesh.Norm(0)), nullptr, Same(&mesh.UV(0)), count};
+}
+
+inline prs_frustum Frustum(const Camera& camera)
+{
+    return {
+        camera.ClipNear(), camera.ClipFar(), {Same(camera.UserClipDir()), camera.UserClipVal()}, camera.IsUserClip()};
 }
 
 } // namespace Poseidon::Rust

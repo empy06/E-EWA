@@ -15,5 +15,7 @@ pub use pass::*;
 pub use shadow::*;
 pub use window::*;
 
+mod light;
 mod mesh;
+pub use light::*;
 pub use mesh::*;

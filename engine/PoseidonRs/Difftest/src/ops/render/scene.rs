@@ -1,6 +1,6 @@
 //! Counterpart of `render_scene.hpp`.
 
-use poseidon_core::math::{round_down, Plane};
+use poseidon_core::math::{round, round_down, Plane};
 use poseidon_render::mesh::Frustum;
 
 use super::math::vector;
@@ -49,5 +49,32 @@ impl Landscape {
         } else {
             y10 + (y01 - y11) - (y10 - y11) * dx - (y01 - y11) * dz
         }
+    }
+}
+
+/// `FogFunction`, linear.
+pub struct FogTable {
+    start2: f32,
+    divisor: f32,
+    fog: [u8; 256],
+}
+
+impl FogTable {
+    pub fn new(script: &mut Script) -> Self {
+        let start = script.float(0.0, 20.0);
+        let end = start + script.float(5.0, 40.0);
+        let (start2, end2) = (start * start, end * end);
+        let mut fog = std::array::from_fn(|i| {
+            let part = i as f32 * (1.0 / 255.0);
+            let distance = (part * (end2 - start2) + start2).sqrt();
+            round((distance - start) * (1.0 / (end - start)) * 256.0).clamp(0, 255) as u8
+        });
+        fog[255] = 255;
+        Self { start2, divisor: 255.0 / (end2 - start2), fog }
+    }
+
+    pub fn at(&self, distance2: f32) -> i32 {
+        let index = round_down((distance2 - self.start2) * self.divisor);
+        self.fog[index.clamp(0, 255) as usize].into()
     }
 }

@@ -26,6 +26,12 @@
 #include <Poseidon/Foundation/Memory/MemAlloc.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+
+#include <algorithm>
+#include <vector>
+#endif
 
 namespace Poseidon
 {
@@ -120,6 +126,10 @@ int TLVertexTable::AddPos()
 
 void TLVertexTable::DoTransformPoints(const VertexTable& src, const Matrix4& posView, int beg, int end)
 {
+#if POSEIDON_USE_RUST
+    prs_transform_points(Rust::Same(_posTrans.Data() + beg), Rust::Same(src._pos.Data() + beg), end - beg,
+                         Rust::Same(&posView));
+#else
     // this is the most common case
     // simple mesh with no decal polygons
 
@@ -139,6 +149,7 @@ void TLVertexTable::DoTransformPoints(const VertexTable& src, const Matrix4& pos
             (*d++).SetMultiply(posView, *s++);
         }
     }
+#endif
 }
 
 void TLVertexTable::DoTransformPoints(const IAnimator* anim, const Shape& src, const Matrix4& posView)
@@ -192,6 +203,13 @@ void TLVertexTable::DoTransformPoints(const IAnimator* anim, const Shape& src, c
     _posTrans.Realloc(src._pos.Size());
     _posTrans.Resize(src._pos.Size());
 
+#if POSEIDON_USE_RUST
+    // Without decals no camera is needed.
+    const Camera* camera = GLOB_SCENE ? GLOB_SCENE->GetCamera() : nullptr;
+    prs_transform_decals(Rust::Same(_posTrans.Data()), Rust::Same(src._pos.Data()), _posTrans.Size(), src._clip.Data(),
+                         src._clip.Size(), _orHints, _andHints, Rust::Same(&posView),
+                         Rust::Same(camera ? &camera->ScaleMatrix() : &MIdentity));
+#else
     if ((_orHints & ClipDecalMask) == ClipDecalVertical && (_andHints & ClipDecalMask) == ClipDecalVertical)
     {
         // second quite often - whole object is vertical decal (used for trees)
@@ -272,6 +290,7 @@ void TLVertexTable::DoTransformPoints(const IAnimator* anim, const Shape& src, c
             }
         }
     }
+#endif
 }
 
 inline void VerifyClip(TLVertex* d, float minX, float maxX, float minY, float maxY)
@@ -284,6 +303,20 @@ inline void VerifyClip(TLVertex* d, float minX, float maxX, float minY, float ma
 
 void TLVertexTable::DoPerspective(const Camera& camera, ClipFlags clip)
 {
+#if POSEIDON_USE_RUST
+    const prs_screen_limits limits = {static_cast<float>(GEngine->MinSatX()), static_cast<float>(GEngine->MaxSatX()),
+                                      static_cast<float>(GEngine->MinSatY()), static_cast<float>(GEngine->MaxSatY())};
+    prs_transform projection = *Rust::Same(&camera.Projection());
+    if (!GEngine->CanZBias() && GEngine->GetBias() > 0)
+    {
+        float zMult = 1, zAdd = 0;
+        GEngine->GetZCoefs(zAdd, zMult);
+        projection = prs_bias_projection(&projection, zAdd, zMult);
+    }
+    // Many meshes are not clipped at all.
+    prs_project_points(reinterpret_cast<prs_screen_vertex*>(_vert.Data()), Rust::Same(_posTrans.Data()),
+                       (clip & ClipAll) != 0 ? _clip.Data() : nullptr, _posTrans.Size(), &projection, &limits);
+#else
 #if USE_QUADS
     if (_useQuads)
     {
@@ -379,6 +412,7 @@ void TLVertexTable::DoPerspective(const Camera& camera, ClipFlags clip)
             }
         }
     }
+#endif
 }
 
 // Constant-fog gating splits cleanly across categories:
@@ -425,9 +459,88 @@ inline PackedColor PackedColor255(ColorVal color, int a = 255)
     return PackedColor((a << 24) | (r << 16) | (g << 8) | b);
 }
 
+#if POSEIDON_USE_RUST
+// The vertices from beg to end. The camera is only needed where the distance counts.
+static prs_lit_table LitTable(TLVertexTable& table, const ClipFlags* flags, const VertexTable& mesh, int beg, int end,
+                              const Camera* camera = nullptr)
+{
+    if (end <= beg)
+    {
+        return {};
+    }
+    prs_lit_table lit = {reinterpret_cast<prs_screen_vertex*>(table.VertexData() + beg),
+                         Rust::Same(&table.TransPos(0) + beg),
+                         end - beg,
+                         Rust::Vertices(mesh),
+                         {}};
+    prs_vertices& source = lit.source;
+    source.count = std::min(source.count, end) - beg;
+    source.positions += beg;
+    source.normals += beg;
+    source.uvs += beg;
+    source.flags = flags + beg;
+    if (camera)
+    {
+        const Matrix4& invScale = camera->InvScaleMatrix();
+        lit.inv_scale[0] = invScale(0, 0);
+        lit.inv_scale[1] = invScale(1, 1);
+    }
+    return lit;
+}
+
+template <int (Scene::*At)(float) const>
+static prs_fog Fog()
+{
+    return {GScene->GetConstantFog(), [](const void* scene, float distance2) -> int32_t
+            { return (static_cast<const Scene*>(scene)->*At)(distance2); }, GScene};
+}
+
+static prs_sun_light SunLight(const LightSun& sun)
+{
+    return {Rust::Same(sun.Direction()), Rust::Same(sun.Diffuse()), Rust::Same(sun.Ambient())};
+}
+
+static std::vector<prs_lamp> Lamps(const LightList& lights)
+{
+    std::vector<prs_lamp> lamps;
+    lamps.reserve(lights.Size());
+    for (int i = 0; i < lights.Size(); i++)
+    {
+        lamps.push_back(Rust::Lamp(*lights[i]));
+    }
+    return lamps;
+}
+
+static prs_screen Screen()
+{
+    return {GEngine->Width(), GEngine->Height(), GScene->GetCamera()->InvLeft()};
+}
+#endif
+
 void TLVertexTable::DoMaterialLightingP(const TLMaterial& mat, const Matrix4& worldToModel, const LightList& lights,
                                         const VertexTable& mesh, int beg, int end)
 {
+#if POSEIDON_USE_RUST
+    if (end <= beg)
+    {
+        return;
+    }
+    LightSun* sun = GScene->MainLight();
+    const std::vector<prs_lamp> lamps = Lamps(lights);
+    const prs_lighting lighting = {SunLight(*sun), sun->NightEffect(), lamps.data(), static_cast<int>(lamps.size())};
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, beg, end, GScene->GetCamera());
+    const prs_fog fog = Fog<&Scene::Fog8>();
+    prs_light_material(&table, &lighting, &fog, Rust::Same(&mat), Rust::Same(&worldToModel),
+                       GScene->GetConstantColor().A());
+
+    // Others ask the sun for its last material.
+    TLMaterial sunlit = mat;
+    if (mat.specFlags & DisableSun)
+    {
+        sunlit.ambient = sunlit.diffuse = sunlit.forcedDiffuse = HBlack;
+    }
+    sun->SetMaterial(sunlit);
+#else
     if (end <= beg)
     {
         return; // safety: nothing to light
@@ -663,10 +776,17 @@ void TLVertexTable::DoMaterialLightingP(const TLMaterial& mat, const Matrix4& wo
             // alpha is assumed 1 - this is always true for normal lighting
         }
     }
+#endif
 }
 
 void TLVertexTable::DoSkyLighting(const VertexTable& mesh, int spec)
 {
+#if POSEIDON_USE_RUST
+    const LightSun* sun = GScene->MainLight();
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, NVertex());
+    prs_light_sky(&table, Rust::Same(sun->SunDirection()), Rust::Same(sun->SunSkyColor()), Rust::Same(sun->SkyColor()),
+                  Rust::Same(GEngine->GetAccomodateEye()));
+#else
     LightSun* sun = GScene->MainLight();
     Vector3Val sunDir = sun->SunDirection();
     int i;
@@ -699,10 +819,19 @@ void TLVertexTable::DoSkyLighting(const VertexTable& mesh, int spec)
         v.specular = PackedBlack;
         v.t0 = tex[i];
     }
+#endif
 }
 
 void TLVertexTable::DoStarLighting(const Matrix4& worldToModel, const VertexTable& mesh, int spec)
 {
+#if POSEIDON_USE_RUST
+    const LightSun* sun = GScene->MainLight();
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, NVertex());
+    const prs_screen screen = Screen();
+    prs_light_stars(&table, Rust::Same(sun->Direction()), Rust::Same(&worldToModel),
+                    GScene->GetLandscape()->SkyThrough(), sun->StarsVisibility(), &screen,
+                    Rust::Same(GEngine->GetAccomodateEye()));
+#else
     LightSun* sun = GScene->MainLight();
     int i;
     Landscape* land = GScene->GetLandscape();
@@ -756,10 +885,17 @@ void TLVertexTable::DoStarLighting(const Matrix4& worldToModel, const VertexTabl
         v.specular = PackedBlack;
         v.t0 = tex[i];
     }
+#endif
 }
 
 void TLVertexTable::DoLineLighting(const VertexTable& mesh, int spec)
 {
+#if POSEIDON_USE_RUST
+    PoseidonAssert((GetAndHints() & ClipLightMask) == ClipLightLine);
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, NVertex(), GScene->GetCamera());
+    const prs_screen screen = Screen();
+    prs_light_lines(&table, &screen, Rust::Same(GScene->GetConstantColor()), Rust::Same(GEngine->GetAccomodateEye()));
+#else
     int i;
     Matrix4Val invScale = GScene->GetCamera()->InvScaleMatrix();
     // common alpha correction
@@ -797,10 +933,27 @@ void TLVertexTable::DoLineLighting(const VertexTable& mesh, int spec)
         v.specular = PackedBlack;
         v.t0 = tex[i];
     }
+#endif
 }
 
 void TLVertexTable::DoCloudLighting(const VertexTable& mesh, int spec)
 {
+#if POSEIDON_USE_RUST
+    PoseidonAssert((GetAndHints() & ClipFogMask) == ClipFogSky);
+    const Landscape* land = GLandscape;
+    LightSun* sun = GScene->MainLight();
+    ColorVal accom = GEngine->GetAccomodateEye();
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, NVertex(), GScene->GetCamera());
+    const prs_sun_light light = SunLight(*sun);
+    const prs_fog fog = Fog<&Scene::SkyFog8>();
+    prs_light_clouds(&table, &light, &fog, land ? land->CloudsBrightness() : 1, land ? land->CloudsAlpha() : 1,
+                     Rust::Same(accom), spec);
+
+    // Others ask the sun for its last material.
+    TLMaterial mat;
+    CreateMaterialNormal(mat, accom);
+    sun->SetMaterial(mat);
+#else
     Landscape* land = GLandscape;
     Matrix4Val invScale = GScene->GetCamera()->InvScaleMatrix();
     LightSun* sun = GScene->MainLight();
@@ -863,10 +1016,16 @@ void TLVertexTable::DoCloudLighting(const VertexTable& mesh, int spec)
             v.t0 = tex[i];
         }
     }
+#endif
 }
 
 void TLVertexTable::DoShadowLighting(const VertexTable& mesh, int spec)
 {
+#if POSEIDON_USE_RUST
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, NVertex(), GScene->GetCamera());
+    const prs_fog fog = Fog<&Scene::ShadowFog8>();
+    prs_light_shadow(&table, &fog, GEngine->GetShadowFactor());
+#else
     Matrix4Val invScale = GScene->GetCamera()->InvScaleMatrix();
     // shadows need not be lighted
     int shadowFactorI = GEngine->GetShadowFactor();
@@ -886,10 +1045,21 @@ void TLVertexTable::DoShadowLighting(const VertexTable& mesh, int spec)
         v.specular = PackedBlack;
         v.t0 = tex[i];
     }
+#endif
 }
 
 void TLVertexTable::DoLightLighting(const VertexTable& mesh, int spec)
 {
+#if POSEIDON_USE_RUST
+    Color accom = GEngine->GetAccomodateEye();
+    if (spec & IsColored)
+    {
+        accom = accom * GScene->GetConstantColor();
+    }
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, NVertex(), GScene->GetCamera());
+    const prs_fog fog = Fog<&Scene::Fog8>();
+    prs_light_beams(&table, &fog, GScene->MainLight()->NightEffect(), Rust::Same(accom));
+#else
     float addLightsFactor = GScene->MainLight()->NightEffect();
     Matrix4Val invScale = GScene->GetCamera()->InvScaleMatrix();
     int i;
@@ -923,12 +1093,27 @@ void TLVertexTable::DoLightLighting(const VertexTable& mesh, int spec)
         v.specular = PackedBlack;
         v.t0 = tex[i];
     }
+#endif
 }
 
 void TLVertexTable::DoLightingColorized(const LightList& lights,
                                         const PackedColor* colors, // color array
                                         const VertexTable& mesh, int spec)
 {
+#if POSEIDON_USE_RUST
+    ColorVal accom = GEngine->GetAccomodateEye();
+    LightSun* sun = GScene->MainLight();
+    const std::vector<prs_lamp> lamps = Lamps(lights);
+    const prs_lighting lighting = {SunLight(*sun), sun->NightEffect(), lamps.data(), static_cast<int>(lamps.size())};
+    const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, NVertex(), GScene->GetCamera());
+    const prs_fog fog = Fog<&Scene::Fog8>();
+    prs_light_ground(&table, &lighting, &fog, reinterpret_cast<const uint32_t*>(colors), Rust::Same(accom), spec);
+
+    // Others ask the sun for its last material.
+    TLMaterial mat;
+    CreateMaterialNormal(mat, HWhite * accom);
+    sun->SetMaterial(mat);
+#else
     const int size = NVertex();
 
     ColorVal accom = GEngine->GetAccomodateEye();
@@ -1005,6 +1190,7 @@ void TLVertexTable::DoLightingColorized(const LightList& lights,
         v.t1.u = uv.u * 32;
         v.t1.v = uv.v * 32;
     }
+#endif
 }
 
 void TLVertexTable::DoLighting(const IAnimator* matSource, const Matrix4& worldToModel, const LightList& lights,
@@ -1121,6 +1307,17 @@ void TLVertexTable::DoLighting(const IAnimator* matSource, const Matrix4& worldT
             }
             accom.SetA(1);
 
+#if POSEIDON_USE_RUST
+            const prs_color objects[] = {Rust::Same(sun->SunObjectColor()), Rust::Same(sun->SunHaloObjectColor()),
+                                         Rust::Same(sun->MoonObjectColor()), Rust::Same(sun->MoonHaloObjectColor())};
+            const float clear = land ? land->SkyThrough() : 0;
+            const prs_lit_table table = LitTable(*this, _clip.Data(), mesh, 0, size);
+            for (int unknown = prs_light_sky_objects(&table, objects, land ? &clear : nullptr, Rust::Same(accom));
+                 unknown > 0; unknown--)
+            {
+                Fail("Invalid light mask");
+            }
+#else
             // special (sun or moon) lighting
             const UVPair* tex = mesh._tex.Data();
             for (int i = 0; i < size; i++)
@@ -1159,6 +1356,7 @@ void TLVertexTable::DoLighting(const IAnimator* matSource, const Matrix4& worldT
                 v.specular = PackedBlack;
                 v.t0 = tex[i];
             }
+#endif
         }
     }
 }
@@ -1221,6 +1419,11 @@ ClipFlags NeedsClipping(const Matrix4& transform, const Camera& camera, Vector3V
 
 ClipFlags TLVertexTable::CheckClipping(const Camera& camera, ClipFlags mask, ClipFlags& andClip)
 {
+#if POSEIDON_USE_RUST
+    const prs_frustum frustum = Rust::Frustum(camera);
+    return prs_check_clipping(Rust::Same(_posTrans.Data()), _posTrans.Size(), _clip.Data(), _clip.Size(), &frustum,
+                              mask, &andClip);
+#else
     int size = _clip.Size();
 #if STATS
     static int Done, Skipped;
@@ -1311,12 +1514,16 @@ ClipFlags TLVertexTable::CheckClipping(const Camera& camera, ClipFlags mask, Cli
 #endif
         return orClip;
     }
+#endif
 }
 
 TLMaterial::TLMaterial() : specular(HBlack), specularPower(0) {}
 
 bool TLMaterial::IsEqual(const TLMaterial& src) const
 {
+#if POSEIDON_USE_RUST
+    return prs_material_is_like(Rust::Same(this), Rust::Same(&src));
+#else
     if (specFlags != src.specFlags)
     {
         return false;
@@ -1408,6 +1615,7 @@ bool TLMaterial::IsEqual(const TLMaterial& src) const
     }
 
     return true;
+#endif
 }
 
 void CreateMaterialNormal(TLMaterial& mat, ColorVal col)
@@ -1447,6 +1655,15 @@ inline Color ModulateRGB(Color col, float f)
 
 void CreateMaterial(TLMaterial& mat, ColorVal col, int type)
 {
+#if POSEIDON_USE_RUST
+    prs_material material;
+    prs_material_of_kind(Rust::Same(col), type, &material);
+    mat.emmisive = Rust::Same(material.emissive);
+    mat.ambient = Rust::Same(material.ambient);
+    mat.diffuse = Rust::Same(material.diffuse);
+    mat.forcedDiffuse = Rust::Same(material.forced_diffuse);
+    mat.specFlags = material.flags;
+#else
     if (type == 0)
     {
 // most common case
@@ -1510,5 +1727,6 @@ void CreateMaterial(TLMaterial& mat, ColorVal col, int type)
 #endif
             break;
     }
+#endif
 }
 } // namespace Poseidon

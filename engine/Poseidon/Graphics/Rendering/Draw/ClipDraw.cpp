@@ -101,10 +101,7 @@ class Cut
     // Returns false if the polygon stays as it is.
     bool Clip(PolyVertices& poly, const Camera& camera, ClipFlags planes, bool byPosition)
     {
-        const prs_frustum frustum = {camera.ClipNear(),
-                                     camera.ClipFar(),
-                                     {Rust::Same(camera.UserClipDir()), camera.UserClipVal()},
-                                     camera.IsUserClip()};
+        const prs_frustum frustum = Rust::Frustum(camera);
         prs_new_polygon result = {};
         if (!prs_polygon_clip(&table, &corners, &frustum, planes, byPosition, Add, &_mesh, &result))
         {

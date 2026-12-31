@@ -17,6 +17,17 @@ pub const LAND_ON: u32 = 0x100;
 pub const LAND_UNDER: u32 = 0x200;
 pub const LAND_ABOVE: u32 = 0x400;
 
+/// How the vertex is moved: like the others, facing the camera, or facing it but upright.
+pub const DECAL_MASK: u32 = 0x3000;
+pub const DECAL: u32 = 0x1000;
+pub const DECAL_VERTICAL: u32 = 0x2000;
+
+pub const LIGHT_MASK: u32 = 0xf_0000;
+pub const LIGHT_SUN: u32 = 0x3_0000;
+pub const LIGHT_SUN_HALO: u32 = 0x4_0000;
+pub const LIGHT_MOON: u32 = 0x5_0000;
+pub const LIGHT_MOON_HALO: u32 = 0x6_0000;
+
 /// The material, or the brightness of a star.
 pub const USER_MASK: u32 = 0xff0_0000;
 pub const USER_STEP: u32 = 0x10_0000;

@@ -12,4 +12,7 @@ pub mod pass;
 pub mod shadow;
 pub mod window;
 
+pub mod detail;
+pub mod light;
 pub mod mesh;
+pub mod transform;

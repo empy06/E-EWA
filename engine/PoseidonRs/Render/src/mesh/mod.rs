@@ -57,7 +57,7 @@ pub struct ScreenVertex {
 }
 
 /// The element that a corner refers to.
-fn at<T: Copy + Default>(elements: &[T], corner: i32) -> T {
+pub(crate) fn at<T: Copy + Default>(elements: &[T], corner: i32) -> T {
     // DIVERGENCE: C++ reads memory outside of the array for a corner that does not exist.
     usize::try_from(corner).ok().and_then(|i| elements.get(i).copied()).unwrap_or_default()
 }

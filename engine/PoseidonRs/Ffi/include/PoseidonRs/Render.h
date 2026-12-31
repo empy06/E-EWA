@@ -319,6 +319,154 @@ extern "C"
     /* Replaces numbers of faces by their positions in component, or -1. */
     void prs_faces_in_component(const int16_t* component, int32_t component_count, int16_t* faces, int32_t count);
 
+    /* Light, and whole tables of vertices. */
+
+    typedef struct
+    {
+        float r, g, b, a;
+    } prs_color;
+
+    typedef struct
+    {
+        prs_vec3 direction, shadow_direction, moon_direction, moon_up;
+        prs_vec3 stars[3]; /* aside, up, direction */
+        prs_color full, ambient, color, object, halo, moon_object, moon_halo, sky, sky_around;
+        float moon_phase, night, stars_visible;
+    } prs_sun;
+
+    /* Times are parts of a year and of a day. */
+    void prs_sun_new(float latitude, float time_in_year, float time_of_day, prs_sun* result);
+
+    typedef struct
+    {
+        prs_color emissive, ambient, diffuse, specular, forced_diffuse;
+        uint32_t flags;
+        int32_t specular_power;
+    } prs_material;
+
+    typedef struct
+    {
+        prs_color emissive, ambient, diffuse, forced_diffuse, specular;
+        float specular_power;
+    } prs_texture_material;
+
+    void prs_material_of_kind(prs_color color, int32_t kind, prs_material* result);
+    bool prs_material_is_like(const prs_material* a, const prs_material* b);
+    prs_material prs_material_combine(const prs_texture_material* texture, const prs_material* material, prs_color eye);
+
+    typedef struct
+    {
+        prs_vec3 position, direction;
+        prs_color diffuse, ambient;
+        float start;
+        bool is_reflector;
+    } prs_lamp;
+
+    float prs_lamp_flare(const prs_lamp* lamp, prs_vec3 camera, prs_vec3 direction);
+    /* The light at a point. The lamp is in the space of the model, with the colours of the material. */
+    prs_color prs_lamp_light(const prs_lamp* lamp, prs_vec3 position, prs_vec3 normal);
+
+    /* The colours and t0 of all vertices are set. The points are as the camera sees them; the source has the mesh and
+       the flags of the vertices. */
+    typedef struct
+    {
+        prs_screen_vertex* vertices;
+        const prs_vec3* points;
+        int32_t count;
+        prs_vertices source;
+        float inv_scale[2];
+    } prs_lit_table;
+
+    /* The constant is negative if fog depends on the distance, whose square at gets. */
+    typedef struct
+    {
+        float constant;
+        int32_t (*at)(const void* context, float distance2);
+        const void* context;
+    } prs_fog;
+
+    typedef struct
+    {
+        prs_vec3 direction;
+        prs_color diffuse, ambient;
+    } prs_sun_light;
+
+    typedef struct
+    {
+        prs_sun_light sun;
+        float night;
+        const prs_lamp* lamps;
+        int32_t lamp_count;
+    } prs_lighting;
+
+    typedef struct
+    {
+        int32_t width, height;
+        float zoom;
+    } prs_screen;
+
+    /* alpha counts for coloured draws. */
+    void prs_light_material(const prs_lit_table* table, const prs_lighting* lighting, const prs_fog* fog,
+                            const prs_material* material, const prs_transform* world_to_model, float alpha);
+    /* Sets t1, too. The palette has 256 colours. */
+    void prs_light_ground(const prs_lit_table* table, const prs_lighting* lighting, const prs_fog* fog,
+                          const uint32_t* palette, prs_color eye, uint32_t spec);
+    void prs_light_sky(const prs_lit_table* table, prs_vec3 sun_direction, prs_color around, prs_color sky,
+                       prs_color eye);
+    /* clear is how much of the sky the clouds let through, visible how much daylight does. */
+    void prs_light_stars(const prs_lit_table* table, prs_vec3 sun_direction, const prs_transform* world_to_model,
+                         float clear, float visible, const prs_screen* screen, prs_color eye);
+    /* The alpha of the colour is the width. */
+    void prs_light_lines(const prs_lit_table* table, const prs_screen* screen, prs_color color, prs_color eye);
+    void prs_light_clouds(const prs_lit_table* table, const prs_sun_light* sun, const prs_fog* fog, float brightness,
+                          float alpha, prs_color eye, uint32_t spec);
+    void prs_light_shadow(const prs_lit_table* table, const prs_fog* fog, int32_t darkness);
+    void prs_light_beams(const prs_lit_table* table, const prs_fog* fog, float night, prs_color color);
+    /* The sun, its halo, the moon and its halo. clear may be null. Returns how many vertices belong to none. */
+    int32_t prs_light_sky_objects(const prs_lit_table* table, const prs_color objects[4], const float* clear,
+                                  prs_color eye);
+
+    void prs_transform_points(prs_vec3* points, const prs_vec3* source, int32_t count, const prs_transform* to_view);
+    /* any and all are the hints that at least one vertex and all of them have. */
+    void prs_transform_decals(prs_vec3* points, const prs_vec3* source, int32_t count, const uint32_t* flags,
+                              int32_t flag_count, uint32_t any, uint32_t all, const prs_transform* to_view,
+                              const prs_transform* camera_scale);
+    /* Leaves only planes of the mask in the flags that a point is outside of. Returns those of any point. */
+    uint32_t prs_check_clipping(const prs_vec3* points, int32_t point_count, uint32_t* flags, int32_t flag_count,
+                                const prs_frustum* frustum, uint32_t mask, uint32_t* all);
+
+    typedef struct
+    {
+        float min_x, max_x, min_y, max_y;
+    } prs_screen_limits;
+
+    prs_transform prs_bias_projection(const prs_transform* projection, float add, float factor);
+    /* With flags, which may be null, vertices out of view are left as they are. */
+    void prs_project_points(prs_screen_vertex* vertices, const prs_vec3* points, const uint32_t* flags, int32_t count,
+                            const prs_transform* projection, const prs_screen_limits* limits);
+
+    typedef struct
+    {
+        int32_t width, height, levels, limit;
+        bool is_transparent;
+    } prs_texture_size;
+
+    /* Where a texture is seen; the scale is that of the projection and the zoom. */
+    typedef struct
+    {
+        float distance2, area, scale[2];
+    } prs_appearance;
+
+    typedef struct
+    {
+        float drop, drop_always;
+        int32_t drop_levels, cockpit_limit;
+    } prs_detail_settings;
+
+    /* Returns the level to use; top gets the most detailed one that may be loaded. */
+    int32_t prs_texture_levels(const prs_texture_size* texture, const prs_appearance* seen,
+                               const prs_detail_settings* settings, uint32_t spec, int32_t* top);
+
 #ifdef __cplusplus
 }
 #endif

@@ -26,7 +26,7 @@ pub struct RawVertices {
 impl RawVertices {
     /// # Safety
     /// Every array must be null or readable for `count` elements that stay unchanged for `'a`.
-    unsafe fn get<'a>(&self) -> Vertices<'a> {
+    pub(super) unsafe fn get<'a>(&self) -> Vertices<'a> {
         // SAFETY: promised by the caller.
         unsafe {
             Vertices {
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn prs_polygon_fit(
 ///
 /// # Safety
 /// `data` must be null or belong to the caller for `count` elements during `'a`.
-unsafe fn elements_mut<'a, T>(data: *mut T, count: i32) -> &'a mut [T] {
+pub(super) unsafe fn elements_mut<'a, T>(data: *mut T, count: i32) -> &'a mut [T] {
     match usize::try_from(count) {
         // SAFETY: promised by the caller.
         Ok(count) if !data.is_null() => unsafe { std::slice::from_raw_parts_mut(data, count) },
