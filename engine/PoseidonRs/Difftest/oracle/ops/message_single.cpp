@@ -60,8 +60,7 @@ ORACLE_OP(message_single)
                 PutAndGet<int>(script, script.Int(), 1234, Number, out);
                 break;
             case 3:
-                PutAndGet<float>(
-                    script, script.Float(), 3.5f, [](const float& value) { return Hex(value); }, out);
+                PutAndGet<float>(script, script.Float(), 3.5f, [](const float& value) { return Hex(value); }, out);
                 break;
             case 4:
                 PutAndGet<RString>(

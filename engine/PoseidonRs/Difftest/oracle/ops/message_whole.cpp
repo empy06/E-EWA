@@ -1,5 +1,7 @@
 #include "message.hpp"
 
+#include <Poseidon/Core/Global.hpp>
+
 // Whole messages: random values as bytes, their size, damaged bytes as values, and the difference
 // of two states.
 
@@ -20,15 +22,23 @@ class Component : public NetworkComponent
     void OnSimulate() override {}
     unsigned CleanUpMemory() override { return 0; }
     const char* GetDebugName() const override { return "oracle"; }
-    bool DXSendMsg(int, NetworkMessageRaw&, DWORD&, NetMsgFlags) override { return false; }
+    bool DXSendMsg(int, NetworkMessageRaw& raw, DWORD&, NetMsgFlags) override
+    {
+        sent = Hex(raw.GetData(), raw.GetSize());
+        return true;
+    }
     void EnqueueMsg(int, NetworkMessage*, NetworkMessageType) override {}
     void EnqueueMsgNonGuaranteed(int, NetworkMessage*, NetworkMessageType) override {}
     NetworkObject* GetObject(NetworkId&) override { return nullptr; }
+
+    std::string sent;
 
     using NetworkComponent::CalculateMessageSize;
     using NetworkComponent::CalculateMsgSize;
     using NetworkComponent::DecodeMsg;
     using NetworkComponent::EncodeMsg;
+    using NetworkComponent::SendMsgQueue;
+    using NetworkComponent::SendMsgRemote;
 };
 
 struct Manager : NetworkManager
@@ -306,6 +316,22 @@ void Steps(Script& script, int types, Dump& out)
         out.Int("message size", component.CalculateMessageSize(&a, static_cast<NetworkMessageType>(type)));
         Errors::Get().lines.clear();
 
+        // As a packet, alone and together with the other state.
+        NetworkMessageQueue queue;
+        for (const NetworkMessage& message : {a, b})
+        {
+            NetworkMessageQueueItem& item = queue[queue.Add()];
+            item.type = static_cast<NetworkMessageType>(type);
+            item.msg = new NetworkMessage(message);
+        }
+        Glob.time = Time(9);
+        component.SendMsgRemote(1, queue[0].msg, queue[0].type, NMFNone);
+        out.Text("packet", component.sent);
+        out.Int("packet size", queue[0].msg->size);
+        component.SendMsgQueue(1, queue, 0, 2, NMFNone);
+        out.Text("packets", component.sent);
+        Errors::Get().lines.clear();
+
         Read(bytes, type, out);
         script.Damage(bytes);
         if (script.Below(3) == 0)
@@ -326,7 +352,8 @@ void Steps(Script& script, int types, Dump& out)
         NetworkMessageFormatItem all;
         all.type = NDTObject;
         all.defValue = RefNetworkDataTyped<int>(type);
-        const RefNetworkDataTyped<NetworkMessage> stateA(a), stateB(b);
+        const RefNetworkData stateA = RefNetworkDataTyped<NetworkMessage>(a);
+        const RefNetworkData stateB = RefNetworkDataTyped<NetworkMessage>(b);
         out.Float("difference", Plain(stateA.CalculateError(ET_NONE, stateB, all, time)));
         NoteSorted(out);
     }
@@ -378,8 +405,7 @@ ORACLE_OP(message_any)
             const int compression = script.Below(32);
             item.compression = static_cast<NetworkCompressionType>(compression < 14 ? compression : compression % 3);
             item.defValue = RefNetworkDataTyped<int>(type < types - 1 ? type + 1 + script.Below(types - 1 - type) : 0);
-            const NetworkMessageErrorType measure =
-                script.Below(4) == 0 ? ET_NONE : MakeMeasure(script, item);
+            const NetworkMessageErrorType measure = script.Below(4) == 0 ? ET_NONE : MakeMeasure(script, item);
             const float coef = (1 + script.Byte()) / 16.0f;
             format->Add("item", item.type, item.compression, item.defValue, "", measure, coef);
         }

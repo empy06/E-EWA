@@ -53,7 +53,7 @@ class Script
     // Always finite.
     float Float()
     {
-        static const float odd[] = {0,     -0.0f, 1,      -1,    0.5f, 2,     H_PI, -H_PI,
+        static const float odd[] = {0,     -0.0f, 1,     -1,    0.5f, 2,     H_PI,   -H_PI,
                                     1e-9f, 1e9f,  -1e9f, 1e30f, 100,  2.01f, -0.01f, 6.5f};
         const int kind = Byte();
         if (kind < 128)
@@ -68,7 +68,7 @@ class Script
     // Often a name of the tables.
     std::string Text()
     {
-        static const char* const names[] = {"M16",   "supplying", "stand", "binoc", "m16",         "",
+        static const char* const names[] = {"M16",   "supplying", "stand", "binoc", "m16",        "",
                                             "Stand", "AK74",      "id",    "civil", "binoclying", "position"};
         const int kind = Byte();
         if (kind < 180)

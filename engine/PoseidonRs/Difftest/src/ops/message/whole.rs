@@ -319,6 +319,14 @@ fn make_measure(script: &mut Script, kind: Kind, nested: usize) -> u8 {
     }
 }
 
+fn with_checksum(values: &Flat) -> Vec<u8> {
+    let mut writer = Writer::default();
+    values.iter().for_each(|(value, compression)| writer.put(value, *compression));
+    let sum = crc(&writer.data);
+    writer.put(&Value::Int(sum as i32), Compression::NONE);
+    writer.data
+}
+
 fn steps(script: &mut Script, table: &Table, types: usize, out: &mut Dump) {
     while !script.done() {
         let format = usize::from(script.byte()) % types;
@@ -345,6 +353,22 @@ fn steps(script: &mut Script, table: &Table, types: usize, out: &mut Dump) {
         out.int("size", whole);
         note_problems(&mut problems, out);
         out.int("message size", whole + header);
+
+        let kind = (Value::Int(format as i32), Compression::SMALL_UNSIGNED);
+        let packet = [&[kind, (Value::Time(5), Compression::NONE)][..], &flat].concat();
+        let packet = with_checksum(&packet);
+        out.text("packet", hex(&packet).as_bytes());
+        out.int("packet size", packet.len() as i64 - 4);
+        let head = [
+            // `NMTMessages`
+            (Value::Int(3), Compression::SMALL_UNSIGNED),
+            (Value::Time(9), Compression::NONE),
+            (Value::Count(2), Compression::NONE),
+            kind,
+        ];
+        let mut both = [&head[..], &flat, &[kind]].concat();
+        flatten_all(&b, table, format, &mut both);
+        out.text("packets", hex(&with_checksum(&both)).as_bytes());
 
         read(&bytes, table, format, out);
         script.damage_and_cut(&mut bytes);
