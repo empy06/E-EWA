@@ -5,7 +5,15 @@
 use super::{fixtures, no_setup, Op};
 use crate::mutate::Rng;
 
-pub const OPS: &[Op] = &[op("gl33_frames", frames), op("gl33_texture", textures)];
+pub const OPS: &[Op] = &[
+    op("gl33_frames", frames),
+    op("gl33_texture", textures),
+    // Buffers, render targets and shadow maps.
+    op("gl33_buffer_shape", || Ok(random(0x5a9e, &[60, 700, 2000, 4000, 4000, 6000]))),
+    op("gl33_buffer_target", || Ok(random(0x7a26, &[2, 40, 80, 150, 150, 150, 200, 300]))),
+    op("gl33_buffer_shadow", || Ok(random(0x5ad0, &[300, 500, 500, 500, 500, 800, 1500, 1500, 2000, 3000]))),
+    op("gl33_buffer_none", || Ok(random(0x90e, &[100, 100]))),
+];
 
 const fn op(name: &'static str, seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>) -> Op {
     Op { name, extension: "bin", seeds, prepare: no_setup, run: |_, _, _| unreachable!() }

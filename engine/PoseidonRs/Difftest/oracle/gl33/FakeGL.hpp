@@ -29,6 +29,9 @@ struct FakeGL
     int failFramebufferIn = 0; // glCheckFramebufferStatus
     unsigned contextFlags = 2; // debug
 
+    // For buffers, render targets and shadow maps.
+    bool context = true; // whether there is an OpenGL at all
+
     // Writes something that is not an OpenGL call.
     void Note(const char* what, int64_t value) { out->Int(what, value); }
 
