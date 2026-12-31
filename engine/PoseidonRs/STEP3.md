@@ -25,7 +25,7 @@ Sizes are lines of C++, with headers.
 G5 has five parts, see [below](#the-opengl-backend). Its groundwork is done: what is bound
 (`GL33BindCache`), the trait `Gl`, and the check.
 
-**Merged so far:** G1, G2, G4, I1, I2, I3, S1, S2, S3.
+**Merged so far:** G1, G2, G3, G4, I1, I2, I3, S1, S2, S3.
 
 A round has at most three porters, and a piece goes in only after a reviewer who did not write it
 has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
@@ -56,6 +56,7 @@ has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
 | `Rendering/Effects/Smokes`, `Frame/{SceneExtractor,WorldFrameObserver}`, `Cursor` | They are, or read, objects of the world | step 5 |
 | Dummy, text and capture backends; the two backend factories | Test doubles and registration; nothing to gain | stay |
 | The class `Shape` itself | Used by over 100 files outside graphics; G3 moves its algorithms only | step 5 |
+| `ShapeDraw`, the cache of shadows, reading and writing of model files by `Shape`, proxies | Objects of the engine, `Ref<>`, streams | step 5, with the class `Shape` |
 | `Textures/ModelRenderer` | Draws wireframes for tools and previews only; the game does not use it | with the tools |
 | Calls of SDL, `gladLoadGL`, loading of the OpenAL library | Thin, and per system | stay |
 
@@ -151,6 +152,12 @@ These are in the original, so the port repeats them, except that Rust never writ
   others. It plays silence from then on, or, without a source, `drainDecodedOnly` does not end. The game itself
   never sends such a packet. Fix it before games with strangers, at the latest with step 4: drop what lies
   behind the play position. (S3)
+- Shapes (G3; read in the C++, not seen in the game): the property `canbeoccluded` of a model takes its value from
+  `canocclude`, and a nearly transparent model gets the view density 0 only to have it overwritten, for want of an
+  `else` (`ShapeLOD.cpp`). Turning a model around turns the same phase of its animations many times instead of each
+  once, and can go past the end of the list (`ShapeFile.cpp`). Shapes copied with `Shape(shape, ...)` lose their
+  proxies (`ShapeSetup.cpp`). Sorting by texture looks at the flags of the first face twice (`Shape.cpp`). The cache
+  of shadows never counts, so only time limits it: unused shadows go after a minute (`Shadow.cpp`).
 
 The porters also reported these. They are repeated in Rust and not confirmed yet:
 

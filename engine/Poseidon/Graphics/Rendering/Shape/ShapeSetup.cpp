@@ -47,6 +47,10 @@
 
 #include <Poseidon/World/MapTypes.hpp>
 
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+#endif
+
 #include <Poseidon/Graphics/Rendering/Shape/ShapeShared.hpp>
 
 namespace Poseidon
@@ -571,6 +575,22 @@ float Shape::LoadTagged(QIStream& f, bool reversed, int ver, bool geometryOnly, 
         poly.SetN(srcFace.n);
         bool skipPoly = true;
 
+#if POSEIDON_USE_RUST
+        // check for valid flags - detect objektiv bug
+        uint32_t faceSpecial = 0;
+        ClipFlags clipLightAttr = 0;
+        if (!prs_file_face_flags(srcFace.flags, &faceSpecial, &clipLightAttr))
+        {
+            // some invalid flags
+            if (reportInvalid)
+            {
+                LOG_DEBUG(Graphics, "Invalid face flags");
+                reportInvalid = false;
+                _loadWarning = true;
+            }
+        }
+        spec |= faceSpecial;
+#else
         const int allFlags = (FACE_NOLIGHT | FACE_AMBIENT | FACE_FULLLIGHT | FACE_BOTHSIDESLIGHT | FACE_SKYLIGHT |
                               FACE_REVERSELIGHT | FACE_FLATLIGHT | FACE_ISSHADOW | FACE_NOSHADOW |
                               FACE_DISABLE_TEXMERGE | FACE_USER_MASK | FACE_Z_BIAS_MASK);
@@ -625,6 +645,7 @@ float Shape::LoadTagged(QIStream& f, bool reversed, int ver, bool geometryOnly, 
                 spec |= ZBiasStep * bias;
             }
         }
+#endif
 
         for (int j = 0; j < srcFace.n; j++)
         {
@@ -662,6 +683,9 @@ float Shape::LoadTagged(QIStream& f, bool reversed, int ver, bool geometryOnly, 
                 skipPoly = false;
             }
 
+#if POSEIDON_USE_RUST
+            const ClipFlags c = prs_file_vertex_flags(clip[srcPoint], clipLightAttr);
+#else
             ClipFlags c = clip[srcPoint];
             if (clipLightAttr)
             {
@@ -696,6 +720,7 @@ float Shape::LoadTagged(QIStream& f, bool reversed, int ver, bool geometryOnly, 
             {
                 c &= ~ClipBack;
             }
+#endif
 
             int vertex = AddVertex(pos[srcPoint], norm[srcNormal], c, srcU, srcV, &_vertexToPoint, srcPoint);
 
@@ -1046,6 +1071,31 @@ void Shape::DefineSections(const ParamEntry& cfg)
         cfgI = &(notes >> inherit);
     }
 
+#if POSEIDON_USE_RUST
+    struct Target
+    {
+        Shape& shape;
+        const bool split;
+        ShapeSection section;
+    } target = {*this, split, {}};
+    const auto add = [](void* context, int32_t start, int32_t end)
+    {
+        auto& [shape, split, section] = *static_cast<Target*>(context);
+        section.beg = Offset(start);
+        section.end = Offset(end);
+        section.properties = shape.Face(section.beg); // get properties from the face
+        if (split)
+        {
+            shape.AddSection(section);
+        }
+        else
+        {
+            shape._face._sections.Add(section);
+        }
+    };
+    const prs_faces faces = Rust::Faces(_face);
+    prs_faces_rows(&faces, add, &target);
+#else
     Offset beg = BeginFaces();
     Offset end = EndFaces();
     // when detected change, save old section
@@ -1103,6 +1153,7 @@ void Shape::DefineSections(const ParamEntry& cfg)
         }
         secOpen = false;
     }
+#endif
     _face._sections.Compact();
 }
 

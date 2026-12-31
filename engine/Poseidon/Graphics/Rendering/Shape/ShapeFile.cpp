@@ -20,6 +20,10 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+#endif
+
 // Defined at global scope in World/Object code (unwrapped subsystems).
 namespace Poseidon
 {
@@ -454,12 +458,17 @@ void Shape::Reverse()
     // actualy it is
     //
 
+#if POSEIDON_USE_RUST
+    prs_points_turn_around(Rust::Same(_pos.Data()), _pos.Size());
+    prs_points_turn_around(Rust::Same(_norm.Data()), _norm.Size());
+#else
     int n = NVertex();
     for (int i = 0; i < n; i++)
     {
         ReverseVector(_pos[i]);
         ReverseVector(_norm[i]);
     }
+#endif
 
     ReverseMinMax(_minMaxOrig);
     ReverseVector(_bCenterOrig);

@@ -23,6 +23,11 @@ impl Landscape {
         Self(script.floats(-20.0, 20.0))
     }
 
+    /// Without heights above or below `reach`.
+    pub fn limited(self, reach: f32) -> Self {
+        Self(self.0.map(|height| if height.abs() <= reach { height } else { 0.0 }))
+    }
+
     fn at(&self, x: i32, z: i32) -> f32 {
         if x < 5 && z < 5 {
             self.0[(z * 5 + x) as usize]

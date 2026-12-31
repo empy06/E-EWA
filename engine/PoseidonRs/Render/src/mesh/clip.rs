@@ -48,10 +48,10 @@ impl Frustum {
     }
 }
 
-/// The arrays of a `TLVertexTable`, of the same length.
+/// The arrays of a `TLVertexTable`, of the same length. The points can be a slice that may change.
 #[derive(Clone, Copy, Default)]
-pub struct Table<'a> {
-    pub points: &'a [Vector3],
+pub struct Table<'a, Points = &'a [Vector3]> {
+    pub points: Points,
     pub vertices: &'a [ScreenVertex],
 }
 
@@ -76,14 +76,16 @@ pub struct NewVertex {
 
 /// Cuts polygons of a table and keeps the new vertices. The first of them has the number after the
 /// last one of the table.
-pub struct Cutter<'a> {
-    table: Table<'a>,
+pub struct Cutter<'a, Points = &'a [Vector3]> {
+    table: Table<'a, Points>,
     new: Vec<NewVertex>,
+    /// The corners that are cut and whether they are outside; kept to use the memory again.
+    sides: Vec<(Corner, bool)>,
 }
 
-impl<'a> Cutter<'a> {
-    pub fn new(table: Table<'a>) -> Self {
-        Self { table, new: Vec::new() }
+impl<'a, Points: AsRef<[Vector3]>> Cutter<'a, Points> {
+    pub fn new(table: Table<'a, Points>) -> Self {
+        Self { table, new: Vec::new(), sides: Vec::new() }
     }
 
     /// The new vertices, to be appended in this order.
@@ -100,20 +102,27 @@ impl<'a> Cutter<'a> {
         planes: u32,
     ) -> Option<Vec<Corner>> {
         let any = corners.iter().fold(0, |any, corner| any | corner.flags);
-        if any == 0 {
-            return None;
+        (any != 0).then(|| self.clip_own(corners.to_vec(), frustum, planes))
+    }
+
+    /// `clip` for corners that nobody needs afterwards.
+    pub(crate) fn clip_own(
+        &mut self,
+        mut polygon: Vec<Corner>,
+        frustum: &Frustum,
+        planes: u32,
+    ) -> Vec<Corner> {
+        let any = polygon.iter().fold(0, |any, corner| any | corner.flags);
+        if any != 0 && polygon.iter().fold(planes, |all, corner| all & corner.flags) != 0 {
+            return Vec::new();
         }
-        if corners.iter().fold(planes, |all, corner| all & corner.flags) != 0 {
-            return Some(Vec::new());
-        }
-        let mut polygon = corners.to_vec();
         for (flag, plane) in frustum.planes() {
             if planes & any & flag != 0 {
                 polygon =
                     self.cut(polygon, &plane, Some(frustum), |_, corner| corner.flags & flag != 0);
             }
         }
-        Some(polygon)
+        polygon
     }
 
     /// `CheckClip`: the same by the positions of the vertices, which may not match their flags.
@@ -124,7 +133,16 @@ impl<'a> Cutter<'a> {
         frustum: &Frustum,
         planes: u32,
     ) -> Vec<Corner> {
-        let mut polygon = corners.to_vec();
+        self.check_clip_own(corners.to_vec(), frustum, planes)
+    }
+
+    /// `check_clip` for corners that nobody needs afterwards.
+    pub(crate) fn check_clip_own(
+        &mut self,
+        mut polygon: Vec<Corner>,
+        frustum: &Frustum,
+        planes: u32,
+    ) -> Vec<Corner> {
         for (flag, plane) in frustum.planes() {
             if planes & flags::VIEW & flag != 0 {
                 polygon = self.cut(polygon, &plane, None, |cutter, corner| {
@@ -147,11 +165,14 @@ impl<'a> Cutter<'a> {
         if corners.len() <= MAX_CORNERS && !corners.iter().any(|&corner| is_outside(self, corner)) {
             return at_least_3(corners);
         }
-        let corners: Vec<_> =
-            corners.into_iter().map(|corner| (corner, is_outside(self, corner))).collect();
-        let mut inside = Vec::with_capacity(corners.len() + 1);
+        let mut sides = std::mem::take(&mut self.sides);
+        sides.clear();
+        sides.extend(corners.iter().map(|&corner| (corner, is_outside(self, corner))));
+        let mut inside = corners;
+        inside.clear();
+        inside.reserve(sides.len() + 1);
         cut_polygon(
-            &corners,
+            &sides,
             |(_, outside)| outside,
             |(a, _), (b, _)| {
                 // The edge that two polygons share is cut in the same direction, and so rounded in
@@ -165,18 +186,20 @@ impl<'a> Cutter<'a> {
                 }
             },
         );
+        self.sides = sides;
         at_least_3(inside)
     }
 
     /// `Split`: the part of a polygon in front of a plane and that behind it.
     pub fn split(&mut self, corners: &[Corner], plane: &Plane) -> [Vec<Corner>; 2] {
-        let (mut inside, mut outside) = (Vec::new(), Vec::new());
-        let distances: Vec<_> = corners
-            .iter()
-            .map(|&corner| (corner, plane.distance(self.point(corner)) < 0.0))
-            .collect();
+        let part = || Vec::with_capacity(corners.len() + 2);
+        let (mut inside, mut outside) = (part(), part());
+        let mut sides = std::mem::take(&mut self.sides);
+        sides.clear();
+        let is_outside = |corner| plane.distance(self.point(corner)) < 0.0;
+        sides.extend(corners.iter().map(|&corner| (corner, is_outside(corner))));
         cut_polygon(
-            &distances,
+            &sides,
             |(_, outside)| outside,
             |(a, _), (b, _)| (self.between(a, b, plane, None), false),
             |side, (corner, _)| {
@@ -188,17 +211,18 @@ impl<'a> Cutter<'a> {
                 }
             },
         );
+        self.sides = sides;
         [at_least_3(inside), at_least_3(outside)]
     }
 
     fn new_vertex(&self, corner: Corner) -> Option<&NewVertex> {
         let index = usize::try_from(corner.index).ok()?;
-        self.new.get(index.checked_sub(self.table.points.len())?)
+        self.new.get(index.checked_sub(self.table.points.as_ref().len())?)
     }
 
-    fn point(&self, corner: Corner) -> Vector3 {
+    pub(crate) fn point(&self, corner: Corner) -> Vector3 {
         self.new_vertex(corner)
-            .map_or_else(|| at(self.table.points, corner.index), |vertex| vertex.point)
+            .map_or_else(|| at(self.table.points.as_ref(), corner.index), |vertex| vertex.point)
     }
 
     fn vertex(&self, corner: Corner) -> NewVertex {
@@ -226,7 +250,10 @@ impl<'a> Cutter<'a> {
         let mix_color = |from: PackedColor, to: PackedColor| {
             PackedColor::from(Color::from(from) * (1.0 - t) + Color::from(to) * t)
         };
-        let index = self.table.points.len() + self.new.len();
+        let index = self.table.points.as_ref().len() + self.new.len();
+        if self.new.capacity() == 0 {
+            self.new.reserve(32);
+        }
         self.new.push(NewVertex {
             point,
             flags,
@@ -238,6 +265,47 @@ impl<'a> Cutter<'a> {
         // C++ keeps the number in 16 bits, so it is lost for a table with more than 32767 vertices.
         // DIVERGENCE: C++ also uses the wrong number when it cuts at the next plane.
         Corner { index: i32::try_from(index).unwrap_or(i32::MAX), flags }
+    }
+}
+
+impl Cutter<'_, &mut [Vector3]> {
+    /// `fit_to_landscape` for corners that may be new vertices.
+    pub(crate) fn fit_to_landscape(
+        &mut self,
+        corners: &[Corner],
+        to_world: &Matrix4,
+        to_view: &Matrix4,
+        y: f32,
+        mut surface: impl FnMut(f32, f32) -> f32,
+    ) {
+        for &corner in corners {
+            let fitted =
+                fit_point(self.point(corner), corner.flags, to_world, to_view, y, &mut surface);
+            let count = self.table.points.len();
+            let Ok(index) = usize::try_from(corner.index) else {
+                continue;
+            };
+            if let Some(point) = self.table.points.get_mut(index) {
+                *point = fitted;
+            } else if let Some(vertex) = self.new.get_mut(index - count) {
+                vertex.point = fitted;
+            }
+        }
+    }
+}
+
+impl<Points: AsRef<[Vector3]>> Cutter<'_, Points> {
+    /// Marks the corners of a finished polygon as inside of all planes: because of rounding, some
+    /// seem to be outside. `flags` are those of the table.
+    pub(crate) fn mark_inside(&mut self, corners: impl Iterator<Item = i32>, flags: &mut [u32]) {
+        let count = self.table.points.as_ref().len();
+        for index in corners.filter_map(|corner| usize::try_from(corner).ok()) {
+            if let Some(vertex) = index.checked_sub(count).and_then(|new| self.new.get_mut(new)) {
+                vertex.flags &= !flags::VIEW;
+            } else if let Some(flags) = flags.get_mut(index) {
+                *flags &= !flags::VIEW;
+            }
+        }
     }
 }
 
@@ -272,16 +340,27 @@ pub fn fit_to_landscape(
         let Some(point) = point else {
             continue;
         };
-        let mut world = to_world.transform(*point);
-        let ground = surface(world.x, world.z);
-        world.y = match corner.flags & flags::LAND_MASK {
-            flags::LAND_ON => ground + y,
-            flags::LAND_UNDER => smaller(ground, world.y),
-            flags::LAND_ABOVE => larger(ground + y, world.y),
-            _ => world.y,
-        };
-        *point = to_view.transform(world);
+        *point = fit_point(*point, corner.flags, to_world, to_view, y, &mut surface);
     }
+}
+
+fn fit_point(
+    point: Vector3,
+    flags: u32,
+    to_world: &Matrix4,
+    to_view: &Matrix4,
+    y: f32,
+    mut surface: impl FnMut(f32, f32) -> f32,
+) -> Vector3 {
+    let mut world = to_world.transform(point);
+    let ground = surface(world.x, world.z);
+    world.y = match flags & flags::LAND_MASK {
+        flags::LAND_ON => ground + y,
+        flags::LAND_UNDER => smaller(ground, world.y),
+        flags::LAND_ABOVE => larger(ground + y, world.y),
+        _ => world.y,
+    };
+    to_view.transform(world)
 }
 
 #[cfg(test)]
