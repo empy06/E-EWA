@@ -123,6 +123,9 @@ WaveOAL::~WaveOAL()
     // The streaming thread decodes without the lock and without a reference to this wave.
     prs_wave_abort(_shared);
     std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    // DIVERGENCE: that thread may have started to decode between the two lines above, because it looks for the abort
+    // before it starts. C++ then frees what it reads. Decoding needs no lock, so that this can wait with it.
+    prs_wave_abort(_shared);
     _sys->UnregisterWave(this);
     prs_wave_release(_rust, AL());
     prs_wave_free(_rust);
@@ -169,9 +172,13 @@ void WaveOAL::Unload()
 {
     if (!Info().loaded)
         return;
-    if (prs_wave_unload_waits(_rust))
+    const bool waits = prs_wave_unload_waits(_rust);
+    if (waits)
         prs_wave_abort(_shared);
     std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    // DIVERGENCE: as in the destructor.
+    if (waits)
+        prs_wave_abort(_shared);
     prs_wave_unload(_rust, AL());
 }
 

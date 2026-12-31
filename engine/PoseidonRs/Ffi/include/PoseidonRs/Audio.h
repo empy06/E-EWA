@@ -275,7 +275,8 @@ extern "C"
     };
     /* Moves chunks to the source. Needs the lock. */
     uint8_t prs_wave_pump(const prs_wave_stream* wave, const prs_openal* al);
-    /* Waits until no other thread decodes, and prevents that. Not with the lock. */
+    /* Waits until no other thread decodes, and prevents that. Once without the lock, so
+       that others need not wait, and once with it, because prs_wave_pump may have been at work. */
     void prs_wave_abort(const prs_wave_stream* wave);
 
     /* For tests. */
