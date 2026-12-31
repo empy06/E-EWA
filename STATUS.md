@@ -14,7 +14,7 @@ next to it.
 |---|---|---|
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
-| 3. Sound, input and graphics | 65,000 | Started: sound, input and three of the five parts of graphics are in use. Divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
+| 3. Sound, input and graphics | 65,000 | Started: sound, input and four of the five parts of graphics are in use; the last one, OpenGL, has begun. Divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Not started |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000 | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
@@ -24,7 +24,7 @@ Step 1 leaves these in C++ until the code that calls them is ported: saved games
 `Pactext`, which sends textures to the graphics card.
 
 That is all of `engine/` without the Rust code: about 489,000 lines, headers and comments included. About
-31,000 of them have been rewritten so far. The programs in `apps/` come on top (17,000) and are not
+34,000 of them have been rewritten so far. The programs in `apps/` come on top (17,000) and are not
 planned yet.
 
 Step 6 is made of the parts every other step uses, so each goes when its last user has gone:
@@ -69,6 +69,11 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
   same to the pixel, except for what moves. Speed is the same within what single runs differ: twelve soldiers 135
   pictures per second against 138 in C++. One difference was found, and is fixed since: for damaged textures Rust
   logged an error where C++ does not.
+- The same with commit `eea3a25`, which keeps track in Rust of what OpenGL has bound: no difference that the C++
+  build does not also show against itself, and no cost. In a gunfight with twelve soldiers the whole Rust build needs
+  about 5% more processor time per picture than C++ (124 pictures per second against 127). Part of it may come from
+  local changes in that build. Since then the Rust code is optimised as one, which made code that works on vectors
+  up to a quarter faster; the 5% are to be measured again.
 
 ## To try next
 
