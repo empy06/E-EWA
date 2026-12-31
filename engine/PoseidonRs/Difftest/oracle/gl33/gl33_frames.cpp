@@ -1,5 +1,7 @@
 #include "Stage.hpp"
 
+#include <Poseidon/UI/Settings/Presentation.hpp>
+
 using namespace Oracle;
 
 namespace
@@ -181,12 +183,13 @@ void ChangeSettings(Engine& engine, Script& script)
             break;
         case 12:
         {
-            AspectSettings aspect;
-            aspect.worldLeft = script.Flag() ? 0 : Between(script, 0, 0.3f);
-            aspect.worldTop = script.Flag() ? 0 : Between(script, 0, 0.3f);
-            aspect.worldRight = 1 - aspect.worldLeft;
-            aspect.worldBottom = 1 - aspect.worldTop;
-            engine.SetAspectSettings(aspect);
+            auto& aspect = AspectRatio::Live();
+            aspect.overrideEnabled = aspect.manualRect = true;
+            aspect.rectL = script.Flag() ? 0 : Between(script, 0, 0.3f);
+            aspect.rectT = script.Flag() ? 0 : Between(script, 0, 0.3f);
+            aspect.rectR = 1 - aspect.rectL;
+            aspect.rectB = 1 - aspect.rectT;
+            Presentation::Apply(engine.Width(), engine.Height());
             break;
         }
         case 13:
