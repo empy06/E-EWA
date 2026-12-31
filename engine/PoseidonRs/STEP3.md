@@ -117,3 +117,7 @@ These are in the original, so the port repeats them, except that Rust never writ
   DXT4 lack a `break`. The textures look right. (G4)
 - `EngineGL33::DrawPoly` (both versions in `EngineGL33_2D.cpp`) fills buffers for 32 corners before it checks
   the number, and clipping can add up to four. Nothing is hit today: every caller passes 3 or 4 corners. (G5)
+- `VoNJitterBuffer::pull` never drops a voice packet whose origin is not a whole number of frames away from the
+  others. It plays silence from then on, or, without a source, `drainDecodedOnly` does not end. The game itself
+  never sends such a packet. Fix it before games with strangers, at the latest with step 4: drop what lies
+  behind the play position. (S3)
