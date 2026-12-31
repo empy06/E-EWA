@@ -1994,6 +1994,8 @@ NetServer::NetServer()
     received = nullptr;
     sent = nullptr;
     rawMagicSerial = 0x71000000;
+    // All of it is sent, also what follows the strings.
+    memset(&session, 0, sizeof(session));
     session.actualVersion = 0;
     session.requiredVersion = 0;
     session.gameState = 0;
