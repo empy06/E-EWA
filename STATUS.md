@@ -40,7 +40,7 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 | `IO/FileServer`, `LockCache`, `MapFile`: reading ahead, field locks, symbols for diagnostics | 1,400 | Step 5; `MapFile` with `Dev` |
 | `PoseidonFormats`: C interface for other programs | 900 | Replaced by the Rust modules once nothing else uses it |
 | `Random` | 600 | Step 5. Must give the same numbers as now |
-| `Security` | 200 | Done, but for its header |
+| `Security` | 200 | `XOR1024` is done; `Serial` (player numbers) comes with networking, step 4 |
 
 ## What has been checked
 
