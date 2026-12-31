@@ -1,9 +1,8 @@
 //! Sizes of textures in memory: `engine/Poseidon/Graphics/Core/MipmapLayout.hpp`.
 //!
 //! Only compared so far: the game keeps the inline C++, and the OpenGL backend will use this (G5).
-//! `PacRGB565` is missing: `Format` does not have it, because no file does. Needed with G4.
 
-use poseidon_formats::paa::Format;
+use crate::texture::TextureFormat as Format;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Layout {

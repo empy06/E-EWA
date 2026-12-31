@@ -4,11 +4,31 @@
 #include <cstdio>
 #include <algorithm>
 #include <vector>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
 namespace BMPWriter
 {
+
+#if POSEIDON_USE_RUST
+
+inline bool WriteBMP(const char* path, int w, int h, const uint8_t* rgbPixels, bool topDown = false)
+{
+    std::vector<uint8_t> data;
+    prs_bmp_write(w, h, rgbPixels, topDown, Rust::Append<std::vector<uint8_t>>, &data);
+    FILE* f = fopen(path, "wb");
+    if (!f)
+        return false;
+    fwrite(data.data(), 1, data.size(), f);
+    fclose(f);
+    return true;
+}
+
+#else
 
 inline void SwapRGBtoBGR(uint8_t* pixels, int w, int h)
 {
@@ -68,6 +88,8 @@ inline bool WriteBMP(const char* path, int w, int h, const uint8_t* rgbPixels)
     fclose(f);
     return true;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace BMPWriter
 

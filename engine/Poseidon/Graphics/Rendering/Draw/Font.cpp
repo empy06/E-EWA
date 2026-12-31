@@ -31,7 +31,8 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 #if POSEIDON_USE_RUST
-#include <PoseidonRs/PoseidonRs.h>
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/Render.h>
 #endif
 
 namespace Poseidon
@@ -63,10 +64,22 @@ static FreeTypeFontMapping s_fontTable[] = {
 };
 static const size_t s_fontTableCount = sizeof(s_fontTable) / sizeof(s_fontTable[0]);
 
+#if !POSEIDON_USE_RUST
 static const char* const s_langPrefixes[] = {"cz_", "ru_", "pl_"};
+#endif
 
 const FreeTypeFontMapping* FindFontMapping(const char* lowName)
 {
+#if POSEIDON_USE_RUST
+    std::vector<prs_render_text> prefixes;
+    for (const FreeTypeFontMapping& row : s_fontTable)
+    {
+        prefixes.push_back({row.prefix, strlen(row.prefix)});
+    }
+    const int idx = prs_text_font(lowName, strlen(lowName), prefixes.data(), prefixes.size());
+    if (idx < 0)
+        return nullptr;
+#else
     auto findIndex = [&](const char* name) -> int
     {
         for (size_t i = 0; i < s_fontTableCount; i++)
@@ -95,6 +108,7 @@ const FreeTypeFontMapping* FindFontMapping(const char* lowName)
         if (idx < 0)
             return nullptr;
     }
+#endif
 
     return &s_fontTable[idx];
 }
@@ -198,6 +212,18 @@ std::string ResolveMappedFontPath(const char* ttfPath)
     if (!modPath.empty())
         return modPath;
 
+#if POSEIDON_USE_RUST
+    Rust::Reply reply;
+    prs_text_font_paths(ttfPath, strlen(ttfPath), Rust::Reply::Write, &reply);
+    for (uint32_t count = reply.Count(); count > 0; count--)
+    {
+        const std::string path = reply.Text();
+        QIFStreamB stream;
+        stream.AutoOpen(path.c_str());
+        if (stream.rest() > 0)
+            return path;
+    }
+#else
     QIFStreamB stream;
     stream.AutoOpen(ttfPath);
     if (stream.rest() > 0)
@@ -217,6 +243,7 @@ std::string ResolveMappedFontPath(const char* ttfPath)
     stream.AutoOpen(baseName);
     if (stream.rest() > 0)
         return baseName;
+#endif
 
     return {};
 }

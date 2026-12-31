@@ -14,7 +14,7 @@ next to it.
 |---|---|---|
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
-| 3. Sound, input and graphics | 65,000 | Started: sound, input and the first two parts of graphics are in use. Divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
+| 3. Sound, input and graphics | 65,000 | Started: sound, input and three of the five parts of graphics are in use. Divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Not started |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000 | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
@@ -58,23 +58,29 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 - The same with commit `863db8be`, which has input and the first part of graphics in Rust: terrain,
   soldiers, weapons and shadows look right. Walking, sprinting, turning with the mouse and shooting
   measure the same as before.
+- The same with commit `6838067`, which adds sound, clipping and light in Rust, against a C++ build of the same
+  commit. Sound was written to files and measured, not listened to: single shots within 2 dB, balance within 1 dB,
+  engine loop, music and fades within 0.5 dB; pause, minimise, save and load, a change of the output device, and
+  quitting during gunfire behave the same. Light at night, dusk and dawn is the same, and no holes were seen close
+  up. Speed with twelve soldiers: 155 frames per second in C++ and 149 in Rust, where single runs range from 133
+  to 169; two other scenes show no clear difference.
+- The same with commit `f6de41c`, which adds pictures and text, compared with a build without Rust: pictures of
+  all kinds, text in eight languages with both kinds of fonts, briefings, and nine places on three islands are the
+  same to the pixel, except for what moves. Speed is the same within what single runs differ: twelve soldiers 135
+  pictures per second against 138 in C++. One difference was found, and is fixed since: for damaged textures Rust
+  logged an error where C++ does not.
 
 ## To try next
 
-Commit `13370915` (or a later one) is the first with sound, clipping and light in Rust. The checks so far compare
-numbers and calls; nobody has heard it yet. Compare with the build from `863db8be`.
+What is still open in commit `f6de41c`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52946372065):
 
-- **Sound:** engines, shots and steps get louder and quieter with distance and come from the right side;
-  loops have no gaps or clicks; many sounds at once (a firefight) drop none that are close; echo in
-  forests, towns and mountains; voices on the radio follow each other; music fades; the volumes in the
-  options work, with their preview; sound goes on after a change of the output device, after Alt+Tab, a
-  pause, and loading a game.
-- **Quitting** and changing missions while many sounds play: no crash, no hang.
-- **Voice chat:** the test of the microphone in the options.
-- **Light:** day, dawn, dusk and night; the moon; vehicle headlights and street lamps on people, vehicles and
-  ground; fog; water, stars, clouds.
-- **Clipping:** no holes or flicker where models meet the edge of the screen, above all close up and in vehicles.
-- **Speed:** frames per second at the same place in both builds. Clipping and light cost slightly more in Rust.
+- **Listen to it:** clicks, gaps, and whether close sounds are missing in a firefight. Measuring does not
+  show all of that.
+- Echo in forests, towns and mountains; voices on the radio; the preview of the volumes and the test of the
+  microphone in the options.
+- Names over soldiers and other text in the world; faces and flags of players (JPG files); textures of mods in
+  DDS, PNG or TGA files; the screens of the options and the editor.
+- Fog; Alt+Tab to another program.
 
 ## Windows builds
 

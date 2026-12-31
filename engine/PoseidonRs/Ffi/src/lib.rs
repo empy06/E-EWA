@@ -10,6 +10,7 @@ use std::ffi::c_void;
 use poseidon_core::InStream;
 
 pub mod audio;
+pub mod gl33;
 pub mod input;
 pub mod render;
 

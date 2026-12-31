@@ -40,24 +40,44 @@ fn next(input: &mut InStream<'_>) -> Result<u8, LzssError> {
     }
 }
 
+/// How the checksum adds up bytes: as in `SSCompress`, or signed as in the textures' `DecodeLZW`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checksum {
+    Unsigned,
+    Signed,
+}
+
 /// Decode exactly `len` bytes and check the checksum, leaving `input` just after it.
 ///
 /// A match that would run past `len` is cut short. `len == 0` reads nothing, not even a
 /// checksum.
 pub fn decode(input: &mut InStream<'_>, len: usize) -> Result<Vec<u8>, LzssError> {
+    // Two input bytes give at most 18 output bytes, so a hostile `len` cannot force a huge
+    // allocation up front.
+    let mut out = Vec::with_capacity(len.min(input.rest().saturating_mul(9)));
+    decode_to(input, len, Checksum::Unsigned, |byte| out.push(byte))?;
+    Ok(out)
+}
+
+/// Like [`decode`], but gives each byte to `put` as soon as it is known, so also those before an
+/// error.
+pub fn decode_to(
+    input: &mut InStream<'_>,
+    len: usize,
+    checksum: Checksum,
+    mut put: impl FnMut(u8),
+) -> Result<(), LzssError> {
     if len == 0 {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let mut window = [0u8; N];
     window[..N - F].fill(b' ');
     let mut r = N - F;
     let mut sum = 0u32;
     let mut flags = 0u32;
-    // Two input bytes give at most 18 output bytes, so a hostile `len` cannot force a huge
-    // allocation up front.
-    let mut out = Vec::with_capacity(len.min(input.rest().saturating_mul(9)));
+    let mut left = len;
 
-    while out.len() < len {
+    while left > 0 {
         flags >>= 1;
         if flags & 0x100 == 0 {
             flags = u32::from(next(input)?) | 0xff00;
@@ -70,10 +90,15 @@ pub fn decode(input: &mut InStream<'_>, len: usize) -> Result<Vec<u8>, LzssError
             let hi = usize::from(next(input)?);
             (None, lo | ((hi & 0xf0) << 4), (hi & 0x0f) + THRESHOLD + 1)
         };
-        for _ in 0..count.min(len - out.len()) {
+        let count = count.min(left);
+        left -= count;
+        for _ in 0..count {
             let byte = literal.unwrap_or(window[(r + N - distance) % N]);
-            sum = sum.wrapping_add(u32::from(byte));
-            out.push(byte);
+            sum = sum.wrapping_add(match checksum {
+                Checksum::Unsigned => u32::from(byte),
+                Checksum::Signed => i32::from(byte as i8) as u32,
+            });
+            put(byte);
             window[r] = byte;
             r = (r + 1) % N;
         }
@@ -84,7 +109,7 @@ pub fn decode(input: &mut InStream<'_>, len: usize) -> Result<Vec<u8>, LzssError
         return Err(LzssError::Truncated);
     }
     if u32::from_le_bytes(stored) == sum {
-        Ok(out)
+        Ok(())
     } else {
         Err(LzssError::Checksum)
     }

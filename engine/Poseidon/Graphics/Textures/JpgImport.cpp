@@ -15,12 +15,16 @@
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
 
 namespace
 {
+#if !POSEIDON_USE_RUST
 inline uint16_t ConvertRGB8To1555(int r, int g, int b)
 {
     return static_cast<uint16_t>(((r << (10 - 3)) & (0x1f << 10)) | ((g << (5 - 3)) & (0x1f << 5)) | ((b >> 3) & 0x1f) |
@@ -48,6 +52,8 @@ int Log2i(int x)
     }
     return n;
 }
+
+#endif // !POSEIDON_USE_RUST
 
 // Read a whole file. Prefer the engine's FileServer when available (so PBO /
 // search-path resolution works); fall back to std::ifstream in unit-test
@@ -78,6 +84,7 @@ bool SlurpFile(const char* name, std::vector<uint8_t>& out)
     return file.good();
 }
 
+#if !POSEIDON_USE_RUST
 // Box-average color of an RGBA8 buffer. Used as ITextureSource::GetAverageColor().
 PackedColor ComputeAverage(const uint8_t* rgba, int w, int h)
 {
@@ -98,6 +105,7 @@ PackedColor ComputeAverage(const uint8_t* rgba, int w, int h)
     uint8_t a = static_cast<uint8_t>(sumA / n);
     return PackedColor(r, g, b, a);
 }
+#endif // !POSEIDON_USE_RUST
 
 } // namespace
 
@@ -115,7 +123,12 @@ bool TextureSourceJPEG::InitFromMemory(const uint8_t* data, size_t size, const c
         return false;
     }
 
+#if POSEIDON_USE_RUST
+    const int levels = prs_picture_level_count(w, h);
+    if (levels == 0)
+#else
     if (!IsPow2(w) || !IsPow2(h))
+#endif
     {
         Poseidon::Foundation::WarningMessage("Image %s: dimensions %dx%d not 2^n", nameForErrors ? nameForErrors : "?",
                                              w, h);
@@ -128,6 +141,11 @@ bool TextureSourceJPEG::InitFromMemory(const uint8_t* data, size_t size, const c
     _rgba0.assign(pixels, pixels + static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
     stbi_image_free(pixels);
 
+#if POSEIDON_USE_RUST
+    _mipmaps = levels;
+    _avgColor = PackedColor(static_cast<DWORD>(prs_picture_average(_rgba0.data(), _rgba0.size())));
+    return true;
+#else
     int maxDim = std::max(_w, _h);
     _mipmaps = Log2i(maxDim) + 1;
     // Keep a small floor — mip dimensions below 4 pixels carry no detail and the
@@ -137,6 +155,7 @@ bool TextureSourceJPEG::InitFromMemory(const uint8_t* data, size_t size, const c
 
     _avgColor = ComputeAverage(_rgba0.data(), _w, _h);
     return true;
+#endif
 }
 
 bool TextureSourceJPEG::Init(const char* name, PacLevelMem* mips, int maxMips)
@@ -198,6 +217,16 @@ bool TextureSourceJPEG::GetMipmapData(void* mem, const PacLevelMem& mip, int lev
     const int pixels = lvlW * lvlH;
 
     PacFormat format = mip._dFormat;
+#if POSEIDON_USE_RUST
+    if (!prs_picture_to_texture(src, static_cast<size_t>(pixels) * 4, static_cast<uint8_t>(format),
+                                static_cast<uint8_t*>(mem)))
+    {
+        LOG_ERROR(Graphics, "JPG unsupported destination format {} for {}", static_cast<int>(format),
+                  static_cast<const char*>(_name));
+        return false;
+    }
+    return true;
+#else
     switch (format)
     {
         case PacARGB1555:
@@ -242,6 +271,7 @@ bool TextureSourceJPEG::GetMipmapData(void* mem, const PacLevelMem& mip, int lev
                       static_cast<const char*>(_name));
             return false;
     }
+#endif
 }
 
 bool TextureSourceJPEGFactory::Check(const char* name)

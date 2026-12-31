@@ -17,3 +17,11 @@ pub mod light;
 pub mod mesh;
 pub mod shape;
 pub mod transform;
+
+// Pictures and text (G4).
+pub mod image;
+pub mod text;
+pub mod texture;
+
+// The OpenGL backend (G5).
+pub mod gl;

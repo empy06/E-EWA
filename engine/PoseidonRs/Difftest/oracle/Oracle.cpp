@@ -1,7 +1,7 @@
-// Usage: PoseidonOracle <op> < list-of-input-paths
+// Usage: PoseidonOracle <op> [side] < list-of-input-paths
 //
-// Writes one <input>.<op>.cpp.txt next to each input. Every input runs in a forked child, so a
-// crash or a hang in the C++ code only affects that input and is recorded as "CRASH".
+// Writes one <input>.<op>.<side>.txt next to each input; side is "cpp" unless given. Every input runs in a forked
+// child, so a crash or a hang in the C++ code only affects that input and is recorded as "CRASH".
 
 #include "Oracle.hpp"
 
@@ -124,20 +124,21 @@ static void WriteResult(const std::string& path, const std::string& text)
 int main(int argc, char** argv)
 {
     using namespace Oracle;
-    auto op = argc == 2 ? Ops().find(argv[1]) : Ops().end();
+    auto op = argc == 2 || argc == 3 ? Ops().find(argv[1]) : Ops().end();
     if (op == Ops().end())
     {
-        fprintf(stderr, "usage: %s <op> < input-paths\nops:", argv[0]);
+        fprintf(stderr, "usage: %s <op> [side] < input-paths\nops:", argv[0]);
         for (const auto& entry : Ops())
             fprintf(stderr, " %s", entry.first.c_str());
         fprintf(stderr, "\n");
         return 2;
     }
 
+    const std::string side = argc == 3 ? argv[2] : "cpp";
     std::string path;
     while (std::getline(std::cin, path))
     {
-        const std::string result = path + "." + op->first + ".cpp.txt";
+        const std::string result = path + "." + op->first + "." + side + ".txt";
         const pid_t child = fork();
         if (child < 0)
         {

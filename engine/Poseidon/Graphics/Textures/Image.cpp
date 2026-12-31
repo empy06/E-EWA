@@ -11,6 +11,9 @@
 #include <fstream>
 #include <ctype.h>
 #include <utility>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#endif
 
 #ifdef __GNUC__
 #pragma GCC diagnostic push
@@ -28,6 +31,27 @@
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+size_t ComputeDataSize(int width, int height, PixelFormat fmt)
+{
+    return prs_image_data_size(width, height, static_cast<uint8_t>(fmt));
+}
+
+static bool Convert(const void* src, size_t srcSize, void* dst, int width, int height, PixelFormat srcFmt,
+                    PixelFormat dstFmt)
+{
+    return prs_image_convert(static_cast<const uint8_t*>(src), srcSize, width, height, static_cast<uint8_t>(srcFmt),
+                             static_cast<uint8_t>(dstFmt), static_cast<uint8_t*>(dst));
+}
+
+bool ConvertPixels(const void* src, void* dst, int width, int height, PixelFormat srcFmt, PixelFormat dstFmt)
+{
+    return Convert(src, ComputeDataSize(width, height, srcFmt), dst, width, height, srcFmt, dstFmt);
+}
+
+#else
 
 // --- Data size computation ---
 
@@ -391,6 +415,8 @@ bool ConvertPixels(const void* src, void* dst, int width, int height, PixelForma
     return ConvertPixels(intermediate.data(), dst, width, height, PixelFormat::RGBA8888, dstFmt);
 }
 
+#endif // POSEIDON_USE_RUST
+
 // --- Image class ---
 
 Image::Image(int width, int height, PixelFormat format, std::vector<uint8_t> data)
@@ -459,8 +485,13 @@ Image Image::ToRGBA() const
 
     size_t rgbaSize = ComputeDataSize(_width, _height, PixelFormat::RGBA8888);
     std::vector<uint8_t> rgba(rgbaSize);
+#if POSEIDON_USE_RUST
+    if (!Convert(_data.data(), _data.size(), rgba.data(), _width, _height, _format, PixelFormat::RGBA8888))
+        return {};
+#else
     if (!ConvertPixels(_data.data(), rgba.data(), _width, _height, _format, PixelFormat::RGBA8888))
         return {};
+#endif
     return {_width, _height, PixelFormat::RGBA8888, std::move(rgba)};
 }
 
@@ -473,8 +504,13 @@ Image Image::ConvertTo(PixelFormat target) const
 
     size_t dstSize = ComputeDataSize(_width, _height, target);
     std::vector<uint8_t> dstData(dstSize);
+#if POSEIDON_USE_RUST
+    if (!Convert(_data.data(), _data.size(), dstData.data(), _width, _height, _format, target))
+        return {};
+#else
     if (!ConvertPixels(_data.data(), dstData.data(), _width, _height, _format, target))
         return {};
+#endif
     return {_width, _height, target, std::move(dstData)};
 }
 
@@ -482,6 +518,9 @@ Image Image::ConvertTo(PixelFormat target) const
 
 static ImageContainer detectContainer(const std::string& path)
 {
+#if POSEIDON_USE_RUST
+    return static_cast<ImageContainer>(prs_image_container(path.data(), path.size()));
+#else
     auto dot = path.find_last_of('.');
     if (dot == std::string::npos)
         return ImageContainer::Unknown;
@@ -489,6 +528,7 @@ static ImageContainer detectContainer(const std::string& path)
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
     const auto* ci = ImageContainerRegistry::FindByExtension(ext.c_str());
     return ci ? ci->container : ImageContainer::Unknown;
+#endif
 }
 
 bool Image::Save(const std::string& path) const

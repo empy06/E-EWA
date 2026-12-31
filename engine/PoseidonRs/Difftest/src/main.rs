@@ -23,7 +23,13 @@ use ops::Op;
 struct Args {
     /// The C++ program (CMake target PoseidonOracle).
     #[arg(long, env = "POSEIDON_ORACLE")]
-    oracle: PathBuf,
+    oracle: Option<PathBuf>,
+    /// For the gl33 ops, PoseidonOracleGL33 without and with POSEIDON_USE_RUST. They are only run
+    /// if both are given.
+    #[arg(long, requires = "gl33_rust")]
+    gl33: Option<PathBuf>,
+    #[arg(long, requires = "gl33")]
+    gl33_rust: Option<PathBuf>,
     /// Damaged variants to generate per seed input.
     #[arg(long, default_value_t = 200)]
     variants: usize,
@@ -40,6 +46,13 @@ struct Args {
     ops: Vec<String>,
 }
 
+/// What makes the two descriptions of an input.
+struct Sides<'a> {
+    cpp: &'a Path,
+    /// The same program with the Rust port in it, or `None` to call [`Op::run`].
+    rust: Option<&'a Path>,
+}
+
 #[derive(Default)]
 struct Tally {
     same: usize,
@@ -50,8 +63,18 @@ struct Tally {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    let selected: Vec<&Op> = ops::all()
-        .filter(|op| {
+    let functions =
+        args.oracle.as_deref().map(|cpp| (ops::all().collect(), Sides { cpp, rust: None }));
+    let backend = args
+        .gl33
+        .as_deref()
+        .map(|cpp| (ops::gl33().collect(), Sides { cpp, rust: args.gl33_rust.as_deref() }));
+    let groups: Vec<(Vec<&Op>, Sides)> = functions.into_iter().chain(backend).collect();
+    ensure!(!groups.is_empty(), "give --oracle, or --gl33 and --gl33-rust");
+    let selected: Vec<(&Op, &Sides)> = groups
+        .iter()
+        .flat_map(|(ops, sides)| ops.iter().map(move |op| (*op, sides)))
+        .filter(|(op, _)| {
             args.ops.is_empty() || args.ops.iter().any(|p| op.name.starts_with(p.as_str()))
         })
         .collect();
@@ -60,8 +83,8 @@ fn main() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = args.keep.clone().unwrap_or_else(|| temp.path().to_path_buf());
     let mut failed = false;
-    for op in selected {
-        let tally = run_op(op, &args, &root.join(op.name))
+    for (op, sides) in selected {
+        let tally = run_op(op, sides, &args, &root.join(op.name))
             .with_context(|| format!("running {}", op.name))?;
         println!(
             "{:<16} {:>6} same {:>4} C++ crashes {:>4} DIFFERENT",
@@ -79,7 +102,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn run_op(op: &Op, args: &Args, dir: &Path) -> Result<Tally> {
+fn run_op(op: &Op, sides: &Sides, args: &Args, dir: &Path) -> Result<Tally> {
     fs::create_dir_all(dir)?;
     let mut inputs = Vec::new();
     for (s, seed) in (op.seeds)()?.iter().enumerate() {
@@ -93,36 +116,47 @@ fn run_op(op: &Op, args: &Args, dir: &Path) -> Result<Tally> {
         }
     }
 
-    let chunk = inputs.len().div_ceil(args.jobs.max(1));
-    thread::scope(|scope| {
-        let workers: Vec<_> = inputs
-            .chunks(chunk)
-            .map(|chunk| scope.spawn(|| run_oracle(&args.oracle, op.name, chunk)))
-            .collect();
-        workers.into_iter().try_for_each(|w| w.join().expect("oracle thread panicked"))
-    })?;
+    let programs = [(sides.cpp, "cpp")].into_iter().chain(sides.rust.map(|p| (p, "rust")));
+    for (program, side) in programs {
+        let chunk = inputs.len().div_ceil(args.jobs.max(1));
+        thread::scope(|scope| {
+            let workers: Vec<_> = inputs
+                .chunks(chunk)
+                .map(|chunk| scope.spawn(move || run_oracle(program, op.name, side, chunk)))
+                .collect();
+            workers.into_iter().try_for_each(|w| w.join().expect("oracle thread panicked"))
+        })?;
+    }
 
     let mut tally = Tally::default();
     for (path, data) in &inputs {
         let cpp = fs::read_to_string(suffixed(path, op.name, "cpp"))?;
-        let rust = catch_unwind(AssertUnwindSafe(|| {
-            let mut out = Dump::default();
-            (op.run)(path, data, &mut out);
-            out.into_text()
-        }))
-        .unwrap_or_else(|_| "PANIC\n".into());
+        let rust = if sides.rust.is_some() {
+            fs::read_to_string(suffixed(path, op.name, "rust"))?
+        } else {
+            describe_in_rust(op, path, data)
+        };
         if args.keep.is_some() {
             fs::write(suffixed(path, op.name, "rust"), &rust)?;
         }
-        if rust == cpp {
-            tally.same += 1;
-        } else if cpp.starts_with("CRASH") && rust != "PANIC\n" {
+        if cpp.starts_with("CRASH") && rust != "PANIC\n" {
             tally.cpp_crash += 1;
+        } else if rust == cpp {
+            tally.same += 1;
         } else {
             tally.different.push(describe(path, &cpp, &rust));
         }
     }
     Ok(tally)
+}
+
+fn describe_in_rust(op: &Op, path: &Path, data: &[u8]) -> String {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut out = Dump::default();
+        (op.run)(path, data, &mut out);
+        out.into_text()
+    }))
+    .unwrap_or_else(|_| "PANIC\n".into())
 }
 
 fn suffixed(path: &Path, op: &str, side: &str) -> PathBuf {
@@ -131,9 +165,9 @@ fn suffixed(path: &Path, op: &str, side: &str) -> PathBuf {
     name.into()
 }
 
-fn run_oracle(oracle: &Path, op: &str, inputs: &[(PathBuf, Vec<u8>)]) -> Result<()> {
+fn run_oracle(oracle: &Path, op: &str, side: &str, inputs: &[(PathBuf, Vec<u8>)]) -> Result<()> {
     let mut child = Command::new(oracle)
-        .arg(op)
+        .args([op, side])
         .stdin(Stdio::piped())
         .spawn()
         .with_context(|| format!("starting {}", oracle.display()))?;
