@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use poseidon_render::frame::*;
+use poseidon_render::matrix::GfxMatrix;
 
 use super::pass::descriptor;
 use super::{computed, ints, no_setup, play, record, Op, Script};

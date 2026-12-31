@@ -134,6 +134,20 @@ extern "C"
     void prs_frame_detect_bind_divergence(int32_t unit, uint32_t cached, uint32_t live, prs_frame_report report,
                                           void* context);
 
+    /* Matrices and the window. */
+
+    /* matrix holds the axes x, y and z and the position; the result is a Poseidon::GfxMatrix. */
+    void prs_matrix_projection(const float matrix[12], float z_bias, bool w_buffer, float result[16]);
+
+    typedef struct
+    {
+        int32_t mode, width, height, x, y, refresh; /* as in Poseidon::WindowPlacement */
+    } prs_window_placement;
+
+    /* The sizes are width, height and refresh rate. */
+    prs_window_placement prs_window_place(const char* mode, size_t mode_size, const int32_t wanted[3],
+                                          const int32_t desktop[3]);
+
 #ifdef __cplusplus
 }
 #endif

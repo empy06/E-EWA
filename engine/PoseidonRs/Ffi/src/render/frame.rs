@@ -2,6 +2,7 @@ use std::ffi::{c_char, c_void};
 use std::slice;
 
 use poseidon_render::frame::*;
+use poseidon_render::matrix::GfxMatrix;
 use poseidon_render::pass::RenderPassDescriptor;
 
 use super::pass::{descriptor, DescriptorBytes};

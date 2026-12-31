@@ -29,6 +29,17 @@ pub(crate) fn truncate(value: f32) -> i32 {
     }
 }
 
+/// `toInt`: to the nearest number, the even one of two. What does not fit becomes the smallest or
+/// largest int.
+pub(crate) fn round(value: f32) -> i32 {
+    // DIVERGENCE: converting NaN is undefined in C++. x86 gives the smallest int; so does this.
+    if value.is_nan() {
+        i32::MIN
+    } else {
+        value.round_ties_even() as i32
+    }
+}
+
 /// `%g`, which is how streams of C++ write a number.
 pub(crate) fn format_general(value: f32) -> String {
     const PRECISION: i32 = 6;
@@ -74,5 +85,6 @@ mod tests {
     fn conversion() {
         assert_eq!([1.9, -1.9, -2_147_483_648.0].map(truncate), [1, -1, i32::MIN]);
         assert_eq!([f32::NAN, 3e9, -3e9, f32::INFINITY].map(truncate), [i32::MIN; 4]);
+        assert_eq!([0.5, 1.5, -2.5, 3e9, f32::NAN].map(round), [0, 2, -2, i32::MAX, i32::MIN]);
     }
 }

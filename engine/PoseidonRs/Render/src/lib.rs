@@ -3,6 +3,11 @@
 
 mod number;
 
+pub mod clip_2d;
+pub mod color;
 pub mod frame;
+pub mod matrix;
+pub mod mipmap;
 pub mod pass;
 pub mod shadow;
+pub mod window;

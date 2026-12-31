@@ -4,9 +4,13 @@
 //! value.
 
 mod frame;
+mod matrix;
 mod pass;
 mod shadow;
+mod window;
 
 pub use frame::*;
+pub use matrix::*;
 pub use pass::*;
 pub use shadow::*;
+pub use window::*;

@@ -12,8 +12,8 @@ mod fan;
 mod texture;
 mod validate;
 
-use crate::pass::byte_enum;
-use crate::pass::RenderPassDescriptor;
+use crate::matrix::GfxMatrix;
+use crate::pass::{byte_enum, RenderPassDescriptor};
 
 pub use buffer::{BufferHandle, BufferUsage, MapFlags, MeshHandle};
 pub use build::{build_frame, SceneFlags, SceneInputs};
@@ -28,9 +28,6 @@ pub use coordinates::{
 pub use fan::{append_fan_indices, fan_index_count, fan_triangle_count};
 pub use texture::{max_mip_count, mip_dim, PixelFormat, TextureDesc, TextureDescError};
 pub use validate::{validate_frame, Violation};
-
-/// Rows of a matrix as the graphics card gets it.
-pub type GfxMatrix = [[f32; 4]; 4];
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
