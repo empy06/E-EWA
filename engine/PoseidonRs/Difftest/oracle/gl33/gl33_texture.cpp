@@ -288,7 +288,7 @@ struct Bank
     Script& script;
     Dump& out;
     Engine& engine;
-    AbstractTextBank& bank;
+    AbstractTextBank* bank; // the one of the engine
     // C++ writes past the end of its memory for many inputs that are not from the game, and mostly crashes
     // sooner or later. Most scripts avoid these, so that the other steps can be compared:
     // - A pixel of a texture with DXT, for which C++ takes no memory.
@@ -415,7 +415,7 @@ struct Bank
 
     void Load(Ref<Texture>& slot)
     {
-        slot = script.Choice(6) == 0 ? GlobLoadTexture(Name()) : bank.Load(Name());
+        slot = script.Choice(6) == 0 ? GlobLoadTexture(Name()) : bank->Load(Name());
         out.Int("loaded", slot.NotNull());
     }
 
@@ -423,7 +423,7 @@ struct Bank
     {
         // The file server keeps the last file.
         GFileServer->FlushBank(nullptr);
-        bank.ForceReloadAll();
+        bank->ForceReloadAll();
     }
 
     // Loads the headers of the texture that is mixed into another one, which the bank does not do.
@@ -441,11 +441,11 @@ struct Bank
         if (texture && script.Choice(4) == 0)
         {
             const int wanted = script.Choice(6);
-            bank.PrepareMipmap(texture, wanted, script.Choice(6));
+            bank->PrepareMipmap(texture, wanted, script.Choice(6));
         }
         const int level = script.Choice(16) == 0 ? script.Choice(12) - 2 : script.Choice(5);
         const int top = script.Flag() ? 0 : script.Choice(8) - 1;
-        const MipInfo mip = bank.UseMipmap(texture, level, top);
+        const MipInfo mip = bank->UseMipmap(texture, level, top);
         out.Int("level", mip._level);
         out.Int("same", mip._texture == texture);
         if (texture)
@@ -478,7 +478,7 @@ struct Bank
         }
         // Around the numbers where it is one of the two or gets changed.
         const float factor = script.Flag() ? Between(script, 0, 1) : static_cast<float>(script.Choice(65)) / 64;
-        slot = bank.LoadInterpolated(from.c_str(), to.c_str(), factor);
+        slot = bank->LoadInterpolated(from.c_str(), to.c_str(), factor);
         out.Int("mixed", slot.NotNull());
         if (slot && script.Choice(8) != 0)
         {
@@ -572,12 +572,12 @@ struct Bank
         if (slot && script.Choice(slot->GetName().GetLength() == 0 ? 2 : 8) == 0)
         {
             const std::string pixels = Noise(static_cast<size_t>(slot->AWidth()) * slot->AHeight() * 4, script.Bits());
-            bank.UpdateDynamic(slot, script.Choice(8) ? pixels.data() : nullptr, static_cast<uint32_t>(pixels.size()));
+            bank->UpdateDynamic(slot, script.Choice(8) ? pixels.data() : nullptr, static_cast<uint32_t>(pixels.size()));
             return;
         }
         const int width = 1 << script.Choice(7), height = script.Flag() ? width : 1 + script.Choice(100);
         const std::string pixels = Noise(static_cast<size_t>(width) * height * 4, script.Bits());
-        slot = bank.CreateDynamic(width, height, script.Choice(8) ? pixels.data() : nullptr,
+        slot = bank->CreateDynamic(width, height, script.Choice(8) ? pixels.data() : nullptr,
                                   static_cast<uint32_t>(pixels.size()), script.Flag());
         out.Int("painted", slot.NotNull());
     }
@@ -587,42 +587,51 @@ struct Bank
         switch (script.Choice(16))
         {
             case 0:
-                bank.FlushTextures();
+                bank->FlushTextures();
                 break;
             case 1:
-                bank.ReleaseAllTextures();
+                bank->ReleaseAllTextures();
                 break;
             case 2:
             case 3:
                 if (script.Choice(8))
                     Reload();
                 else
-                    bank.ForceReloadAll();
+                    bank->ForceReloadAll();
                 break;
             case 4:
-                bank.Compact();
+                bank->Compact();
                 break;
             case 5:
             case 6:
-                bank.Preload();
+                bank->Preload();
                 break;
             case 7:
                 if (files)
-                    bank.FlushBank(files);
+                    bank->FlushBank(files);
                 break;
             case 8:
             case 9:
-                bank.BoostLoadBudget(script.Choice(4));
+                bank->BoostLoadBudget(script.Choice(4));
                 break;
             case 10:
-                out.Int("valid", bank.VerifyChecksums());
+                out.Int("valid", bank->VerifyChecksums());
                 break;
             case 11:
-                bank.LockAllTextures();
-                bank.UnlockAllTextures();
+                bank->LockAllTextures();
+                bank->UnlockAllTextures();
                 break;
             case 12:
-                engine.ResetForRemount();
+                if (script.Flag())
+                {
+                    engine.ResetForRemount();
+                    break;
+                }
+                // The engine forgets its bank and makes a new one. The textures stay.
+                static int rate = 60;
+                engine.OnFullscreenChanged(false);
+                engine.SwitchRefreshRate(++rate);
+                bank = engine.TextBank();
                 break;
             case 13:
                 ENGINE_CONFIG.maxObjText = 16 << script.Choice(9);
@@ -631,9 +640,9 @@ struct Bank
                 ENGINE_CONFIG.maxAnimText = 16 << script.Choice(9);
                 break;
             case 15:
-                for (int i = 0; i < bank.NTextures(); i++)
+                for (int i = 0; i < bank->NTextures(); i++)
                 {
-                    Texture* texture = bank.GetTexture(i);
+                    Texture* texture = bank->GetTexture(i);
                     // Not where this program was built.
                     const char* name = texture ? texture->Name() : "none";
                     out.Text("name", name[0] == '/' ? "of the stage" : name);
@@ -682,8 +691,8 @@ struct Bank
         }
         else
         {
-            bank.FinishFrame();
-            bank.StartFrame();
+            bank->FinishFrame();
+            bank->StartFrame();
         }
         out.Float("drop down", Glob.fullDropDownChange);
         Glob.fullDropDownChange = 0;
@@ -693,14 +702,18 @@ struct Bank
     {
         Foundation::MemoryDomainStat domains[32];
         const int count = Foundation::MemorySnapshotDomains(domains, 32);
+        // A bank that the engine has forgotten is still listed. Its numbers mean nothing.
+        const Foundation::MemoryDomainStat* newest = nullptr;
         for (int i = 0; i < count; i++)
         {
-            if (strcmp(domains[i].name, "Textures"))
-                continue;
-            out.Int("held", static_cast<int64_t>(domains[i].heldBytes));
-            out.Int("budget", static_cast<int64_t>(domains[i].budgetBytes));
-            out.Int("textures", static_cast<int64_t>(domains[i].heldItems));
+            if (!strcmp(domains[i].name, "Textures"))
+                newest = &domains[i];
         }
+        if (!newest)
+            return;
+        out.Int("held", static_cast<int64_t>(newest->heldBytes));
+        out.Int("budget", static_cast<int64_t>(newest->budgetBytes));
+        out.Int("textures", static_cast<int64_t>(newest->heldItems));
     }
 
     void Step()
@@ -711,9 +724,9 @@ struct Bank
             Load(slot);
         else if (kind < 15)
             Use(slot);
-        else if (kind == 15 && bank.NTextures() > 0)
+        else if (kind == 15 && bank->NTextures() > 0)
             // Can be one that failed to be made, or belongs to another one.
-            Use(bank.GetTexture(script.Choice(bank.NTextures())));
+            Use(bank->GetTexture(script.Choice(bank->NTextures())));
         else if (kind < 20)
             Frame();
         else if (kind == 20)
@@ -733,9 +746,9 @@ struct Bank
             {
                 std::filesystem::remove(Slashes(Names[index]));
                 GFileServer->FlushBank(nullptr);
-                for (int i = 0; i < bank.NTextures(); i++)
+                for (int i = 0; i < bank->NTextures(); i++)
                 {
-                    Texture* texture = bank.GetTexture(i);
+                    Texture* texture = bank->GetTexture(i);
                     if (texture && texture->GetName() == RStringB(Names[index]))
                         Ask(*texture);
                 }
@@ -749,8 +762,8 @@ struct Bank
             Trouble();
         else if (kind == 30)
         {
-            for (int i = 0; i < bank.NTextures(); i++)
-                Use(bank.GetTexture(i));
+            for (int i = 0; i < bank->NTextures(); i++)
+                Use(bank->GetTexture(i));
         }
         Memory();
         NoteErrors();
@@ -793,7 +806,7 @@ ORACLE_OP(gl33_textures)
 
     Engine& engine = stage.Start();
     ForgetErrors();
-    Bank bank{stage, script, result, engine, *engine.TextBank(), isCareful};
+    Bank bank{stage, script, result, engine, engine.TextBank(), isCareful};
     for (int i = 0; i < Bank::Files; i++)
         bank.Write(i, true);
     if (script.Flag())
@@ -823,7 +836,7 @@ ORACLE_OP(gl33_memory)
     gl.memoryInfo[0] = (32 + script.Choice(16)) * 1024;
     Engine& engine = stage.Start();
     ForgetErrors();
-    Bank bank{stage, script, out, engine, *engine.TextBank(), true};
+    Bank bank{stage, script, out, engine, engine.TextBank(), true};
     Ref<Texture> textures[24];
     for (int i = 0; i < 24; i++)
     {

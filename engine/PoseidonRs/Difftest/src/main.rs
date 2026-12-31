@@ -139,9 +139,11 @@ fn run_op(op: &Op, sides: &Sides, args: &Args, dir: &Path) -> Result<Tally> {
         if args.keep.is_some() {
             fs::write(suffixed(path, op.name, "rust"), &rust)?;
         }
-        if cpp.starts_with("CRASH") && rust != "PANIC\n" {
+        // Rust has to survive also what C++ does not.
+        let rust_crashed = rust == "PANIC\n" || rust.starts_with("CRASH");
+        if cpp.starts_with("CRASH") && !rust_crashed {
             tally.cpp_crash += 1;
-        } else if rust == cpp {
+        } else if rust == cpp && !rust_crashed {
             tally.same += 1;
         } else {
             tally.different.push(describe(path, &cpp, &rust));

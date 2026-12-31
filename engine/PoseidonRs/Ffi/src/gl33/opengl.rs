@@ -781,7 +781,7 @@ impl Gl for OpenGl {
         call!(self.read_pixels(x, y, width, height, format, kind, pixels));
     }
 
-    fn shader_source(&self, shader: u32, text: &str) {
+    fn shader_source(&self, shader: u32, text: &[u8]) {
         call!(self.shader_source(shader, 1, &text.as_ptr().cast(), &(text.len() as i32)));
     }
     fn get_shader_iv(&self, shader: u32, what: u32) -> i32 {
@@ -812,7 +812,8 @@ impl Gl for OpenGl {
         (format, data)
     }
     fn program_binary(&self, program: u32, format: u32, data: &[u8]) {
-        call!(self.program_binary(program, format, data.as_ptr().cast(), data.len() as i32));
+        let memory = if data.is_empty() { null() } else { data.as_ptr().cast() };
+        call!(self.program_binary(program, format, memory, data.len() as i32));
     }
     fn get_uniform_block_index(&self, program: u32, name: &CStr) -> u32 {
         call!(self.get_uniform_block_index(program, name.as_ptr()))
@@ -835,13 +836,10 @@ impl Gl for OpenGl {
         call!(self.get_float_v(what, values.as_mut_ptr()));
         values[0]
     }
-    fn get_string_i(&self, what: u32, index: u32) -> Vec<u8> {
-        let text = call!(self.get_string_i(what, index));
-        if text.is_null() {
-            return Vec::new();
-        }
+    fn is_extension(&self, index: u32, name: &[u8]) -> bool {
+        let text = call!(self.get_string_i(names::EXTENSIONS, index));
         // SAFETY: OpenGL returns a text that stays, with a 0 at its end.
-        unsafe { CStr::from_ptr(text.cast()) }.to_bytes().to_vec()
+        !text.is_null() && unsafe { CStr::from_ptr(text.cast()) }.to_bytes() == name
     }
 
     fn push_debug_group(&self, source: u32, id: u32, text: &str) {

@@ -9,7 +9,7 @@ const _: () = assert!(size_of::<CascadeSet>() == 296);
 ///
 /// # Safety
 /// `data` must be null or readable for `count` elements that stay unchanged for `'a`.
-pub(super) unsafe fn elements<'a, T>(data: *const T, count: i32) -> &'a [T] {
+pub(crate) unsafe fn elements<'a, T>(data: *const T, count: i32) -> &'a [T] {
     match usize::try_from(count) {
         // SAFETY: promised by the caller.
         Ok(count) if !data.is_null() => unsafe { std::slice::from_raw_parts(data, count) },

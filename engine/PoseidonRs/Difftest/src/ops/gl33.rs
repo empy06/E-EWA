@@ -7,10 +7,10 @@ use crate::mutate::Rng;
 
 pub const OPS: &[Op] = &[
     op("gl33_frames", frames),
-    // Textures.
     op("gl33_texture", texture_files),
     op("gl33_textures", texture_bank),
     op("gl33_memory", texture_memory),
+    op("gl33_shader", shaders),
 ];
 
 const fn op(name: &'static str, seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>) -> Op {
@@ -54,4 +54,18 @@ fn texture_bank() -> anyhow::Result<Vec<Vec<u8>>> {
 
 fn texture_memory() -> anyhow::Result<Vec<Vec<u8>>> {
     Ok(random(0x3e3, &[150, 300, 300, 300, 600, 1000, 1000]))
+}
+
+fn shaders() -> anyhow::Result<Vec<Vec<u8>>> {
+    let mut seeds = random(0x5eed, &[0, 6, 40, 300, 300, 1500, 1500, 1500, 4000, 4000, 8000, 8000]);
+    // The game starts a second time with the program file damaged in each way.
+    for damage in 0..14 {
+        for at in [0, 1, 30, 71] {
+            seeds.push(
+                [&[1, 1, 1, 1, 7, 1, 0, at, damage, 1, 1, 1, 1, 7][..], &random(9, &[300])[0]]
+                    .concat(),
+            );
+        }
+    }
+    Ok(seeds)
 }

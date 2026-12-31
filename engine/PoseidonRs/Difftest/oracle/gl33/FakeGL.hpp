@@ -32,6 +32,8 @@ struct FakeGL
     int failTextureIn = 0;       // this many calls of glGenTextures from now, one gives 0
     int failTextures = 0;        // and so many after it
     bool hideExtensions = false; // says there are none
+    int failBinaryIn = 0;      // glGetProgramBinary, which then writes nothing
+    std::string missingName;   // of a uniform or a block that no program has
 
     // Writes something that is not an OpenGL call.
     void Note(const char* what, int64_t value) { out->Int(what, value); }

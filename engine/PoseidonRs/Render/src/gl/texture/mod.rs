@@ -94,8 +94,11 @@ pub struct Memory {
 
 /// A new bank and its end.
 impl Textures {
-    /// The constructor of `TextBankGL33`.
+    /// The constructor of `TextBankGL33`. The bank before can be without an end: `ResetHard` forgets it
+    /// with what it has kept, but the textures live on.
     pub fn start(&mut self, device: &Device) {
+        self.lists = Lists::default();
+        self.released.clear();
         self.allocated = 0;
         self.changes = 0;
         self.boost_frames = 0;

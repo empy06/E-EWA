@@ -48,7 +48,7 @@ const TEXTURE_FREE_MEMORY_ATI: u32 = 0x87fc;
 
 fn has_extension(device: &Device, name: &[u8]) -> bool {
     let count = device.gl.get_integer(names::NUM_EXTENSIONS);
-    (0..count).any(|i| device.gl.get_string_i(names::EXTENSIONS, i as u32) == name)
+    (0..count).any(|i| device.gl.is_extension(i as u32, name))
 }
 
 /// Makes a texture of OpenGL with room for all levels: `SurfaceInfoGL33::CreateSurface`.

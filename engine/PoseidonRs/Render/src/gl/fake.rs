@@ -459,7 +459,7 @@ impl Gl for Fake {
         }
     }
 
-    fn shader_source(&self, shader: u32, text: &str) {
+    fn shader_source(&self, shader: u32, text: &[u8]) {
         self.0.add(format!("shader_source {shader} {} bytes", text.len()));
     }
     fn get_shader_iv(&self, shader: u32, what: u32) -> i32 {
@@ -506,8 +506,8 @@ impl Gl for Fake {
         self.0.add(format!("get_float {what}"));
         16.0
     }
-    fn get_string_i(&self, _: u32, _: u32) -> Vec<u8> {
-        b"GL_fake".to_vec()
+    fn is_extension(&self, _: u32, name: &[u8]) -> bool {
+        name == b"GL_fake"
     }
     fn push_debug_group(&self, source: u32, id: u32, text: &str) {
         self.0.add(format!("push_debug_group {source} {id} {text}"));

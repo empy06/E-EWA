@@ -37,7 +37,7 @@ impl Bank {
     }
 
     fn load(&mut self, source: TextureFormat, side: i16) -> (TextureId, Vec<Level>) {
-        let Backend { device, textures } = &mut self.backend;
+        let Backend { device, textures, .. } = &mut self.backend;
         let id = textures.add(FILES);
         textures.set_unlimited(id);
         textures.choose_max_size(id, b"a.paa", 4096);
@@ -113,7 +113,7 @@ fn few_changes_in_a_frame() {
     assert_eq!(bank.use_level(&textures[0], 0), 1);
     bank.backend.textures.boost(1);
     assert_eq!(bank.use_level(&textures[0], 0), 0);
-    let Backend { device, textures: all } = &mut bank.backend;
+    let Backend { device, textures: all, .. } = &mut bank.backend;
     all.start_frame(device);
     assert_eq!(bank.use_level(&textures[1], 0), 0);
 }
@@ -156,16 +156,16 @@ fn released_surfaces() {
     let (a, b) = (bank.load(TextureFormat::Dxt5, 64), bank.load(TextureFormat::Dxt5, 64));
     bank.use_level(&a, 0);
     let handle = bank.backend.textures.handle(a.0);
-    let Backend { device, textures } = &mut bank.backend;
+    let Backend { device, textures, .. } = &mut bank.backend;
     textures.release(device, a.0);
     let allocated = textures.memory().allocated;
     assert_eq!(bank.use_level(&b, 0), 0);
-    let Backend { device, textures } = &mut bank.backend;
+    let Backend { device, textures, .. } = &mut bank.backend;
     assert_eq!((textures.handle(b.0), textures.memory().allocated), (handle, allocated));
     textures.remove(device, b.0);
     assert_eq!(textures.memory().allocated, 0);
     assert_eq!(bank.calls("delete_texture").len(), 1);
-    let Backend { device, textures } = &mut bank.backend;
+    let Backend { device, textures, .. } = &mut bank.backend;
     textures.release_all(device);
     textures.stop(device);
     assert_eq!(textures.add(0), b.0);
@@ -217,7 +217,7 @@ fn card_bytes(level: &Level) -> i32 {
 #[test]
 fn painted() {
     let mut bank = Bank::new();
-    let Backend { device, textures } = &mut bank.backend;
+    let Backend { device, textures, .. } = &mut bank.backend;
     let id = textures.add(7);
     assert!(textures.paint(device, id, (4, 2), &[0; 32], true));
     assert_eq!((textures.level_count(id), textures.max_size(id)), (3, 4));
@@ -228,7 +228,7 @@ fn painted() {
         Request { texture: id, level: 5, top: 5, has_file: false, levels: &levels, mix: None };
     assert_eq!(bank.request(&request, 0), 0);
     assert_eq!(bank.calls("generate_mipmap").len(), 2);
-    let Backend { device, textures } = &mut bank.backend;
+    let Backend { device, textures, .. } = &mut bank.backend;
     textures.remove(device, id);
     assert_eq!(textures.memory().allocated, -32);
     assert_eq!((textures.handle(id), textures.painted_size(id)), (0, 0));

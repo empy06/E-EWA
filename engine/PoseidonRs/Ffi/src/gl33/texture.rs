@@ -182,7 +182,7 @@ pub unsafe extern "C" fn prs_gl33_texture_set_levels(
         unsafe { (slice::from_raw_parts_mut(levels, count), bytes(name, name_size)) };
     // The files give no other numbers.
     let source = format(source).unwrap_or(TextureFormat::Argb1555);
-    let Backend { device, textures } = backend;
+    let Backend { device, textures, .. } = backend;
     textures.set_levels(device, texture, levels, source, is_transparent, name);
 }
 

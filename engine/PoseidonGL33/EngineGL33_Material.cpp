@@ -1,7 +1,67 @@
 #include <PoseidonGL33/EngineGL33.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
+
+#if POSEIDON_USE_RUST
+
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+
+// The same number means the same lamps, as long as none is deleted, which is so within a frame.
+static uint64_t LampsKey(const LightList& lights)
+{
+    uint64_t key = static_cast<uint64_t>(lights.Size());
+    for (int i = 0; i < lights.Size(); i++)
+        key = key * 1099511628211ull ^ reinterpret_cast<uintptr_t>(static_cast<const Light*>(lights[i]));
+    return key;
+}
+
+static bool IsWithoutSun(const render::LegacySpec& spec)
+{
+    return render::Has(spec.material, render::Material::DisableSun);
+}
+
+void EngineGL33::DoSetMaterial(const TLMaterial& mat, const LightList& lights, const render::LegacySpec& spec)
+{
+    prs_lamp lamps[VSConst::MaxLocalLights];
+    int count = 0;
+    for (int i = 0; i < lights.Size() && count < VSConst::MaxLocalLights; i++)
+    {
+        // Every Light is a lamp; the sun is not one.
+        if (const Light* light = lights[i])
+            lamps[count++] = Rust::Lamp(*light);
+    }
+    const LightSun* sun = GScene->MainLight();
+    const prs_gl33_material_light light = {
+        Rust::Same(sun->Diffuse()),
+        Rust::Same(sun->Ambient()),
+        sun->NightEffect(),
+        {_frameState.cameraPos[0], _frameState.cameraPos[1], _frameState.cameraPos[2]}};
+    const prs_vec3 direction = Rust::Same(sun->SunDirection());
+    prs_gl33_set_material(RustGL33(), Rust::Same(&mat), IsWithoutSun(spec), LampsKey(lights), lamps, count, &light,
+                          &direction);
+}
+
+void EngineGL33::SetMaterial(const TLMaterial& mat, const LightList& lights, const render::LegacySpec& spec)
+{
+    if (!prs_gl33_is_material_set(RustGL33(), Rust::Same(&mat), IsWithoutSun(spec), LampsKey(lights)))
+        DoSetMaterial(mat, lights, spec);
+}
+
+void EngineGL33::EnableSunLight(bool enable)
+{
+    if (_sunEnabled == enable)
+        return;
+    _sunEnabled = enable;
+    _frameState.sunEnabled = enable;
+    if (!IsIn3DPass())
+        return;
+    UploadFrameConstants(_frameState);
+    prs_gl33_forget_material(RustGL33());
+}
+
+#else
 
 static inline float PlaneDistance2(const Plane& p1, const Plane& p2)
 {
@@ -117,3 +177,5 @@ void EngineGL33::EnableSunLight(bool enable)
     _materialSet.emmisive = Color(-1, -1, -1, -1);
     _materialSet.specFlags = 0;
 }
+
+#endif // POSEIDON_USE_RUST
