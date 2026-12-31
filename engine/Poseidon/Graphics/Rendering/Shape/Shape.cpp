@@ -37,6 +37,9 @@
 #include <Poseidon/World/MapTypes.hpp>
 
 #include <Poseidon/Graphics/Rendering/Shape/ShapeShared.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -58,6 +61,19 @@ void Shape::Clear()
     _face.Clear();
     VertexTable::ReleaseTables();
 }
+
+#if POSEIDON_USE_RUST
+
+void Shape::CalculateColor()
+{
+    const prs_faces faces = Rust::Faces(_face);
+    uint32_t colors[2];
+    prs_faces_colors(&faces, Rust::Same(_pos.Data()), _pos.Size(), Rust::ColorOf, colors);
+    _color = PackedColor(static_cast<DWORD>(colors[0]));
+    _colorTop = PackedColor(static_cast<DWORD>(colors[1]));
+}
+
+#else
 
 void Shape::CalculateColor()
 {
@@ -101,6 +117,22 @@ void Shape::CalculateColor()
     }
     _colorTop = PackedColor(sumTop);
 }
+
+#endif
+
+#if POSEIDON_USE_RUST
+
+void Shape::AutoClamp()
+{
+    const prs_faces faces = Rust::Faces(_face);
+    if (prs_faces_clamp(&faces, Rust::Textures(_textures.Data()), _textures.Size(), Rust::Same(_tex.Data()),
+                        _tex.Size(), Rust::Logical))
+    {
+        Fail("Texture?");
+    }
+}
+
+#else
 
 void Shape::AutoClamp()
 {
@@ -196,6 +228,8 @@ void Shape::AutoClamp()
     }
 }
 
+#endif
+
 void Shape::BuildFaceIndexToOffset() const
 {
     // already buildded
@@ -244,6 +278,60 @@ Offset OffsetChangeBase(Offset a, int b)
     return a + b;
 }
 #endif
+
+#if POSEIDON_USE_RUST
+
+void Shape::Merge(const Shape* with, const Matrix4& transform)
+{
+    if (with->NPos() == with->NNorm() && NPos() == NNorm())
+    {
+        AUTO_STATIC_ARRAY(int, pointWithToThis, 256);
+        pointWithToThis.Resize(with->NPos());
+        prs_vertices own = Rust::Vertices(*this), other = Rust::Vertices(*with);
+        own.flags = _clip.Data();
+        other.flags = with->_clip.Data();
+        const auto add = [](void* context, const prs_vertex* from)
+        {
+            Shape& shape = *static_cast<Shape*>(context);
+            const int vertex = shape.AddVertexFast(Rust::Same(from->position), Rust::Same(from->normal), from->flags,
+                                                   from->uv.u, from->uv.v);
+            // no vertex information possible on merged shapes
+            shape._vertexToPoint.Access(vertex);
+        };
+        prs_shape_merge_vertices(&own, &other, Rust::Same(&transform), pointWithToThis.Data(), add, this);
+        for (int i = 0; i < pointWithToThis.Size(); i++)
+        {
+            _vertexToPoint[pointWithToThis[i]] = -1;
+        }
+        const int offsetDiff = OffsetDiff(EndFaces(), BeginFaces());
+        _face.ReserveRaw(_face.RawSize() + with->_face.RawSize());
+        for (int s = 0; s < with->NSections(); s++)
+        {
+            const ShapeSection& sec = with->_face._sections[s];
+            const int start = OffsetDiff(EndFaces(), BeginFaces()), size = OffsetDiff(sec.end, sec.beg);
+            if (size > 0)
+            {
+                const char* source = with->_face.RawData() + OffsetDiff(sec.beg, BeginFaces());
+                _face.Merge(source, size, 0);
+                prs_faces added = Rust::Faces(_face);
+                added.data = static_cast<char*>(added.data) + start;
+                added.size = size;
+                const int count = prs_faces_renumber(&added, pointWithToThis.Data(), pointWithToThis.Size());
+                _face.Merge(nullptr, 0, count);
+            }
+            ShapeSection dstSec = sec;
+            dstSec.beg = OffsetChangeBase(sec.beg, offsetDiff);
+            dstSec.end = OffsetChangeBase(sec.end, offsetDiff);
+            AddSection(dstSec);
+        }
+    }
+    else
+    {
+        Fail("Merge with old points/normals");
+    }
+    // merge textures
+
+#else
 
 void Shape::Merge(const Shape* with, const Matrix4& transform)
 {
@@ -303,6 +391,8 @@ void Shape::Merge(const Shape* with, const Matrix4& transform)
         Fail("Merge with old points/normals");
     }
     // merge textures
+
+#endif
     for (int i = 0; i < with->_textures.Size(); i++)
     {
         int index = _textures.AddUnique(with->_textures[i]);
@@ -560,6 +650,21 @@ Shape* Shape::ExtractPath() // optimize this shape as path lod
     return res;
 }
 
+#if POSEIDON_USE_RUST
+
+void Shape::SortVertices()
+{
+    const prs_vertex_arrays vertices = {
+        Rust::Same(_pos.Data()), Rust::Same(_norm.Data()), _clip.Data(), reinterpret_cast<prs_uv*>(_tex.Data()),
+        _vertexToPoint.Data(),   _vertexToPoint.Size()};
+    const prs_faces faces = Rust::Faces(_face);
+    prs_shape_sort_vertices(&vertices, _pointToVertex.Data(), _pointToVertex.Size(), &faces);
+    // note: some references may be in selections
+    DoAssert(_sel.Size() == 0);
+}
+
+#else
+
 void Shape::SortVertices()
 {
     // make permutation of vertices to that _vertexToPoint is sorted
@@ -617,6 +722,20 @@ void Shape::SortVertices()
     DoAssert(_sel.Size() == 0);
 }
 
+#endif
+
+#if POSEIDON_USE_RUST
+
+void Shape::Optimize()
+{
+    PoseidonAssert(_sel.Size() == 0);
+    // note: face indices will become invalid
+    const prs_faces faces = Rust::Faces(_face);
+    prs_faces_sort(&faces);
+}
+
+#else
+
 class CompareTextureR
 {
   public:
@@ -658,6 +777,42 @@ void Shape::Optimize()
     CompareTextureR functor;
     _face.QSortSeq(functor);
 }
+
+#endif
+
+#if POSEIDON_USE_RUST
+
+void Shape::AddSection(const ShapeSection& sec)
+{
+    // Most shapes have no selections that sections have to respect.
+    if (!Rust::AnyNeedsSections(*this))
+    {
+        _face._sections.Add(sec);
+        return;
+    }
+    struct Target
+    {
+        StaticArray<ShapeSection>& sections;
+        ShapeSection section;
+    } target = {_face._sections, sec};
+    const auto add = [](void* context, int32_t start, int32_t end)
+    {
+        Target& target = *static_cast<Target*>(context);
+        target.section.beg = Offset(start);
+        target.section.end = Offset(end);
+        target.sections.Add(target.section);
+        // Only the first part keeps the materials.
+        ShapeSection next;
+        next.properties = target.section.properties;
+        target.section = next;
+    };
+    const prs_faces faces = Rust::Faces(_face);
+    const Rust::Selections selections(*this);
+    prs_shape_split_section(&faces, OffsetDiff(sec.beg, BeginFaces()), OffsetDiff(sec.end, BeginFaces()),
+                            selections.Data(), selections.Size(), add, &target);
+}
+
+#else
 
 void Shape::AddSection(const ShapeSection& sec)
 {
@@ -777,6 +932,10 @@ void Shape::AddSection(const ShapeSection& sec)
         _face._sections.Add(sections[i]);
     }
 }
+
+#endif
+
+#if !POSEIDON_USE_RUST
 
 static int CmpSection(const ShapeSection* s1, const ShapeSection* s2)
 {
@@ -1451,6 +1610,8 @@ void FindShapeSections::Perform(bool forceMaterial0)
     }
 }
 
+#endif
+
 void ShapeSection::SerializeBin(SerializeBinStream& f, Shape* shape)
 {
     f.TransferBinary(&beg, sizeof(beg));
@@ -1495,11 +1656,61 @@ void ShapeSection::PrepareTL(const TLMaterial& mat, const LightList& lights, int
     properties.PrepareTL(properties.GetTexture(), properties.Special() | (spec & inheritedFlags));
 }
 
+#if POSEIDON_USE_RUST
+
+void Shape::FindSections(bool forceMaterial0)
+{
+    AutoArray<ShapeSection> sections;
+    const auto add = [](void* context, const prs_section* from)
+    {
+        ShapeSection& section = static_cast<AutoArray<ShapeSection>*>(context)->Append();
+        section.properties.SetTexture(static_cast<Texture*>(const_cast<void*>(from->texture)));
+        section.properties.SetSpecial(from->special);
+        section.material = from->material;
+        section.beg = Offset(from->start);
+        section.end = Offset(from->end);
+    };
+    const prs_faces faces = Rust::Faces(_face);
+    const Rust::Selections selections(*this);
+    // Rust tells an empty array from none.
+    static const ClipFlags none = 0;
+    const ClipFlags* flags = _clip.Size() > 0 ? _clip.Data() : &none;
+    const bool reordered = prs_shape_find_sections(&faces, forceMaterial0 ? nullptr : flags, _clip.Size(),
+                                                   selections.Data(), selections.Size(), add, &sections);
+    _face.SetSections(sections.Data(), sections.Size());
+    if (!reordered)
+    {
+        return;
+    }
+    _faceIndexToOffset.Clear();
+    for (int i = 0; i < NNamedSel(); i++)
+    {
+        const prs_selection& from = selections.Data()[i];
+        if (from.count > 0)
+        {
+            NamedSel(i).Faces() = Selection(from.faces, from.count);
+        }
+    }
+    for (int i = 0; i < NNamedSel(); i++)
+    {
+        NamedSelection& sel = NamedSel(i);
+        if (sel.GetNeedsSections() && sel.Faces().Size() > 0)
+        {
+            sel.FaceOffsets(this); // get ready face offsets
+            sel.RescanSections(this);
+        }
+    }
+}
+
+#else
+
 void Shape::FindSections(bool forceMaterial0)
 {
     FindShapeSections find(this);
     find.Perform(forceMaterial0);
 }
+
+#endif
 
 void LODShape::Optimize()
 {
@@ -1549,6 +1760,18 @@ void LODShape::InternalTransform(const Matrix4& transform)
         {
             continue;
         }
+#if POSEIDON_USE_RUST
+        const prs_vec3 center = Rust::Same(_boundingCenter);
+        prs_points_transform(Rust::Same(shape->_pos.Data()), shape->_pos.Size(), center, Rust::Same(&transform));
+        for (int p = 0; p < shape->_phase.Size(); p++)
+        {
+            AnimationPhase& phase = shape->_phase[p];
+            if (phase.Size() > 0)
+            {
+                prs_points_transform(Rust::Same(&phase[0]), phase.Size(), center, Rust::Same(&transform));
+            }
+        }
+#else
         for (int i = 0; i < shape->_pos.Size(); i++)
         {
             V3& pos = shape->_pos[i];
@@ -1564,6 +1787,7 @@ void LODShape::InternalTransform(const Matrix4& transform)
                 pos.SetFastTransform(transform, pos);
             }
         }
+#endif
         _boundingCenter = VZero;
         shape->RecalculateNormals(true);
         shape->RecalculateAreas();
@@ -1591,10 +1815,14 @@ void Shape::SetFaces(const FaceArray& src)
 void Shape::SetSpecial(int special)
 {
     _special = special;
+#if POSEIDON_USE_RUST
+    Rust::ChangeFlags(_face, 0, special);
+#else
     for (Offset i = BeginFaces(), e = EndFaces(); i < e; NextFace(i))
     {
         Face(i).SetSpecial(special);
     }
+#endif
     for (int s = 0; s < _face._sections.Size(); s++)
     {
         _face._sections[s].properties.SetSpecial(special);
@@ -1623,10 +1851,14 @@ void Shape::MakeCockpit()
 void Shape::OrSpecial(int special)
 {
     _special |= special;
+#if POSEIDON_USE_RUST
+    Rust::ChangeFlags(_face, ~0, special);
+#else
     for (Offset i = BeginFaces(), e = EndFaces(); i < e; NextFace(i))
     {
         _face[i].OrSpecial(special);
     }
+#endif
     for (int i = 0; i < _face._sections.Size(); i++)
     {
         _face._sections[i].properties.OrSpecial(special);
@@ -1635,10 +1867,14 @@ void Shape::OrSpecial(int special)
 void Shape::AndSpecial(int special)
 {
     _special &= special;
+#if POSEIDON_USE_RUST
+    Rust::ChangeFlags(_face, special, 0);
+#else
     for (Offset i = BeginFaces(), e = EndFaces(); i < e; NextFace(i))
     {
         _face[i].AndSpecial(special);
     }
+#endif
     for (int i = 0; i < _face._sections.Size(); i++)
     {
         _face._sections[i].properties.AndSpecial(special);
@@ -1797,6 +2033,23 @@ void LODShape::RegisterTexture(Texture* texture, const Animation& anim)
     }
 }
 
+#if POSEIDON_USE_RUST
+
+void Shape::RecalculateAreas()
+{
+    _areaOTex.Realloc(_textures.Size());
+    _areaOTex.Resize(_textures.Size());
+    const prs_faces faces = Rust::Faces(_face);
+    const prs_vertices vertices = Rust::Vertices(*this);
+    if (prs_faces_areas(&faces, &vertices, Rust::Textures(_textures.Data()), _areaOTex.Data(), _textures.Size(),
+                        Rust::Logical))
+    {
+        LOG_ERROR(Graphics, "Degenerate faces");
+    }
+}
+
+#else
+
 void Shape::RecalculateAreas()
 {
     // scan all faces with same texture
@@ -1837,6 +2090,8 @@ void Shape::RecalculateAreas()
     }
 }
 
+#endif
+
 void Shape::InitPlanes()
 {
     if (_plane.Size() > 0)
@@ -1862,6 +2117,11 @@ void Shape::RecalculateNormals(bool full)
     }
     if (_plane.Size() > 0)
     {
+#if POSEIDON_USE_RUST
+        const prs_faces faces = Rust::Faces(_face);
+        prs_faces_planes(&faces, Rust::Same(_pos.Data()), _pos.Size(), reinterpret_cast<prs_plane*>(_plane.Data()),
+                         _plane.Size(), full);
+#else
         int p = 0;
         for (Offset i = BeginFaces(), e = EndFaces(); i < e; NextFace(i), p++)
         {
@@ -1877,6 +2137,7 @@ void Shape::RecalculateNormals(bool full)
             }
         }
         PoseidonAssert(p == _plane.Size());
+#endif
     }
     _faceNormalsValid = true;
 
@@ -1897,6 +2158,36 @@ void Shape::Compact()
     _textures.Compact();
 }
 
+#if POSEIDON_USE_RUST
+
+// The times of all phases.
+class PhaseTimes
+{
+  public:
+    explicit PhaseTimes(const AutoArray<AnimationPhase>& phases) : _times(_storage, sizeof(_storage))
+    {
+        _times.Resize(phases.Size());
+        for (int i = 0; i < phases.Size(); i++)
+        {
+            _times[i] = phases[i].Time();
+        }
+    }
+    const float* Data() const { return _times.Data(); }
+    int Size() const { return _times.Size(); }
+
+  private:
+    double _storage[64];
+    StaticArrayAuto<float> _times;
+};
+
+void Shape::AddPhase(const AnimationPhase& phase)
+{
+    const PhaseTimes times(_phase);
+    _phase.Insert(prs_phases_place(times.Data(), times.Size(), phase.Time()), phase);
+}
+
+#else
+
 void Shape::AddPhase(const AnimationPhase& phase)
 {
     int i = 0;
@@ -1909,6 +2200,8 @@ void Shape::AddPhase(const AnimationPhase& phase)
     }
     _phase.Insert(i, phase);
 }
+
+#endif
 
 int Shape::PrevAnimationPhase(float time) const
 {
@@ -1958,6 +2251,20 @@ void Shape::SetPhaseIndex(int index)
         SetPos(i) = pos[i];
     }
 }
+
+#if POSEIDON_USE_RUST
+
+void Shape::PreparePhase(const AnimationPhase*& prevPos, const AnimationPhase*& nextPos, float& interpol, float time,
+                         float baseTime) const
+{
+    const PhaseTimes times(_phase);
+    int prev = 0, next = 0;
+    interpol = prs_phases_mix(times.Data(), times.Size(), time, baseTime, &prev, &next);
+    prevPos = &_phase[prev];
+    nextPos = &_phase[next];
+}
+
+#else
 
 void Shape::PreparePhase(const AnimationPhase*& prevPos, const AnimationPhase*& nextPos, float& interpol, float time,
                          float baseTime) const
@@ -2032,6 +2339,8 @@ void Shape::PreparePhase(const AnimationPhase*& prevPos, const AnimationPhase*& 
     }
 }
 
+#endif
+
 void Shape::SetPhase(float time, float baseTime)
 {
     if (IsAnimated())
@@ -2039,10 +2348,19 @@ void Shape::SetPhase(float time, float baseTime)
         const AnimationPhase *prevPos, *nextPos;
         float interpol;
         PreparePhase(prevPos, nextPos, interpol, time, baseTime);
+#if POSEIDON_USE_RUST
+        // Phases have a point for every vertex.
+        if (NPos() > 0)
+        {
+            prs_phases_show(Rust::Same(_pos.Data()), Rust::Same(&(*prevPos)[0]), Rust::Same(&(*nextPos)[0]), NPos(),
+                            interpol);
+        }
+#else
         for (int i = 0; i < NPos(); i++)
         {
             SetPos(i) = ((*prevPos)[i] + ((*nextPos)[i] - (*prevPos)[i]) * interpol);
         }
+#endif
         _faceNormalsValid = false;
     }
 }

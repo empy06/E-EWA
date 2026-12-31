@@ -1,3 +1,4 @@
+#include "render_mesh.hpp"
 #include "render_scene.hpp"
 
 #include <Poseidon/Graphics/Dummy/TextureDummy.hpp>
@@ -7,6 +8,7 @@
 using namespace Poseidon;
 using Oracle::Computed;
 using Oracle::Dump;
+using Oracle::Fill;
 using Oracle::Script;
 
 namespace Oracle
@@ -15,22 +17,6 @@ ORACLE_EXPOSE(ShapeVertexToPoint, &Shape::_vertexToPoint)
 ORACLE_EXPOSE(ShapePointToVertex, &Shape::_pointToVertex)
 ORACLE_EXPOSE(TextureAnimation, &Texture::_inAnimation)
 } // namespace Oracle
-
-static void Fill(VertexTable& table, Script& script, int count)
-{
-    table.ReallocTable(count);
-    for (int i = 0; i < count; i++)
-    {
-        const int like = script.Choice(4) == 0 && i > 0 ? script.Choice(i) : -1;
-        const Vector3 position = Oracle::Vector(script), normal = Oracle::Vector(script);
-        const auto uv = script.Floats<2>();
-        const ClipFlags flags = script.Bits();
-        table.SetPos(i) = like >= 0 ? table.Pos(like) + position * 1e-4f : position;
-        table.SetNorm(i) = like >= 0 ? table.Norm(like) + normal * 1e-2f : normal;
-        table.SetUV(i, like >= 0 ? table.U(like) + uv[0] * 1e-3f : uv[0], like >= 0 ? table.V(like) : uv[1]);
-        table.SetClip(i, like >= 0 && script.Flag() ? table.Clip(like) : flags);
-    }
-}
 
 template <class P>
 static void Corners(P& poly, Script& script, int least, int count)
@@ -187,46 +173,12 @@ static void Polygon(Script& script, Dump& out)
     out.Int("frame", shown);
 }
 
-static void FillScreen(TLVertexTable& table, Script& script, const Camera& camera, int count)
-{
-    for (int i = 0; i < count; i++)
-    {
-        const Vector3 point = Oracle::Vector(script);
-        const int index = table.AddPos();
-        table.SetTransPosA(index, point);
-        table.SetClip(index, NeedsClipping(point, camera) | (script.Bits() & ClipHints));
-        TLVertex& vertex = table.SetVertex(index);
-        vertex.color = PackedColor(static_cast<DWORD>(script.Bits()));
-        vertex.specular = PackedColor(static_cast<DWORD>(script.Bits()));
-        const auto uv = script.Floats<4>();
-        vertex.t0.u = uv[0];
-        vertex.t0.v = uv[1];
-        vertex.t1.u = uv[2];
-        vertex.t1.v = uv[3];
-    }
-}
-
-static void DumpScreen(Dump& out, const TLVertexTable& table)
-{
-    out.Int("vertices", table.NVertex());
-    for (int i = 0; i < table.NVertex(); i++)
-    {
-        const TLVertex& vertex = table.GetVertex(i);
-        Computed(out, "point", table.TransPosA(i));
-        out.Int("flags", table.Clip(i));
-        out.Int("color", static_cast<uint32_t>(static_cast<DWORD>(vertex.color)));
-        out.Int("color", static_cast<uint32_t>(static_cast<DWORD>(vertex.specular)));
-        const float uv[] = {vertex.t0.u, vertex.t0.v, vertex.t1.u, vertex.t1.v};
-        Computed(out, "uv", uv, 4);
-    }
-}
-
 static void Clip(Script& script, Dump& out)
 {
     const Camera& camera = Oracle::ScriptCamera(script);
     TLVertexTable table;
     const int count = 3 + script.Choice(5);
-    FillScreen(table, script, camera, count);
+    Oracle::FillScreen(table, script, camera, count);
     // Two polygons, because the second may share vertices with the first.
     for (int i = 0; i < 2; i++)
     {
@@ -246,7 +198,7 @@ static void Clip(Script& script, Dump& out)
         }
         DumpPoly(out, "corner", poly);
     }
-    DumpScreen(out, table);
+    Oracle::DumpScreen(out, table);
 }
 
 static void Split(Script& script, Dump& out)
@@ -254,7 +206,7 @@ static void Split(Script& script, Dump& out)
     Camera& camera = Oracle::ScriptCamera(script);
     TLVertexTable table;
     const int count = 3 + script.Choice(5);
-    FillScreen(table, script, camera, count);
+    Oracle::FillScreen(table, script, camera, count);
     PolyVertices poly, inside, outside;
     Corners(poly, script, 1, count);
     const Vector3 normal = Oracle::Vector(script);
@@ -269,7 +221,7 @@ static void Split(Script& script, Dump& out)
     scene.*Get(Oracle::SceneLandscape{}) = &Oracle::ScriptLandscape(script);
     // What was cut may lie anywhere.
     inside.FitToLandscape(table, scene, script.Float());
-    DumpScreen(out, table);
+    Oracle::DumpScreen(out, table);
 }
 
 static void SplitShape(Script& script, Dump& out)

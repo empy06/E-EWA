@@ -17,5 +17,7 @@ pub use window::*;
 
 mod light;
 mod mesh;
+mod shape;
 pub use light::*;
 pub use mesh::*;
+pub use shape::*;

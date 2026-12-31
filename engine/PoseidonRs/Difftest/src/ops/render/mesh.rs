@@ -31,16 +31,16 @@ fn step(script: &mut Script, out: &mut Dump) {
 }
 
 /// A `VertexTable`.
-#[derive(Default)]
-struct Table {
-    positions: Vec<Vector3>,
-    normals: Vec<Vector3>,
-    flags: Vec<u32>,
-    uvs: Vec<Uv>,
+#[derive(Clone, Default)]
+pub(super) struct Table {
+    pub positions: Vec<Vector3>,
+    pub normals: Vec<Vector3>,
+    pub flags: Vec<u32>,
+    pub uvs: Vec<Uv>,
 }
 
 impl Table {
-    fn new(script: &mut Script, count: usize) -> Self {
+    pub fn new(script: &mut Script, count: usize) -> Self {
         let mut table = Self::default();
         for i in 0..count {
             // Some are almost like another one.
@@ -62,7 +62,7 @@ impl Table {
         table
     }
 
-    fn get(&self, i: usize) -> Vertex {
+    pub fn get(&self, i: usize) -> Vertex {
         Vertex {
             position: self.positions[i],
             normal: self.normals[i],
@@ -71,14 +71,14 @@ impl Table {
         }
     }
 
-    fn push(&mut self, vertex: Vertex) {
+    pub fn push(&mut self, vertex: Vertex) {
         self.positions.push(vertex.position);
         self.normals.push(vertex.normal);
         self.flags.push(vertex.flags);
         self.uvs.push(vertex.uv);
     }
 
-    fn view(&self) -> Vertices<'_> {
+    pub fn view(&self) -> Vertices<'_> {
         Vertices {
             positions: &self.positions,
             normals: &self.normals,
@@ -87,7 +87,7 @@ impl Table {
         }
     }
 
-    fn add(&mut self, vertex: Vertex, points: Option<&[i16]>, point: i32) -> usize {
+    pub fn add(&mut self, vertex: Vertex, points: Option<&[i16]>, point: i32) -> usize {
         self.view().find(&vertex, points, point, 0.005, 0.05).unwrap_or_else(|| {
             self.push(vertex);
             self.positions.len() - 1
@@ -188,14 +188,14 @@ fn polygon(script: &mut Script, out: &mut Dump) {
 
 /// A `TLVertexTable`.
 #[derive(Default)]
-struct Screen {
-    points: Vec<Vector3>,
-    vertices: Vec<ScreenVertex>,
-    flags: Vec<u32>,
+pub(super) struct Screen {
+    pub points: Vec<Vector3>,
+    pub vertices: Vec<ScreenVertex>,
+    pub flags: Vec<u32>,
 }
 
 impl Screen {
-    fn new(script: &mut Script, camera: &Frustum, count: usize) -> Self {
+    pub fn new(script: &mut Script, camera: &Frustum, count: usize) -> Self {
         let mut screen = Self::default();
         for _ in 0..count {
             let [x, y] = script.floats(-80.0, 80.0);
@@ -220,7 +220,7 @@ impl Screen {
         corners.iter().map(corner).collect()
     }
 
-    fn append(&mut self, new: Vec<NewVertex>) {
+    pub fn append(&mut self, new: Vec<NewVertex>) {
         for NewVertex { point, flags, color, specular, t0, t1 } in new {
             self.points.push(point);
             self.flags.push(flags);
@@ -228,7 +228,7 @@ impl Screen {
         }
     }
 
-    fn dump(&self, out: &mut Dump) {
+    pub fn dump(&self, out: &mut Dump) {
         out.int("vertices", self.points.len() as i64);
         for ((&point, vertex), &flags) in self.points.iter().zip(&self.vertices).zip(&self.flags) {
             dump_vector(out, "point", point);

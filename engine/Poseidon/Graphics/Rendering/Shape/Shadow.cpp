@@ -28,6 +28,10 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+#endif
+
 // #define MAX_CACHE_SHADOWS 512
 
 namespace Poseidon
@@ -372,6 +376,40 @@ Ref<Shape> Object::RecalcShadow(int level, const FrameBase& frame, bool retainSt
         }
         else
         {
+#if POSEIDON_USE_RUST
+            FaceArray dest;
+            if (!retainStructure)
+            {
+                dest.ReserveFaces(1024, false);
+            }
+            const auto addFaces = [](void* context, const void* faces, int32_t size, int32_t count)
+            { static_cast<FaceArray*>(context)->Merge(static_cast<const char*>(faces), size, count); };
+            const prs_faces origFaces = Rust::Faces(orig->Faces()), faces = Rust::Faces(shape->Faces());
+            const prs_vec3* points = orig->NPos() > 0 ? Rust::Same(&orig->Pos(0)) : nullptr;
+            prs_faces_choose_lit(&origFaces, points, orig->NPos(), &faces, Rust::Same(modelLightDir),
+                                 retainStructure ? nullptr : +addFaces, &dest);
+
+            bool ok = true;
+            const auto cast = [](void* ok, const prs_vec3* point, prs_vec3* shadow)
+            {
+                Vector3 place = Rust::Same(*shadow);
+                if (!GScene->ShadowPos(Rust::Same(*point), place, GScene->MainLight()))
+                {
+                    *static_cast<bool*>(ok) = false;
+                }
+                *shadow = Rust::Same(place);
+            };
+            if (shape->NPos() > 0)
+            {
+                PoseidonAssert(shape->NPos() == orig->NPos());
+                prs_points_cast(points, Rust::Same(&shape->SetPos(0)), shape->NPos(), Rust::Same(&frame.Transform()),
+                                Rust::Same(&iTrans), y, cast, &ok);
+            }
+            for (i = 0; i < shape->NPos(); i++)
+            {
+                shape->SetClip(i, ClipLandOn | ClipAll);
+            }
+#else
             FaceArray dest;
             if (!retainStructure)
             {
@@ -446,6 +484,7 @@ Ref<Shape> Object::RecalcShadow(int level, const FrameBase& frame, bool retainSt
                 sPos.SetFastTransform(iTrans, shadowPos);
                 shape->SetClip(i, ClipLandOn | ClipAll);
             }
+#endif
             if (!ok)
             {
                 return nullptr;
@@ -500,6 +539,10 @@ LODShape* LODShape::MakeShadow()
             shadow->_lods[level] = nullptr;
             continue;
         }
+#if POSEIDON_USE_RUST
+        const prs_faces faces = Rust::Faces(shape->Faces());
+        prs_faces_darken(&faces);
+#else
         for (Offset dst = shape->BeginFaces(); dst < shape->EndFaces(); shape->NextFace(dst))
         {
             Poly& poly = shape->Face(dst);
@@ -518,6 +561,7 @@ LODShape* LODShape::MakeShadow()
                 }
             } // if( face has shadow )
         } // for(  all faces )
+#endif
         shape->SetHints(0, 0);
     }
     shadow->OrSpecial(OnSurface | IsShadow | IsAlphaFog);
@@ -668,6 +712,13 @@ void Object::DrawShadow(Shape* shadow, Vector3Par shadowPos, ClipFlags clipFlags
     // calculate point transformation
     Matrix4Val pointView = GScene->ScaledInvTransform() * frame.Transform();
 
+#if POSEIDON_USE_RUST
+    // single-object shadows must not overlay
+    Shape* shape = shadow;
+    float biasStep = 0;
+    const prs_faces shadowFaces = shape ? Rust::Faces(shape->Faces()) : prs_faces{};
+    float bias = prs_faces_bias(&shadowFaces, &biasStep);
+#else
     // note: some engines need not shadow counting
     int nDrawn = 0;
     // single-object shadows must not overlay
@@ -696,6 +747,7 @@ void Object::DrawShadow(Shape* shadow, Vector3Par shadowPos, ClipFlags clipFlags
     {
         biasStep = maxBiasStep, bias = biasStep * nDrawn;
     }
+#endif
 
     if (shape && shape->NFaces() > 0)
     {

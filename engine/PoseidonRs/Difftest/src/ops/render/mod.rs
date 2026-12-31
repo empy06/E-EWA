@@ -17,6 +17,9 @@ mod light;
 mod math;
 mod mesh;
 mod scene;
+mod shape;
+mod shape_body;
+mod shape_split;
 mod table;
 
 pub const OPS: &[Op] = &[
@@ -29,6 +32,9 @@ pub const OPS: &[Op] = &[
     mesh::MESH,
     light::LIGHT,
     table::TABLE,
+    shape::SHAPE,
+    shape_body::SHAPE_BODY,
+    shape_split::SHAPE_SPLIT,
 ];
 
 /// Reads a script, or writes one: with `recorded`, every number asked for is made up and kept.
