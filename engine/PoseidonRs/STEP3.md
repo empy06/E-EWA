@@ -25,6 +25,8 @@ Sizes are lines of C++, with headers.
 G5 is split again when its turn comes: shaders and their constants; textures; state, queues and 2D;
 mesh buffers and shadow maps; window and start-up last.
 
+**Merged so far:** G1.
+
 A round has at most three porters, and a piece goes in only after a reviewer who did not write it
 has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
 
