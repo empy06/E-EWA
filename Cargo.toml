@@ -1,10 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
+    "engine/PoseidonRs/Audio",
     "engine/PoseidonRs/Core",
     "engine/PoseidonRs/Difftest",
     "engine/PoseidonRs/Ffi",
     "engine/PoseidonRs/Formats",
+    "engine/PoseidonRs/Input",
+    "engine/PoseidonRs/Render",
     "engine/PoseidonRs/Script",
     "engine/Trident",
     "mserver/Archive",

@@ -7,6 +7,7 @@ How C++ engine code moves to Rust. The game keeps building and running after eve
 | `Core` (`poseidon-core`) | Streams, byte strings, ordered hash map, LZSS, binary reader |
 | `Formats` (`poseidon-formats`) | File formats, one module each |
 | `Script` (`poseidon-script`) | The script language, SQF and SQS, without the commands of the game |
+| `Audio`, `Input`, `Render` | Sound, input and graphics; divided up in [STEP3.md](STEP3.md) |
 | `Ffi` (`poseidon-ffi`) | C interface the C++ engine calls; the only crate with `unsafe`, but for one call in `Core::path` |
 | `Difftest` (`poseidon-difftest`) | Runs C++ and Rust on the same inputs and compares |
 
@@ -116,15 +117,15 @@ Some messages about damaged files are worded differently or missing with it on.
 ## Checks before merging
 
 ```bash
-cargo fmt --check -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-ffi -p poseidon-difftest
+cargo fmt --check -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-render -p poseidon-ffi -p poseidon-difftest
 ```
 
 ```bash
-cargo clippy -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-ffi -p poseidon-difftest --all-targets -- -D warnings
+cargo clippy -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-render -p poseidon-ffi -p poseidon-difftest --all-targets -- -D warnings
 ```
 
 ```bash
-cargo test -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-ffi
+cargo test -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-render -p poseidon-ffi
 ```
 
 ## Status
@@ -154,4 +155,5 @@ The last column is about a game built with `POSEIDON_USE_RUST`.
 | Files and folders | `IO/Filesystem`: `DirScanner`, `DirTree`, `FileOps`, `Utf8Paths` | `Formats::fs` | yes |
 | Model format detection | `Asset/Formats/Common/FormatDetector` | `Formats::detect` | yes |
 | Config and script preprocessor | `IO/PreprocC` | `Formats::preproc` | yes |
+| Sound, input, graphics | see [STEP3.md](STEP3.md) | `Audio`, `Input`, `Render` | not yet |
 | Script language | `engine/Evaluator` | `Script` | no, waits for the commands of the game |

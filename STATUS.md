@@ -14,7 +14,7 @@ next to it.
 |---|---|---|
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
-| 3. Sound, input and graphics | 65,000 | Not started |
+| 3. Sound, input and graphics | 65,000 | Started: divided up in [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Not started |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000 | Not started; needs a design first |
 
@@ -30,10 +30,11 @@ Step 1 leaves these in C++ until the code that calls them is ported: saved games
 - Windows: the game builds on GitHub with the option on (`.github/workflows/windows.yml`), and starts
   under Wine. Without game data it stops at the missing fonts, like the Linux build. The unit tests
   pass there too, except that "crash handler preserves the exception context in a minidump" failed in
-  one of two runs: Windows could not write the crash file (error 0x800706F8). That code is
+  one of three runs: Windows could not write the crash file (error 0x800706F8). That code is
   unchanged from the original.
-- **Not checked yet:** a run with real game data, on any system, and a model from the Blender
-  exporter inside the running game.
+- With real game data, on Windows: the build from commit `9da5aa20` runs with the data of the full
+  game. Models of our own work in it: a prop, two weapons, a vehicle and a soldier. Not yet looked
+  at: every options page, other languages, the editor.
 
 ## Windows builds
 
@@ -57,11 +58,12 @@ separate shapes for bullets and sight.
 
 ## Next
 
-1. Run the Windows build with the data of the demo: menus and fonts, every options page, another
-   language, a mission, sounds, the editor. Fix what differs from the original.
-2. Get one exported prop into the game, then a rifle and a vehicle.
-3. Bones and animations in the exporter, for soldiers.
-4. Step 3 of the port, one module at a time as described in PORTING.md.
+1. Step 3 of the port, in the order of [STEP3.md](engine/PoseidonRs/STEP3.md).
+2. The rest of the look at the Windows build: options pages, languages, the editor.
+3. The exporter, from what the first models showed: turn weapons by 90 degrees (the original soldiers
+   hold a rifle whose barrel points along the model's left side), seats 0.4 m higher, names for
+   headlights and tyre tracks, a warning about shadows (a detail level with over 512 faces or 4096
+   vertices casts none), and soldiers with bones.
 
 ## Rules
 

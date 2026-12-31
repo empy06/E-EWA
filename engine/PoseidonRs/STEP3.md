@@ -1,0 +1,115 @@
+# Step 3: sound, input and graphics
+
+How the third step of the port is divided, who owns which files, and how each piece is checked.
+[PORTING.md](PORTING.md) holds the rules that apply to every step. This file adds what is different
+here: these parts keep state, run every frame, and talk to OpenAL, SDL and OpenGL.
+
+## Pieces and order
+
+Sizes are lines of C++, with headers.
+
+| Piece | C++ | Size | Rust | Round |
+|---|---|---|---|---|
+| **S1** Voice choice and volume | `Audio/Core/{VoiceBudget,WaveLifecycle,WaveLogic}`, `Audio/Shared`, the arithmetic of `SoundScene::AdvanceAll` | 1,100 | `Audio` | 1 |
+| **S2** OpenAL backend | `PoseidonOpenAL/{WaveOAL,SoundSystemOAL,WaveStreamingBuffers,EFXPresets}` | 3,900 | `Audio` | 1 |
+| **S3** Microphone and speaker | `PoseidonOpenAL/Voice`, `Audio/Voice/{VonBuffer,VonCapture,VonSpeaker,MicLoopback}` and the PCM codec | 1,300 | `Audio` | 1 |
+| **I1** Devices | `Input/{KeyboardState,MouseState,GamepadState,ComboDetector,ResponseCurve,MouseTuning,RumbleManager}`, the arithmetic of `InputProcessingSdl` | 1,700 | `Input` | 1 |
+| **I2** Bindings and actions | `Input/{InputSubsystem,InputProfile,InputCode,InputBinding,ControlsCategory,UserActionDesc}` | 2,400 | `Input` | 1 |
+| **I3** Controller menus and viewer | `Input/{ControllerUiLayout,ControllerUiScene,ViewerController,ViewerControlsApply}`, vehicle and infantry controls | 1,000 | `Input` | 1 |
+| **G1** Arithmetic of a frame | `Graphics/Shadow`, `Rendering/Frame`, render pass descriptors, `Clip2D`, `MipmapLayout`, window placement | 4,400 | `Render` | 1 |
+| **G2** Vertices and light | `Core::math`; `Rendering/{Primitives,Lighting}`, `ClipDraw`, `DrawPoly`, colours | 5,900 | `Render` | 2 |
+| **G4** Pictures and text | `Textures/{Image,DDSConverter,JpgImport,TextureBank}` and others, `Pactext`, text layout | 7,000 | `Render` | 2 |
+| **G3** Shapes | `Rendering/Shape` | 9,600 | `Render` | 3 |
+| **G5** OpenGL backend | `PoseidonGL33` | 10,700 | `Render` | 3 and 4 |
+
+G5 is split again when its turn comes: shaders and their constants; textures; state, queues and 2D;
+mesh buffers and shadow maps; window and start-up last.
+
+A round has at most three porters, and a piece goes in only after a reviewer who did not write it
+has compared it with the C++. G2 waits for G1, G3 for G2, and G5 for G2 and G4.
+
+### Not in this step
+
+| C++ | Why | When |
+|---|---|---|
+| `Audio/{DynSound,Speaker}`, the rest of `SoundScene` | Radio messages, AI units, config, `Ref<>` | step 5 |
+| `Audio/Voice/{VonApp,VonTransport,VonNet,OpusCodec}` | Sockets and network messages | step 4 |
+| `Rendering/Effects/Smokes`, `Frame/{SceneExtractor,WorldFrameObserver}`, `Cursor` | They are, or read, objects of the world | step 5 |
+| Dummy, text and capture backends; the two backend factories | Test doubles and registration; nothing to gain | stay |
+| The class `Shape` itself | Used by over 100 files outside graphics; G3 moves its algorithms only | step 5 |
+| Calls of SDL, `gladLoadGL`, loading of the OpenAL library | Thin, and per system | stay |
+
+## Where the parts meet
+
+- **Between modules:** nothing in one of the three crates may use another. What two need goes to `Core`.
+- **C++ keeps the class, Rust gets the work.** `IWave`, `IAudioSystem`, `Engine`, `Input` and
+  `InputSubsystem` have callers all over the engine, so their C++ classes stay as shells under
+  `POSEIDON_USE_RUST`, and the interface callers see does not change.
+- **State.** Where other C++ files read the fields directly, C++ keeps the storage and Rust borrows it for the
+  length of a call (`GInput`: eight files outside `Input` and the tests). Where the fields are private, Rust owns
+  the state and the shell holds a handle (`WaveOAL`, `SoundSystemOAL`, later `EngineGL33`).
+- **Globals are arguments.** Time, `ENGINE_CONFIG`, listener, window size, and for G5 the sun, camera and
+  fog that the C++ takes from `GScene`: the shell reads them and passes them in.
+- **Callbacks.** Rust never calls C++ while it holds a lock or a borrow of its state. `OnTerminate` and
+  `OnPlay` can start or drop other sounds. Return what has to be called, in order, and let the shell do it.
+- **OpenAL and OpenGL** sit behind a trait with one method per function used (`Al`, `Gl`). `Ffi` implements it
+  with the function pointers C++ has already loaded. No new crates for either.
+- **Threads.** Sound has the streaming thread and decoding on `TaskPool`. The wave must outlive a decode, which
+  runs without the lock, and Vorbis files must not be used by two threads at once.
+- **Order of equal elements.** `Foundation::QSort` is not stable. S1 ports it to `Core::sort`; the standard
+  sort would pick other voices.
+
+## Who owns which files
+
+A porter changes only these, in its own worktree. Everything else is read-only: ask, or report it.
+
+| | Sound | Input | Graphics |
+|---|---|---|---|
+| Rust | `PoseidonRs/Audio/`, `Core/src/sort.rs` | `PoseidonRs/Input/` | `PoseidonRs/Render/`; `Core/src/math.rs` from G2 |
+| C interface | `Ffi/src/audio.rs`, `Audio.h` | `Ffi/src/input.rs`, `Input.h` | `Ffi/src/render.rs`, `Render.h` |
+| Comparison | `ops/audio*` on both sides | `ops/input*` | `ops/render*` |
+| C++, under the switch | `Audio/`, `PoseidonOpenAL/` | `Input/` | the files of the piece in `Graphics/`, `PoseidonGL33/` |
+| Tests | `tests/unit/.../Audio` | `tests/unit/.../Input` | `tests/unit/.../Graphics` |
+
+Any of the three may become a folder. The coordinator alone changes `Cargo.toml` of the workspace,
+CMake files, `Bridge.hpp`, `PORTING.md`, this file and `STATUS.md`, and merges.
+Existing unit tests are not changed to fit the Rust code; one that cannot apply to it (because it looks into
+private C++ fields) is reported.
+
+## How each piece is checked
+
+Files in, text out is not enough here. The harness still compares two texts, but the input of an op is a
+**script**: bytes that are read as a list of steps with their numbers (press this key, 16 ms pass, play that
+wave, move the listener). Both sides run the same steps on fresh state and describe the state after each.
+Generated scripts reach long and odd sequences that no test author thinks of.
+
+| Piece | Compared | What this cannot show |
+|---|---|---|
+| S1 | Every decision and volume as bits, for scripts with many voices, equal loudness included | – |
+| S2 | **The list of OpenAL calls** with all arguments. Both sides get the same fake OpenAL, driven by the script: it answers queries, runs buffers out and returns errors. `OpenALRuntime::detail::GetApiStorage()` takes the fake on the C++ side. Streaming is stepped by hand, without the thread | Races between threads: stress test with the thread on, under ThreadSanitizer for the C++ shell |
+| S2 | The samples OpenAL Soft renders into memory (`ALC_SOFT_loopback`, see `test_oal_loopback.cpp`), C++ build against Rust build | How it sounds on real hardware |
+| S3 | Buffers and calls as for S2, with a fake microphone | A real microphone |
+| I1, I2, I3 | The whole state after every step, actions of all contexts, and for menus the prompts and what gets sent | The feel of real devices |
+| G1, G2, G3 | Numbers as bits, for generated scenes, cameras and suns, and the model fixtures | – |
+| G4 | Pixels and bytes, as in step 1; for text the position of every letter | Fonts of the game |
+| G5 | **The list of OpenGL calls** with arguments and uploaded data, by replacing the `glad_gl*` pointers | – |
+| G5 | The picture. The real `EngineGL33` runs on a virtual screen with Mesa's software renderer | Drivers of real graphics cards |
+
+The last row has been tried: on Linux with `xvfb-run`, an op that creates `EngineGL33`, a `Scene` and a
+`LightSun` draws the engine's test patterns, reads pixels back, counts replaced calls, gives the same result
+each time, and takes under half a second. The engine needs `GApp`, `GEngine` and `GScene` to exist first.
+
+What no check here can judge is a run with the real game data and a real sound and graphics card. After each
+round, `STATUS.md` names the commit to try and what to look and listen for.
+
+Each piece also has to pass, as before: the C++ unit tests with the switch on and off, the ported tests,
+0 DIFFERENT on three seeds, clippy and rustfmt, and the Windows build on GitHub.
+
+## Known behaviour to keep
+
+Both are in the original, so the port repeats them. They are to be changed afterwards, in C++ and Rust together.
+
+- Graphics settings are applied before the world exists, so static objects have no shadow after a start
+  until shadows are switched on again.
+- `Pactext` logs "Texture format" for every DXT5 texture: its pitch code has no case for DXT5, and DXT3 and
+  DXT4 lack a `break`. The textures look right. (G4)

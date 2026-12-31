@@ -9,6 +9,10 @@ use std::ffi::c_void;
 
 use poseidon_core::InStream;
 
+pub mod audio;
+pub mod input;
+pub mod render;
+
 mod fs;
 mod lzss;
 mod p3d;

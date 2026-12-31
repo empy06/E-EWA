@@ -17,7 +17,7 @@ use clap::Parser;
 
 use dump::Dump;
 use mutate::{mutate, Rng};
-use ops::{Op, OPS};
+use ops::Op;
 
 #[derive(Parser)]
 struct Args {
@@ -50,8 +50,7 @@ struct Tally {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    let selected: Vec<&Op> = OPS
-        .iter()
+    let selected: Vec<&Op> = ops::all()
         .filter(|op| {
             args.ops.is_empty() || args.ops.iter().any(|p| op.name.starts_with(p.as_str()))
         })

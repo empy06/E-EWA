@@ -1729,6 +1729,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c33a9471896f1c69cecef8d20cbe2f7accd12527ce60845ff44c153bb2a21b49"
 
 [[package]]
+name = "poseidon-audio"
+version = "0.1.0"
+dependencies = [
+ "poseidon-core",
+ "poseidon-formats",
+]
+
+[[package]]
 name = "poseidon-core"
 version = "0.1.0"
 
@@ -1738,8 +1746,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "poseidon-audio",
  "poseidon-core",
  "poseidon-formats",
+ "poseidon-input",
+ "poseidon-render",
  "poseidon-script",
  "tempfile",
 ]
@@ -1748,8 +1759,11 @@ dependencies = [
 name = "poseidon-ffi"
 version = "0.1.0"
 dependencies = [
+ "poseidon-audio",
  "poseidon-core",
  "poseidon-formats",
+ "poseidon-input",
+ "poseidon-render",
 ]
 
 [[package]]
@@ -1759,6 +1773,21 @@ dependencies = [
  "poseidon-core",
  "stacker",
  "tempfile",
+]
+
+[[package]]
+name = "poseidon-input"
+version = "0.1.0"
+dependencies = [
+ "poseidon-core",
+]
+
+[[package]]
+name = "poseidon-render"
+version = "0.1.0"
+dependencies = [
+ "poseidon-core",
+ "poseidon-formats",
 ]
 
 [[package]]

@@ -1,21 +1,24 @@
-//! One module per ported C++ area. Add new ops to [`OPS`].
+//! One module per ported C++ area. Each lists its ops in [`all`].
 
 use std::path::Path;
 
 use crate::dump::Dump;
 
 mod archive;
+mod audio;
 mod codepage;
 mod csv;
 mod detect;
 mod font;
 mod fs;
+mod input;
 mod lzss;
 mod p3d;
 mod paa;
 mod paramfile;
 mod pbo;
 mod preproc;
+mod render;
 mod rtm;
 mod script;
 mod script_gen;
@@ -36,7 +39,7 @@ pub struct Op {
     pub run: fn(input: &Path, data: &[u8], out: &mut Dump),
 }
 
-pub const OPS: &[Op] = &[
+const FORMATS: &[Op] = &[
     lzss::DECODE,
     lzss::ENCODE,
     paramfile::TEXT,
@@ -90,6 +93,10 @@ pub const OPS: &[Op] = &[
     script::SAVE,
     script::LOAD,
 ];
+
+pub fn all() -> impl Iterator<Item = &'static Op> {
+    [FORMATS, audio::OPS, input::OPS, render::OPS].into_iter().flatten()
+}
 
 const fn no_setup(_: &Path, _: &[u8]) -> anyhow::Result<()> {
     Ok(())
