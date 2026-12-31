@@ -5,7 +5,8 @@
 use super::{fixtures, no_setup, Op};
 use crate::mutate::Rng;
 
-pub const OPS: &[Op] = &[op("gl33_frames", frames), op("gl33_texture", textures)];
+pub const OPS: &[Op] =
+    &[op("gl33_frames", frames), op("gl33_texture", textures), op("gl33_shader", shaders)];
 
 const fn op(name: &'static str, seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>) -> Op {
     Op { name, extension: "bin", seeds, prepare: no_setup, run: |_, _, _| unreachable!() }
@@ -28,6 +29,20 @@ fn textures() -> anyhow::Result<Vec<Vec<u8>>> {
             for levels in [0, 0o321] {
                 seeds.push([&[kind as u8 | (i as u8) << 1, levels], &file[..]].concat());
             }
+        }
+    }
+    Ok(seeds)
+}
+
+fn shaders() -> anyhow::Result<Vec<Vec<u8>>> {
+    let mut seeds = random(0x5eed, &[0, 6, 40, 300, 300, 1500, 1500, 1500, 4000, 4000, 8000, 8000]);
+    // The game starts a second time with the program file damaged in each way.
+    for damage in 0..14 {
+        for at in [0, 1, 30, 71] {
+            seeds.push(
+                [&[1, 1, 1, 1, 7, 1, 0, at, damage, 1, 1, 1, 1, 7][..], &random(9, &[300])[0]]
+                    .concat(),
+            );
         }
     }
     Ok(seeds)
