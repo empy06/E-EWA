@@ -233,8 +233,10 @@ void SetListener(SoundSystemOAL& sys, Script& script)
 // The settings are read from and written to a folder of their own.
 void EnterEmptyFolder()
 {
-    char folder[] = "/tmp/audio_wave_XXXXXX";
-    if (!mkdtemp(folder) || chdir(folder) != 0)
+    // It stays if the process crashes.
+    const char* parent = getenv("TMPDIR");
+    std::string folder = std::string(parent ? parent : "/tmp") + "/audio_wave_XXXXXX";
+    if (!mkdtemp(folder.data()) || chdir(folder.c_str()) != 0)
     {
         abort();
     }

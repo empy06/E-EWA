@@ -72,12 +72,30 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 - The same with commit `eea3a25`, which keeps track in Rust of what OpenGL has bound: no difference that the C++
   build does not also show against itself, and no cost. In a gunfight with twelve soldiers the whole Rust build needs
   about 5% more processor time per picture than C++ (124 pictures per second against 127). Part of it may come from
-  local changes in that build. Since then the Rust code is optimised as one, which made code that works on vectors
-  up to a quarter faster; the 5% are to be measured again.
+  local changes in that build.
+- The same with commit `efb3fe3`, which adds the arithmetic of models: no difference that the C++ build does not also
+  show against itself. About 40 kinds of vehicles, objects and soldiers from 30 m to 500 m away with long shadows,
+  six seats inside vehicles, everything destroyed at once, and places on three islands. Saving, loading and
+  minimising work. In the gunfight the Rust build needs 3 to 4% more processor time per picture than C++, with 132
+  pictures per second in both. Optimising the Rust code as one, new in this build, made single calculations up to a
+  quarter faster, but no gain is shown in the game: the change from 5% is within what single runs differ. Local
+  changes in the Rust build may still be part of it.
 
 ## To try next
 
-What is still open in commit `f6de41c`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52946372065):
+Tests in the real game pause until the port is further along. Nothing after `efb3fe3` has been tried there.
+
+Commit `efb3fe3`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52955651436). New in it: the
+arithmetic of models.
+
+- **Look at** what the first test did not mention: the tracks of vehicles, also when one drives back over its own;
+  roads; see-through parts in front of each other, such as windows, leaves and fences; the weight and balance of
+  vehicles; animals; buildings that collapse.
+- **Speed:** find where the 3 to 4% come from. First a Rust build without other changes, then parts of it switched back
+  to C++.
+- **`--strict`** in a mission: a logged error that C++ does not log ends the game.
+
+Still open from earlier builds; this one will do:
 
 - **Listen to it:** clicks, gaps, and whether close sounds are missing in a firefight. Measuring does not
   show all of that.
