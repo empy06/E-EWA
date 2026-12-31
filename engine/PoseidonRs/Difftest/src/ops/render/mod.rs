@@ -14,9 +14,11 @@ mod shadow;
 mod sizes;
 
 mod math;
+mod mesh;
+mod scene;
 
 pub const OPS: &[Op] =
-    &[shadow::SHADOW, pass::PASS, frame::FRAME, sizes::SIZES, clip::CLIP, math::MATH];
+    &[shadow::SHADOW, pass::PASS, frame::FRAME, sizes::SIZES, clip::CLIP, math::MATH, mesh::MESH];
 
 /// Reads a script, or writes one: with `recorded`, every number asked for is made up and kept.
 /// The counterpart of `Script` in `render.hpp`.

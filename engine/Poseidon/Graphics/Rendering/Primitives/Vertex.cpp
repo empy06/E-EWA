@@ -5,6 +5,9 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/V3Quads.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Primitives/RustMesh.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -122,6 +125,35 @@ void VertexTable::DoConstruct(const VertexTable& src)
     _bCenter = src._bCenter;
     _bRadius = src._bRadius;
 }
+
+#if POSEIDON_USE_RUST
+
+int VertexTable::AddVertex(Vector3Par pos, Vector3Par norm, ClipFlags clip, float u, float v,
+                           AutoArray<VertexIndex>* v2p, int pIndex, float precP, float precN)
+{
+    // search if given point exists
+    prs_vertices vertices = Rust::Vertices(*this);
+    vertices.flags = _clip.Data();
+    const prs_vertex vertex = {Rust::Same(pos), Rust::Same(norm), clip, {u, v}};
+    // A table without points is not the same as no table.
+    const VertexIndex none = 0;
+    const VertexIndex* points = !v2p ? nullptr : v2p->Size() > 0 ? v2p->Data() : &none;
+    const int found = prs_vertices_find(&vertices, &vertex, points, v2p ? v2p->Size() : 0, pIndex, precP, precN);
+    return found >= 0 ? found : AddVertexFast(pos, norm, clip, u, v);
+}
+
+// candidates: vertices known to share identical position and normal
+int VertexTable::AddVertex(Vector3Par pos, Vector3Par norm, ClipFlags clip, float u, float v, const int* candidates,
+                           int nCandidates, bool& reused, float precP, float precN)
+{
+    prs_vertices vertices = Rust::Vertices(*this);
+    vertices.flags = _clip.Data();
+    const int found = prs_vertices_find_candidate(&vertices, candidates, nCandidates, {u, v}, clip);
+    reused = found >= 0;
+    return reused ? found : AddVertexFast(pos, norm, clip, u, v);
+}
+
+#else
 
 int VertexTable::AddVertex(Vector3Par pos, Vector3Par norm, ClipFlags clip, float u, float v,
                            AutoArray<VertexIndex>* v2p, int pIndex, float precP, float precN)
@@ -243,6 +275,8 @@ int VertexTable::AddVertex(Vector3Par pos, Vector3Par norm, ClipFlags clip, floa
     return vIndex;
 }
 
+#endif // POSEIDON_USE_RUST
+
 int VertexTable::AddVertexFast // no duplicate check
     (Vector3Par pos, Vector3Par norm, ClipFlags clip, float u, float v)
 {
@@ -260,6 +294,15 @@ int VertexTable::AddVertexFast // no duplicate check
     return vIndex;
 }
 
+#if POSEIDON_USE_RUST
+
+void VertexTable::CalculateHints()
+{
+    prs_vertices_hints(_clip.Data(), _pos.Size(), &_orHints, &_andHints);
+}
+
+#else
+
 void VertexTable::CalculateHints()
 {
     ClipFlags orHints = 0;
@@ -273,6 +316,8 @@ void VertexTable::CalculateHints()
     _orHints = orHints & ClipHints;
     _andHints = andHints & ClipHints;
 }
+
+#endif // POSEIDON_USE_RUST
 
 void VertexTable::ClearOriginalPos() const
 {
@@ -333,6 +378,22 @@ void VertexTable::SetMinMax(Vector3Val min, Vector3Val max, Vector3Val bCenter, 
     _minMaxDirty = false;
 }
 
+#if POSEIDON_USE_RUST
+
+void VertexTable::ScanBSphere(Vector3& bCenter, float& bRadius) const
+{
+    bCenter = (_minMax[0] + _minMax[1]) * 0.5;
+    // From _bCenter, not bCenter, as the original does it. Only for CalculateMinMax they are the same.
+    bRadius = prs_vertices_radius(Rust::Same(_pos.Data()), NPos(), Rust::Same(_bCenter));
+}
+
+void VertexTable::ScanMinMax(Vector3* minMax) const
+{
+    prs_vertices_min_max(Rust::Same(_pos.Data()), NPos(), Rust::Same(minMax));
+}
+
+#else
+
 void VertexTable::ScanBSphere(Vector3& bCenter, float& bRadius) const
 {
     bCenter = (_minMax[0] + _minMax[1]) * 0.5;
@@ -363,6 +424,8 @@ void VertexTable::ScanMinMax(Vector3* minMax) const
         }
     }
 }
+
+#endif // POSEIDON_USE_RUST
 
 void VertexTable::BSphereDynamic(Vector3& bCenter, float& bRadius) const
 {

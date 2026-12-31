@@ -14,3 +14,6 @@ pub use matrix::*;
 pub use pass::*;
 pub use shadow::*;
 pub use window::*;
+
+mod mesh;
+pub use mesh::*;

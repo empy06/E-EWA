@@ -11,3 +11,5 @@ pub mod mipmap;
 pub mod pass;
 pub mod shadow;
 pub mod window;
+
+pub mod mesh;

@@ -7,6 +7,9 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Primitives/RustMesh.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -26,6 +29,16 @@ void PolyProperties::Init()
     _special = 0;
 }
 
+#if POSEIDON_USE_RUST
+
+Vector3 PolyVertices::GetNormal(const VertexTable& mesh) const
+{
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    return Rust::Same(prs_polygon_normal(&polygon));
+}
+
+#else
+
 Vector3 PolyVertices::GetNormal(const VertexTable& mesh) const
 {
     Vector3Val p0 = mesh.Pos(_vertex[0]);
@@ -34,6 +47,8 @@ Vector3 PolyVertices::GetNormal(const VertexTable& mesh) const
     Vector3Val p20 = (p2 - p0);
     return p20.CrossProduct(p1 - p0);
 }
+
+#endif // POSEIDON_USE_RUST
 
 int PolyVertices::GetMaterial(const VertexTable& mesh) const
 {
@@ -61,6 +76,55 @@ Vector3 PolyVertices::GetViewNormal(const TLVertexTable& mesh) const
     Vector3 p20 = (p2 - p0);
     return p20.CrossProduct(p1 - p0);
 }
+
+#if POSEIDON_USE_RUST
+
+bool PolyVertices::BackfaceCull(const TLVertexTable& mesh) const
+{
+    if (_n < 3)
+    {
+        return false; // never discard lines
+    }
+    return prs_polygon_is_back(Rust::Same(mesh.TransPosA(_vertex[0])), Rust::Same(mesh.TransPosA(_vertex[1])),
+                               Rust::Same(mesh.TransPosA(_vertex[2])));
+}
+
+float Poly::CalculateArea(const VertexTable& mesh)
+{
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    return prs_polygon_double_area(&polygon);
+}
+
+float Poly::CalculateUVArea(const VertexTable& mesh)
+{
+    const Texture* texture = GetTexture();
+    if (!texture)
+    {
+        return 0;
+    }
+    prs_uv corners[MaxPoly];
+    for (int i = 0; i < _n; i++)
+    {
+        const UVPair& uv = mesh.UV(_vertex[i]);
+        corners[i] = {texture->UToLogical(uv.u), texture->VToLogical(uv.v)};
+    }
+    return prs_polygon_double_uv_area(corners, _n);
+}
+
+void PolyVertices::CalculateNormal(Plane& dst, const VertexTable& mesh)
+{
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    const prs_plane plane = prs_polygon_plane(&polygon);
+    dst.SetNormal(Rust::Same(plane.normal), plane.d);
+}
+
+void PolyVertices::CalculateD(Plane& dst, const VertexTable& mesh)
+{
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    dst.SetD(prs_polygon_plane_distance(&polygon, Rust::Same(dst.Normal())));
+}
+
+#else
 
 bool PolyVertices::BackfaceCull(const TLVertexTable& mesh) const
 {
@@ -139,6 +203,21 @@ void PolyVertices::CalculateD(Plane& dst, const VertexTable& mesh)
     dst.SetD(-dst.Normal() * p0);
 }
 
+#endif // POSEIDON_USE_RUST
+
+#if POSEIDON_USE_RUST
+
+void PolyProperties::AnimateTexture(float phase)
+{
+    int frame;
+    if (_texture && prs_animation_frame(phase, _texture->AnimationLength(), &frame))
+    {
+        SetTexture(_texture->GetAnimation(frame));
+    }
+}
+
+#else
+
 void PolyProperties::AnimateTexture(float phase)
 {
     if (!_texture)
@@ -163,6 +242,8 @@ void PolyProperties::AnimateTexture(float phase)
     SetTexture(_texture->GetAnimation(i));
 }
 
+#endif // POSEIDON_USE_RUST
+
 RString PolyProperties::GetDebugText() const
 {
     char buf[1024];
@@ -180,6 +261,22 @@ RString PolyProperties::GetDebugText() const
     }
     return buf;
 }
+
+#if POSEIDON_USE_RUST
+
+float PolyVertices::GetArea(const VertexTable& mesh) const
+{
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    return prs_polygon_area(&polygon);
+}
+
+float PolyVertices::GetAreaTop(const VertexTable& mesh) const
+{
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    return prs_polygon_area_from_top(&polygon);
+}
+
+#else
 
 float PolyVertices::GetArea(const VertexTable& mesh) const
 {
@@ -218,6 +315,72 @@ float PolyVertices::GetAreaTop(const VertexTable& mesh) const
     }
     return area * 0.5;
 }
+
+#endif // POSEIDON_USE_RUST
+
+#if POSEIDON_USE_RUST
+
+// Adds the vertices of a split polygon to the shape and gives both parts their corners.
+static void AddParts(Shape& mesh, const prs_parts& parts, bool selections, PolyVertices& clip, PolyVertices& rest)
+{
+    VertexIndex added[MaxPoly];
+    for (int i = 0; i < parts.cut_count; i++)
+    {
+        const prs_cut& cut = parts.cuts[i];
+        // Rust does not get the flags.
+        const ClipFlags hints = mesh.Clip(cut.from) & mesh.Clip(cut.to) & ClipHints;
+        added[i] =
+            mesh.AddVertex(Rust::Same(cut.position), Rust::Same(cut.normal), hints | cut.flags, cut.uv.u, cut.uv.v);
+        for (int s = 0; selections && s < mesh.NNamedSel(); s++)
+        {
+            NamedSelection& sel = mesh.NamedSel(s);
+            if (sel.Weight(cut.from) <= 0 && sel.Weight(cut.to) <= 0)
+            {
+                continue;
+            }
+            // if any of in,out is selected
+            // interpolated result must be selected to
+            const float it = 1 - cut.t;
+            int w = toInt(sel.Weight(cut.from) * it + sel.Weight(cut.to) * cut.t);
+            saturate(w, 0, 255);
+            // add vertex with interpolated weight
+            sel.Add(s, w);
+        }
+    }
+    const auto set = [&](PolyVertices& poly, const prs_new_polygon& part)
+    {
+        for (int i = 0; i < part.count; i++)
+        {
+            const int corner = part.corners[i];
+            poly.Set(i, corner < 0 ? added[-1 - corner] : corner);
+        }
+        poly.SetN(part.count);
+    };
+    set(clip, parts.inside);
+    set(rest, parts.outside);
+}
+
+void PolyVertices::SplitUV(Shape& mesh, PolyVertices& clip, PolyVertices& rest, float a, float b, float c)
+{
+    const prs_vertices vertices = Rust::Vertices(mesh);
+    const float line[3] = {a, b, c};
+    prs_parts parts = {};
+    prs_shape_split_uv(_vertex, _n, &vertices, line, &parts);
+    AddParts(mesh, parts, true, clip, rest);
+}
+
+// The rest of splitting and clipping is in ClipDraw.cpp.
+void PolyVertices::Split(const Matrix4& toWorld, Shape& mesh, PolyVertices& clip, PolyVertices& rest, Vector3Par normal,
+                         Coord d)
+{
+    const prs_vertices vertices = Rust::Vertices(mesh);
+    const prs_plane plane = {Rust::Same(normal), d};
+    prs_parts parts = {};
+    prs_shape_split(_vertex, _n, &vertices, Rust::Same(&toWorld), &plane, &parts);
+    AddParts(mesh, parts, false, clip, rest);
+}
+
+#else
 
 inline float UVTest(float a, float b, float c, const UVPair& uv)
 {
@@ -343,4 +506,6 @@ void PolyVertices::SplitUV(Shape& mesh, PolyVertices& clip, PolyVertices& rest, 
         rest._n = nRest;
     }
 }
+
+#endif // POSEIDON_USE_RUST
 } // namespace Poseidon

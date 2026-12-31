@@ -24,6 +24,9 @@
 #include <Poseidon/World/Entities/Vehicles/Plane.hpp>
 
 #include <Poseidon/Foundation/Math/PolyClip.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Primitives/RustMesh.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -49,6 +52,110 @@ void PolyVertices::Reflect(TLVertexTable& mesh)
     }
     Reverse();
 }
+
+#if POSEIDON_USE_RUST
+
+// How Rust sees a polygon and its table.
+namespace
+{
+class Cut
+{
+  public:
+    Cut(TLVertexTable& mesh, const PolyVertices& poly) : _mesh(mesh)
+    {
+        const int count = mesh.NVertex();
+        const auto* vertices = reinterpret_cast<const prs_screen_vertex*>(mesh.VertexData());
+        table = {count > 0 ? Rust::Same(&mesh.TransPos(0)) : nullptr, vertices, count};
+        for (int i = 0; i < poly.N(); i++)
+        {
+            _flags[i] = mesh.Clip(poly.GetVertex(i));
+        }
+        corners = {poly.GetVertexList(), _flags, poly.N()};
+    }
+    Cut(const Cut&) = delete;
+    Cut& operator=(const Cut&) = delete;
+
+    // A prs_add_vertex whose context is the table.
+    static void Add(void* context, const prs_new_vertex* from)
+    {
+        TLVertexTable& mesh = *static_cast<TLVertexTable*>(context);
+        const int index = mesh.AddPos();
+        mesh.SetTransPosA(index, Rust::Same(from->point));
+        mesh.SetClip(index, from->flags);
+        TLVertex& vertex = mesh.SetVertex(index);
+        vertex.color = PackedColor(static_cast<DWORD>(from->color));
+        vertex.specular = PackedColor(static_cast<DWORD>(from->specular));
+        vertex.t0 = {from->t0.u, from->t0.v};
+        vertex.t1 = {from->t1.u, from->t1.v};
+    }
+
+    static void Set(PolyVertices& poly, const prs_new_polygon& from)
+    {
+        for (int i = 0; i < from.count; i++)
+        {
+            poly.Set(i, from.corners[i]);
+        }
+        poly.SetN(from.count);
+    }
+
+    // Returns false if the polygon stays as it is.
+    bool Clip(PolyVertices& poly, const Camera& camera, ClipFlags planes, bool byPosition)
+    {
+        const prs_frustum frustum = {camera.ClipNear(),
+                                     camera.ClipFar(),
+                                     {Rust::Same(camera.UserClipDir()), camera.UserClipVal()},
+                                     camera.IsUserClip()};
+        prs_new_polygon result = {};
+        if (!prs_polygon_clip(&table, &corners, &frustum, planes, byPosition, Add, &_mesh, &result))
+        {
+            return false;
+        }
+        Set(poly, result);
+        return true;
+    }
+
+    prs_table table;
+    prs_corners corners;
+
+  private:
+    TLVertexTable& _mesh;
+    ClipFlags _flags[MaxPoly];
+};
+} // namespace
+
+bool PolyVertices::InsideFromTop(const VertexTable& mesh, const Plane& plane, Vector3Par pos, float* y, float* dX,
+                                 float* dZ) const
+{
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    if (!y)
+    {
+        return prs_polygon_is_inside(&polygon, Rust::Same(pos));
+    }
+    prs_height height;
+    if (!prs_polygon_height(&polygon, Rust::Same(plane.Normal()), Rust::Same(pos), &height))
+    {
+        return false;
+    }
+    *y = height.y;
+    if (dX)
+    {
+        *dX = height.dx;
+    }
+    if (dZ)
+    {
+        *dZ = height.dz;
+    }
+    return true;
+}
+
+float PolyVertices::DistanceFromTop(const VertexTable& mesh, Vector3Par pos) const
+{
+    // note: returns Square(distance)
+    const prs_polygon polygon = Rust::Polygon(*this, mesh);
+    return prs_polygon_distance2(&polygon, Rust::Same(pos));
+}
+
+#else
 
 static int Interpolate(TLVertexTable& tlMesh, int in, int out, Coord t, const Camera& camera)
 {
@@ -220,6 +327,8 @@ float PolyVertices::DistanceFromTop(const VertexTable& mesh, Vector3Par pos) con
     }
 }
 
+#endif // POSEIDON_USE_RUST
+
 bool PolyVertices::Inside(const VertexTable& mesh, const Plane& plane, Vector3Par pos) const
 {
     if (_n < 3)
@@ -320,6 +429,51 @@ float PolyVertices::SquareDistance(const VertexTable& mesh, const Plane& plane, 
         return minDist2;
     }
 }
+
+#if POSEIDON_USE_RUST
+
+void PolyVertices::Clip(TLVertexTable& mesh, const Camera& camera, ClipFlags clipFlags)
+{
+    // this function should be called only if neccessary
+    PoseidonAssert(clipFlags);
+    if (!Cut(mesh, *this).Clip(*this, camera, clipFlags, false))
+    {
+        return;
+    }
+    // Due to rounding errors it might seem that the new vertex must be clipped.
+    // We are sure it is clipped - clear clipping flags
+    // note: we cannot use SetTransPos, because it invalidates ScreenPos
+    for (int i = 0; i < _n; i++)
+    {
+        mesh.SetClip(_vertex[i], mesh.Clip(_vertex[i]) & ~ClipAll);
+    }
+}
+
+void PolyVertices::CheckClip(TLVertexTable& mesh, const Camera& camera, ClipFlags clipFlags)
+{
+    Cut(mesh, *this).Clip(*this, camera, clipFlags, true);
+    if (_n < 3)
+    {
+        return;
+    }
+    // As in Clip.
+    for (int i = 0; i < _n; i++)
+    {
+        mesh.SetClip(_vertex[i], mesh.Clip(_vertex[i]) & ~ClipAll);
+    }
+}
+
+void PolyVertices::Split(TLVertexTable& mesh, PolyVertices& clip, PolyVertices& rest, Vector3Par normal, Coord d)
+{
+    const Cut cut(mesh, *this);
+    const prs_plane plane = {Rust::Same(normal), d};
+    prs_new_polygon inside = {}, outside = {};
+    prs_polygon_split(&cut.table, &cut.corners, &plane, Cut::Add, &mesh, &inside, &outside);
+    Cut::Set(clip, inside);
+    Cut::Set(rest, outside);
+}
+
+#else
 
 inline int Dominance(Vector3Par a, Vector3Par b)
 {
@@ -808,6 +962,8 @@ void PolyVertices::Split(const Matrix4& toWorld, Shape& mesh, PolyVertices& clip
     }
 }
 
+#endif // POSEIDON_USE_RUST
+
 bool PolyVertices::InsideFromX(const VertexTable& mesh, Vector3Par pos) const
 {
     if (_n < 3)
@@ -846,6 +1002,23 @@ bool PolyVertices::InsideFromX(const VertexTable& mesh, Vector3Par pos) const
     return andIn == orIn;
 }
 
+#if POSEIDON_USE_RUST
+
+void PolyVertices::FitToLandscape(TLVertexTable& mesh, Scene& scene, float y)
+{
+    if (_n <= 0)
+    {
+        return;
+    }
+    const auto surface = [](const void* land, float x, float z)
+    { return static_cast<const Landscape*>(land)->SurfaceY(x, z); };
+    const Cut cut(mesh, *this);
+    prs_polygon_fit(&cut.corners, Rust::Same(&mesh.SetTransPos(0)), mesh.NVertex(), Rust::Same(&scene.CamInvTrans()),
+                    Rust::Same(&scene.ScaledInvTransform()), y, surface, scene.GetLandscape());
+}
+
+#else
+
 void PolyVertices::FitToLandscape(TLVertexTable& mesh, Scene& scene, float y)
 {
     int i;
@@ -873,6 +1046,9 @@ void PolyVertices::FitToLandscape(TLVertexTable& mesh, Scene& scene, float y)
         mesh.SetTransPosA(index, pos);
     }
 }
+
+#endif // POSEIDON_USE_RUST
+
 void PolyVertices::FitToLandscape(const Matrix4& toWorld, VertexTable& mesh, const Landscape& land, float y)
 {
     int i;

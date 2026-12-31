@@ -148,6 +148,177 @@ extern "C"
     prs_window_placement prs_window_place(const char* mode, size_t mode_size, const int32_t wanted[3],
                                           const int32_t desktop[3]);
 
+    /* Vertices and polygons. The arrays are those of the C++ classes; what is not needed or empty may be null. */
+
+    typedef struct
+    {
+        float u, v;
+    } prs_uv;
+
+    /* A Poseidon::Plane. */
+    typedef struct
+    {
+        prs_vec3 normal;
+        float d;
+    } prs_plane;
+
+    /* A Poseidon::Matrix4: the axes x, y and z and the position. */
+    typedef struct
+    {
+        prs_vec3 axes[3];
+        prs_vec3 position;
+    } prs_transform;
+
+    /* A Poseidon::VertexTable. */
+    typedef struct
+    {
+        const prs_vec3* positions;
+        const prs_vec3* normals;
+        const uint32_t* flags;
+        const prs_uv* uvs;
+        int32_t count;
+    } prs_vertices;
+
+    typedef struct
+    {
+        prs_vec3 position, normal;
+        uint32_t flags;
+        prs_uv uv;
+    } prs_vertex;
+
+    /* The flags that any and that all vertices have, without those for clipping. */
+    void prs_vertices_hints(const uint32_t* flags, int32_t count, uint32_t* any, uint32_t* all);
+    /* The smallest and the largest coordinates. */
+    void prs_vertices_min_max(const prs_vec3* points, int32_t count, prs_vec3 result[2]);
+    float prs_vertices_radius(const prs_vec3* points, int32_t count, prs_vec3 center);
+    /* The first vertex that is almost the same, or -1. With points, which has the point of every vertex, only one
+       that belongs to point. */
+    int32_t prs_vertices_find(const prs_vertices* vertices, const prs_vertex* vertex, const int16_t* points,
+                              int32_t point_count, int32_t point, float position_precision, float normal_precision);
+    /* The first candidate with the same flags and almost the same texture coordinates, or -1. */
+    int32_t prs_vertices_find_candidate(const prs_vertices* vertices, const int32_t* candidates,
+                                        int32_t candidate_count, prs_uv uv, uint32_t flags);
+
+    typedef struct
+    {
+        const int16_t* corners;
+        int32_t count;
+        const prs_vec3* points;
+        int32_t point_count;
+    } prs_polygon;
+
+    typedef struct
+    {
+        float y, dx, dz;
+    } prs_height;
+
+    prs_vec3 prs_polygon_normal(const prs_polygon* polygon); /* not normalized */
+    prs_plane prs_polygon_plane(const prs_polygon* polygon);
+    float prs_polygon_plane_distance(const prs_polygon* polygon, prs_vec3 normal);
+    float prs_polygon_double_area(const prs_polygon* polygon);
+    float prs_polygon_area(const prs_polygon* polygon);
+    float prs_polygon_area_from_top(const prs_polygon* polygon);
+    float prs_polygon_double_uv_area(const prs_uv* corners, int32_t count);
+    bool prs_polygon_is_back(prs_vec3 a, prs_vec3 b, prs_vec3 c);
+    bool prs_polygon_is_inside(const prs_polygon* polygon, prs_vec3 position);
+    /* Leaves the result alone if it returns false. */
+    bool prs_polygon_height(const prs_polygon* polygon, prs_vec3 normal, prs_vec3 position, prs_height* result);
+    float prs_polygon_distance2(const prs_polygon* polygon, prs_vec3 position);
+    /* Returns false if there is no animation. */
+    bool prs_animation_frame(float phase, int32_t count, int32_t* frame);
+
+    typedef struct
+    {
+        float near_distance, far_distance;
+        prs_plane user;
+        bool has_user;
+    } prs_frustum;
+
+    /* A Poseidon::TLVertex. */
+    typedef struct
+    {
+        prs_vec3 position;
+        float rhw;
+        uint32_t color, specular;
+        prs_uv t0, t1;
+    } prs_screen_vertex;
+
+    /* A Poseidon::TLVertexTable. */
+    typedef struct
+    {
+        const prs_vec3* points;
+        const prs_screen_vertex* vertices;
+        int32_t count;
+    } prs_table;
+
+    /* Corners of a polygon and the flags of their vertices. */
+    typedef struct
+    {
+        const int16_t* corners;
+        const uint32_t* flags;
+        int32_t count;
+    } prs_corners;
+
+    typedef struct
+    {
+        int32_t count;
+        int16_t corners[192];
+    } prs_new_polygon;
+
+    typedef struct
+    {
+        prs_vec3 point;
+        uint32_t flags;
+        uint32_t color, specular;
+        prs_uv t0, t1;
+    } prs_new_vertex;
+
+    /* Called for every vertex that has to be appended to the table. Rust has finished reading the table then. */
+    typedef void (*prs_add_vertex)(void* context, const prs_new_vertex* vertex);
+
+    /* Cuts at the planes that are set, by the flags of the vertices or by their positions. Returns false, without a
+       result, if there is nothing to do. */
+    bool prs_polygon_clip(const prs_table* table, const prs_corners* corners, const prs_frustum* frustum,
+                          uint32_t planes, bool by_position, prs_add_vertex add, void* context,
+                          prs_new_polygon* result);
+    void prs_polygon_split(const prs_table* table, const prs_corners* corners, const prs_plane* plane,
+                           prs_add_vertex add, void* context, prs_new_polygon* inside, prs_new_polygon* outside);
+    /* Moves corners to the ground, whose height surface knows. */
+    void prs_polygon_fit(const prs_corners* corners, prs_vec3* points, int32_t point_count,
+                         const prs_transform* to_world, const prs_transform* to_view, float y,
+                         float (*surface)(const void* context, float x, float z), const void* context);
+
+    /* A new vertex between two others. */
+    typedef struct
+    {
+        int32_t from, to;
+        float t;
+        prs_vec3 position, normal;
+        uint32_t flags;
+        prs_uv uv;
+    } prs_cut;
+
+    /* A corner of -1 is the first cut, one of -2 the second, and so on. */
+    typedef struct
+    {
+        prs_new_polygon inside, outside;
+        int32_t cut_count;
+        prs_cut cuts[192];
+    } prs_parts;
+
+    void prs_shape_split(const int16_t* corners, int32_t count, const prs_vertices* vertices,
+                         const prs_transform* to_world, const prs_plane* plane, prs_parts* result);
+    /* Cuts where line[0] * u + line[1] * v + line[2] is 0. */
+    void prs_shape_split_uv(const int16_t* corners, int32_t count, const prs_vertices* vertices, const float line[3],
+                            prs_parts* result);
+
+    /* The face on the other side of each edge or -1, for the corner where the edge ends. Points are those of all
+       corners, face by face, and ends where each face ends. Returns how often a point had too many faces. */
+    uint32_t prs_faces_neighbours(const int32_t* ends, int32_t face_count, const int16_t* points, int32_t corner_count,
+                                  int32_t point_count, int16_t* result);
+    /* Replaces numbers of faces by their positions in component, or -1. */
+    void prs_faces_in_component(const int16_t* component, int32_t component_count, int16_t* faces, int32_t count);
+
 #ifdef __cplusplus
 }
 #endif
