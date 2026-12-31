@@ -534,6 +534,7 @@ ORACLE_OP(gl33_draw)
 ORACLE_OP(gl33_draw_queue)
 {
     Script script(in.data);
+    const int last = script.Choice(4); // the script is used up in the end
     Stage stage(out);
     WriteDetails(stage, 15);
     Engine& engine = stage.Start();
@@ -566,13 +567,20 @@ ORACLE_OP(gl33_draw_queue)
                     break;
             }
         }
-        if (script.Choice(4) == 0)
+        if (last < 2)
         {
-            // More than there is room for, which is an error.
-            TLVertexTable mesh;
-            FillMesh(mesh, script, MeshBufferLength + 1);
-            engine.BeginMesh(mesh, render::LegacySpec{});
-            engine.EndMesh(mesh);
+            // More than there is room for, which is an error, or so many that a quad fills the buffer.
+            TLVertexTable mesh, quad;
+            FillMesh(mesh, script, last == 0 ? MeshBufferLength + 1 : MeshBufferLength - 4);
+            FillMesh(quad, script, 4);
+            for (TLVertexTable* next : {&mesh, &quad, &quad})
+            {
+                engine.BeginMesh(*next, render::LegacySpec{});
+                engine.PrepareTriangle(pictures.Some(script), QueueFlags(script));
+                const VertexIndex corners[] = {0, 1, 2, 3};
+                engine.DrawPolygon(corners, 4);
+                engine.EndMesh(*next);
+            }
         }
         NoteDraws(engine, out);
         engine.FinishDraw();
