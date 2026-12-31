@@ -142,7 +142,9 @@ impl Speaker {
         // DIVERGENCE: if OpenAL does not give a buffer back, C++ takes a random number for one.
         for _ in 0..al.get_source_i(self.source, openal::BUFFERS_PROCESSED, 0) {
             let buffer = al.source_unqueue_buffer(self.source);
-            if buffer != 0 {
+            // DIVERGENCE: if OpenAL did not stop the source in `stop`, some come back that are
+            // free already, and C++ writes behind the end of its list.
+            if buffer != 0 && self.free.len() < BUFFERS {
                 self.free.push(buffer);
             }
         }
@@ -298,6 +300,17 @@ mod tests {
         al.advance(3, 0, 0.0);
         assert_eq!(speaker.begin_feed(&al), 3);
         speaker.stop(&al);
+        assert_eq!(speaker.begin_feed(&al), BUFFERS);
+    }
+
+    #[test]
+    fn has_no_more_buffers_if_the_source_did_not_stop() {
+        let al = FakeAl::default();
+        let mut speaker = opened(&al);
+        feed(&al, &mut speaker, 5);
+        al.fail_in.set(1);
+        speaker.stop(&al);
+        al.advance(5, 0, 0.0);
         assert_eq!(speaker.begin_feed(&al), BUFFERS);
     }
 

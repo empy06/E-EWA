@@ -93,7 +93,7 @@ ORACLE_OP(audio_voice)
 {
     FakeAl::Install();
     FakeAl::State& al = FakeAl::Get();
-    // C++ has random numbers if they do.
+    // If they do, C++ has random numbers, or writes behind the end of the free buffers.
     al.queriesFail = false;
     RegisterOpenALVoiceBackend();
 

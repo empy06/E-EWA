@@ -35,7 +35,7 @@ pub struct FakeAl {
     error: Cell<i32>,
     /// This many calls from now, one fails.
     pub fail_in: Cell<i32>,
-    /// Whether that may also be one that asks for something.
+    /// Whether that may also be one that asks for something or stops a source.
     pub queries_fail: Cell<bool>,
     last_id: Cell<u32>,
     last_device: Cell<Handle>,
@@ -234,7 +234,7 @@ impl Al for FakeAl {
         });
     }
     fn source_stop(&self, source: u32) {
-        if self.call(format!("source_stop {source}")) {
+        if self.query(format!("source_stop {source}")) {
             self.with(source, |source| {
                 source.state = openal::STOPPED;
                 source.processed = source.queue.len();

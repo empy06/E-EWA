@@ -29,7 +29,7 @@ struct State
     std::string log;
     int error = AL_NO_ERROR;
     int failIn = 0;          // this many calls from now, one fails
-    bool queriesFail = true; // whether that may also be one that asks for something
+    bool queriesFail = true; // whether that may also be one that asks for something or stops a source
     unsigned lastId = 0;
     uintptr_t lastDevice = 0;
     std::map<unsigned, Source> sources;
@@ -294,7 +294,7 @@ inline void Install()
     };
     api.alSourceStop = [](ALuint id) noexcept
     {
-        if (Call(Join("source_stop", I(id))))
+        if (Query(Join("source_stop", I(id))))
         {
             Source& source = Get().sources[id];
             source.state = AL_STOPPED;
