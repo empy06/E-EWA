@@ -137,6 +137,8 @@ jobs:
         run: |
           # Left out: tests that need the data of the game, and one that can hang.
           $spec = '~[GameData]~[gamescan]~[external-data]~"ProcessMemoryBudget - concurrent reserve/release stays exact"'
+          # Some tests write to /tmp, which is a folder of the current drive on Windows.
+          New-Item -ItemType Directory -Force /tmp | Out-Null
           $failed = $false
           foreach ($suite in 'PoseidonCoreTests', 'PoseidonFoundationTests', 'PoseidonEvaluatorTests', 'PoseidonTests') {
             $exe = Get-ChildItem "$env:BUILD_DIR/tests" -Recurse -Filter "$suite.exe" | Select-Object -First 1
