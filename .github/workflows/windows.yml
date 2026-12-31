@@ -92,7 +92,7 @@ jobs:
           key: ${{ steps.libraries.outputs.cache-primary-key }}
 
       - name: Build the game
-        run: cmake --build $env:BUILD_DIR --target PoseidonGameDemo PoseidonGame PoseidonServer -- -k 0
+        run: cmake --build $env:BUILD_DIR --target PoseidonGameDemo PoseidonGame PoseidonServer PoseidonTools -- -k 0
 
       - name: Collect the files
         run: |
