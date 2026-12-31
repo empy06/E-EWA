@@ -115,6 +115,7 @@ impl FrameTarget {
     /// has fewer samples than wanted, that is every time, as in C++.
     pub fn apply(&mut self, device: &Device, window: Size) {
         let scale = if self.wanted_scale < 1.001 { 1.0 } else { self.wanted_scale };
+        // DIVERGENCE: a scale that is no number has no defined size in C++. Here it is 0.
         let size = window.map(|size| (size as f32 * scale + 0.5) as i32);
         let is_right =
             size == self.size && scale == self.scale && self.wanted_samples == self.samples;
