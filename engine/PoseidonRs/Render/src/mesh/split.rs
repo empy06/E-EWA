@@ -3,7 +3,7 @@
 use poseidon_core::math::{Matrix4, Plane, Vector3};
 
 use super::clip::{intersect, mix};
-use super::{add, at_least_3, cut_polygon, flags, Side, Uv, Vertices};
+use super::{add, at, at_least_3, cut_polygon, flags, Side, Uv, Vertices};
 
 /// A new vertex between two others. Whoever adds it to the shape may find that it has such a
 /// vertex already.
@@ -29,49 +29,90 @@ pub struct Parts {
     pub cuts: Vec<Cut>,
 }
 
+/// A corner with what decides where a polygon is cut: its place in the world or on the texture.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Placed<Place> {
+    corner: i16,
+    place: Place,
+    pub outside: bool,
+}
+
+/// The corners in the world and whether they are behind `plane`.
+pub(crate) fn place_corners<'a>(
+    corners: &'a [i16],
+    positions: &'a [Vector3],
+    to_world: &'a Matrix4,
+    plane: &'a Plane,
+) -> impl Iterator<Item = Placed<Vector3>> + 'a {
+    corners.iter().map(move |&corner| {
+        // DIVERGENCE: C++ reads memory outside of the shape for a negative corner. Here it is the
+        // first vertex, so that it does not count as a cut.
+        let corner = corner.max(0);
+        let place = to_world.transform(at(positions, corner.into()));
+        Placed { corner, place, outside: plane.distance(place) < 0.0 }
+    })
+}
+
+/// Cuts a polygon in the world. `add_vertex` returns the corner that stands for a new vertex.
+pub(crate) fn split_placed(
+    corners: &[Placed<Vector3>],
+    plane: &Plane,
+    mut add_vertex: impl FnMut(i16, i16, f32) -> i16,
+) -> [Vec<i16>; 2] {
+    split_by(corners, |from, to| {
+        add_vertex(from.corner, to.corner, intersect(from.place, to.place, plane))
+    })
+}
+
 /// `Split`: `plane` is in the world, and `to_world` is the matrix of the shape.
 pub fn split(corners: &[i16], vertices: Vertices, to_world: &Matrix4, plane: &Plane) -> Parts {
-    let position = |corner| to_world.transform(vertices.get(corner).position);
-    split_by(
-        corners,
-        vertices,
-        |corner| plane.distance(position(corner)) < 0.0,
-        |from, to| intersect(position(from), position(to), plane),
-    )
+    let placed: Vec<_> = place_corners(corners, vertices.positions, to_world, plane).collect();
+    collect_cuts(vertices, |cut| split_placed(&placed, plane, cut))
 }
 
 /// `SplitUV`: cuts at the line `a * u + b * v + c = 0` of the texture.
 pub fn split_uv(corners: &[i16], vertices: Vertices, [a, b, c]: [f32; 3]) -> Parts {
-    let side = |uv: Uv| a * uv.u + b * uv.v + c;
-    split_by(
-        corners,
-        vertices,
-        |corner| side(vertices.get(corner).uv) < 0.0,
-        |from, to| {
-            let (from, to) = (vertices.get(from).uv, vertices.get(to).uv);
-            (from.u * a + from.v * b + c) / ((from.u - to.u) * a + (from.v - to.v) * b)
-        },
-    )
+    let place = |&corner: &i16| {
+        // As in `place_corners`.
+        let corner = corner.max(0);
+        let place = vertices.get(corner).uv;
+        Placed { corner, place, outside: a * place.u + b * place.v + c < 0.0 }
+    };
+    let placed: Vec<_> = corners.iter().map(place).collect();
+    collect_cuts(vertices, |cut| {
+        split_by(
+            &placed,
+            |Placed { corner, place: from, .. }, Placed { corner: other, place: to, .. }| {
+                let t = (from.u * a + from.v * b + c) / ((from.u - to.u) * a + (from.v - to.v) * b);
+                cut(corner, other, t)
+            },
+        )
+    })
 }
 
-fn split_by(
-    corners: &[i16],
+fn collect_cuts(
     vertices: Vertices,
-    is_outside: impl Fn(i16) -> bool,
-    intersect: impl Fn(i16, i16) -> f32,
+    split: impl FnOnce(&mut dyn FnMut(i16, i16, f32) -> i16) -> [Vec<i16>; 2],
 ) -> Parts {
-    // DIVERGENCE: C++ reads memory outside of the shape for a negative corner. Here it is the first
-    // vertex, so that it does not count as a cut.
-    let corners: Vec<_> = corners.iter().map(|&corner| corner.max(0)).collect();
-    let (mut inside, mut outside, mut cuts) = (Vec::new(), Vec::new(), Vec::new());
+    let mut cuts = Vec::new();
+    let [inside, outside] = split(&mut |from, to, t| {
+        cuts.push(cut(vertices, from, to, t));
+        i16::try_from(cuts.len()).map_or(i16::MIN, |number| -number)
+    });
+    Parts { inside, outside, cuts }
+}
+
+fn split_by<Place: Copy>(
+    corners: &[Placed<Place>],
+    mut cut: impl FnMut(Placed<Place>, Placed<Place>) -> i16,
+) -> [Vec<i16>; 2] {
+    let part = || Vec::with_capacity(corners.len() + 2);
+    let (mut inside, mut outside) = (part(), part());
     cut_polygon(
-        &corners,
-        is_outside,
-        |from, to| {
-            cuts.push(cut(vertices, from, to, intersect(from, to)));
-            i16::try_from(cuts.len()).map_or(i16::MIN, |number| -number)
-        },
-        |side, corner| {
+        corners,
+        |corner| corner.outside,
+        |from, to| Placed { corner: cut(from, to), ..from },
+        |side, Placed { corner, .. }| {
             if !matches!(side, Side::Inside) {
                 add(&mut outside, corner);
             }
@@ -80,11 +121,11 @@ fn split_by(
             }
         },
     );
-    Parts { inside: at_least_3(inside), outside: at_least_3(outside), cuts }
+    [at_least_3(inside), at_least_3(outside)]
 }
 
 /// `Interpolate`.
-fn cut(vertices: Vertices, from: i16, to: i16, t: f32) -> Cut {
+pub(crate) fn cut(vertices: Vertices, from: i16, to: i16, t: f32) -> Cut {
     let (a, b) = (vertices.get(from), vertices.get(to));
     Cut {
         from: from.into(),

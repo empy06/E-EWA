@@ -69,12 +69,21 @@ namespace Poseidon
 #include <Poseidon/World/MapTypes.hpp>
 
 #include <Poseidon/Graphics/Rendering/Shape/ShapeShared.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+#endif
 namespace Poseidon
 {
 
 const char* LevelName(float resolution)
 {
     static char buf[256];
+#if POSEIDON_USE_RUST
+    if (const char* name = prs_level_name(resolution))
+    {
+        return name;
+    }
+#else
     if (IsSpec(resolution, GEOMETRY_SPEC))
     {
         return "geometry";
@@ -123,6 +132,7 @@ const char* LevelName(float resolution)
     {
         return "geometryViewCargo";
     }
+#endif
     snprintf(buf, sizeof(buf), "%g", resolution);
     return buf;
 }
@@ -162,6 +172,9 @@ void LODShape::CalculateHints()
     Shape* aShape = LevelOpaque(0);
 #endif
     _color = aShape->_color, _colorTop = aShape->_colorTop;
+#if POSEIDON_USE_RUST
+    _viewDensity = prs_view_density(_color.A8(), 6);
+#else
     float alpha = _color.A8() * (1.0 / 255);
     float transparency = 1 - alpha * 1.5;
 
@@ -177,6 +190,7 @@ void LODShape::CalculateHints()
     {
         _viewDensity = -10;
     }
+#endif
 }
 
 void LODShape::DefineMinMax(int level)
@@ -203,6 +217,17 @@ void LODShape::CalculateBoundingSphereRadius()
         {
             continue;
         }
+#if POSEIDON_USE_RUST
+        maxSphere2 = prs_points_distance2(Rust::Same(shape->_pos.Data()), shape->_pos.Size(), maxSphere2);
+        for (int p = 0; p < shape->_phase.Size(); p++)
+        {
+            const AnimationPhase& phase = shape->_phase[p];
+            if (phase.Size() > 0)
+            {
+                maxSphere2 = prs_points_distance2(Rust::Same(&phase[0]), phase.Size(), maxSphere2);
+            }
+        }
+#else
         for (int i = 0; i < shape->_pos.Size(); i++)
         {
             const V3& pos = shape->_pos[i];
@@ -218,6 +243,7 @@ void LODShape::CalculateBoundingSphereRadius()
                 saturateMax(maxSphere2, sphere2);
             }
         }
+#endif
     }
     _boundingSphere = sqrt(maxSphere2);
 }
@@ -234,6 +260,12 @@ void LODShape::CalculateBoundingSphere()
     {
         if (_autoCenter && NLevels() > 0)
         {
+#if POSEIDON_USE_RUST
+            // for OnSurface shapes do not change y component
+            Shape* level0 = Level(0);
+            const bool onGround = (level0->GetAndHints() & ClipLandOn) && (level0->Special() & OnSurface);
+            changeBoundingCenter = Rust::Same(prs_box_move_to_center(Rust::Same(_minMax), onGround));
+#else
             // consider only clipflags of
             changeBoundingCenter = (_minMax[0] + _minMax[1]) * 0.5;
             // for OnSurface shapes do not change y component
@@ -242,6 +274,7 @@ void LODShape::CalculateBoundingSphere()
             {
                 changeBoundingCenter[1] = 0;
             }
+#endif
         }
         else
         {
@@ -269,6 +302,18 @@ void LODShape::CalculateBoundingSphere()
         {
             continue;
         }
+#if POSEIDON_USE_RUST
+        const prs_vec3 origin = Rust::Same(changeBoundingCenter);
+        maxSphere2 = prs_points_move_origin(Rust::Same(shape->_pos.Data()), shape->_pos.Size(), origin, maxSphere2);
+        for (int p = 0; p < shape->_phase.Size(); p++)
+        {
+            AnimationPhase& phase = shape->_phase[p];
+            if (phase.Size() > 0)
+            {
+                maxSphere2 = prs_points_move_origin(Rust::Same(&phase[0]), phase.Size(), origin, maxSphere2);
+            }
+        }
+#else
         for (int i = 0; i < shape->_pos.Size(); i++)
         {
             V3& pos = shape->_pos[i];
@@ -286,6 +331,7 @@ void LODShape::CalculateBoundingSphere()
                 saturateMax(maxSphere2, sphere2);
             }
         }
+#endif
         // change min-max offsets of all lods
         shape->_minMax[0] -= changeBoundingCenter;
         shape->_minMax[1] -= changeBoundingCenter;
@@ -337,6 +383,20 @@ void LODShape::CalculateMinMax(bool recalcLevels)
         }
     }
 
+#if POSEIDON_USE_RUST
+    prs_vec3 boxes[MAX_LOD_LEVELS][2];
+    int nBoxes = 0;
+    for (int level = 0; level < NLevels(); level++)
+    {
+        if (const Shape* shape = Level(level))
+        {
+            boxes[nBoxes][0] = Rust::Same(shape->Min());
+            boxes[nBoxes][1] = Rust::Same(shape->Max());
+            nBoxes++;
+        }
+    }
+    prs_box_around(boxes, nBoxes, Rust::Same(_minMax));
+#else
     // calculate min-max of all levels
     _minMax[0] = Vector3(1e10, 1e10, 1e10);    // min
     _minMax[1] = Vector3(-1e10, -1e10, -1e10); // max
@@ -352,6 +412,7 @@ void LODShape::CalculateMinMax(bool recalcLevels)
         SaturateMin(_minMax[0], shape->Min());
         SaturateMax(_minMax[1], shape->Max());
     }
+#endif
 
     CalculateBoundingSphere();
 }
@@ -401,6 +462,9 @@ void LODShape::ScanProperties()
     {
         _armor = 200;
     }
+#if POSEIDON_USE_RUST
+    prs_armor(_armor, &_invArmor, &_logArmor);
+#else
     if (_armor > 1e-10)
     {
         _invArmor = 1 / _armor;
@@ -411,6 +475,7 @@ void LODShape::ScanProperties()
         _invArmor = 1e10;
         _logArmor = 25;
     }
+#endif
 }
 
 void LODShape::CalculateMass()
@@ -425,6 +490,16 @@ void LODShape::CalculateMass()
     {
         return;
     }
+#if POSEIDON_USE_RUST
+    static_assert(sizeof(_invInertia) == sizeof(prs_mass::inv_inertia));
+    prs_mass result;
+    prs_shape_mass(Rust::Same(shape->_pos.Data()), shape->_pos.Size(), shape->_pointToVertex.Data(),
+                   shape->_pointToVertex.Size(), _massArray.Data(), _massArray.Size(), &result);
+    _mass = result.mass;
+    _invMass = result.inv_mass;
+    _centerOfMass = Rust::Same(result.center);
+    memcpy(&_invInertia, result.inv_inertia, sizeof(_invInertia));
+#else
     double totalMass = 0;
     int i;
     // calculate position of center of mass
@@ -466,6 +541,7 @@ void LODShape::CalculateMass()
         _invInertia = M3Identity;
         _invMass = 1;
     }
+#endif
 }
 
 // LOD implementation
@@ -606,6 +682,14 @@ void LODShape::OptimizeShapes()
     if (!GApp)
         return;
 
+#if POSEIDON_USE_RUST
+    // delete LODs that are too complex
+    // this reduces memory usage
+    int i = 0;
+    const auto isNeeded = [](const void* context, int32_t level)
+    { return atoi(static_cast<const Ref<Shape>*>(context)[level]->PropertyValue("lodneeded")) >= 2; };
+    int n = prs_levels_too_fine(_resolutions, _nLods, _boundingSphere, ENGINE_CONFIG.objectLODLimit, isNeeded, _lods);
+#else
     // delete LODs that are too complex
     // this reduces memory usage
     int i = 0;
@@ -629,6 +713,7 @@ void LODShape::OptimizeShapes()
         }
     }
     int n = i - 1; // last LOD is always neccesary
+#endif
 
     for (i = 0; i < n; i++)
     {
@@ -667,6 +752,9 @@ void LODShape::OptimizeShapes()
     }
     _nLods = d;
 
+#if POSEIDON_USE_RUST
+    n = prs_levels_too_fine(_resolutions, _nLods, _boundingSphere, ENGINE_CONFIG.shadowLODLimit, nullptr, nullptr);
+#else
     // scan shadow LODs
     for (i = 0; i < _nLods; i++)
     {
@@ -681,6 +769,7 @@ void LODShape::OptimizeShapes()
         }
     }
     n = i - 1; // last LOD is always neccesary
+#endif
 
     // optimize shadow LODs
     // if some lod is disabled for shadowing
@@ -934,6 +1023,12 @@ void LODShape::Load(QIStream& f, bool reversed)
             // scan selection
             int pi0 = sel[0], pi1 = sel[1], pi2 = sel[2];
 
+#if POSEIDON_USE_RUST
+            const prs_vec3 corners[3] = {Rust::Same(shape->Pos(pi0)), Rust::Same(shape->Pos(pi1)),
+                                         Rust::Same(shape->Pos(pi2))};
+            const prs_transform frame = prs_proxy_frame(corners);
+            Matrix4 trans = *reinterpret_cast<const Matrix4*>(&frame);
+#else
             const V3* p0 = &shape->Pos(pi0);
             const V3* p1 = &shape->Pos(pi1);
             const V3* p2 = &shape->Pos(pi2);
@@ -961,6 +1056,7 @@ void LODShape::Load(QIStream& f, bool reversed)
             Matrix4 trans;
             trans.SetPosition(*p0);
             trans.SetDirectionAndUp((*p1 - *p0), (*p2 - *p0));
+#endif
             LODShapeWithShadow* pshape = obj->obj->GetShape();
             if (pshape)
             {
@@ -1009,6 +1105,15 @@ void LODShape::Load(QIStream& f, bool reversed)
     // map type
     {
         const char* mapType = PropertyValue("map");
+#if POSEIDON_USE_RUST
+        const int type = *mapType ? prs_map_type(mapType, strlen(mapType)) : MapHide;
+        if (type < 0)
+        {
+            RptF("%s: Unknown map type %s", (const char*)_name, mapType);
+        }
+        _mapType = type < 0 ? MapHide : static_cast<MapType>(type);
+    }
+#else
         if (!*mapType)
         {
             // LOG_DEBUG(Graphics, "{}: No map type {}",(const char *)(const char *)_name,mapType);
@@ -1116,6 +1221,7 @@ void LODShape::Load(QIStream& f, bool reversed)
             _mapType = MapHide;
         }
     }
+#endif
     // move (0,0,0) to the geometry center
     {
         const char* autoCenter = PropertyValue("autocenter");
@@ -1132,6 +1238,12 @@ void LODShape::Load(QIStream& f, bool reversed)
         }
     }
     // autodetect if animation should be allowed
+#if POSEIDON_USE_RUST
+    if (prs_needs_animation(_orHints, _andHints))
+    {
+        _allowAnimation = true;
+    }
+#else
     if (_orHints & (ClipLandMask | ClipDecalMask))
     {
         _allowAnimation = true;
@@ -1149,6 +1261,7 @@ void LODShape::Load(QIStream& f, bool reversed)
                 break;
         }
     }
+#endif
 
     {
         const char* animated = PropertyValue("animated");
@@ -1199,6 +1312,13 @@ void LODShape::Load(QIStream& f, bool reversed)
         float size = BoundingSphere();
         Shape* view = ViewGeometryLevel();
         int viewComplexity = view ? view->NFaces() : 0;
+#if POSEIDON_USE_RUST
+        const char* expCanOcclude = PropertyValue("canocclude");
+        const char* expCanBeOccluded = PropertyValue("canbeoccluded");
+        const prs_occlusion_rules rules = {
+            size, complexity, viewComplexity, *expCanOcclude != 0, atoi(expCanOcclude) != 0, *expCanBeOccluded != 0};
+        prs_occlusion(&rules, &_canOcclude, &_canBeOccluded);
+#else
         // check size and complexity
         // large or simple objects may occlude
         if (viewComplexity <= 0)
@@ -1233,6 +1353,7 @@ void LODShape::Load(QIStream& f, bool reversed)
         {
             _canBeOccluded = atoi(expCanOcclude) != 0;
         }
+#endif
     }
 
     if (GUseFileBanks && !CheckLegalCreator())
@@ -1519,6 +1640,72 @@ const RStringB& LODShape::PropertyValue(const char* name) const
     return level->PropertyValue(name);
 }
 
+#if POSEIDON_USE_RUST
+
+// The decals are needed only to avoid them.
+static prs_levels Levels(const Ref<Shape>* shapes, const float* resolutions, int count, bool noDecal = false)
+{
+    prs_levels levels = {resolutions, reinterpret_cast<const void* const*>(shapes), count, 0};
+    for (int i = 0; noDecal && i < count; i++)
+    {
+        if (shapes[i] && (shapes[i]->GetAndHints() & ClipDecalMask) != ClipDecalNone)
+        {
+            levels.decals |= 1u << i;
+        }
+    }
+    return levels;
+}
+
+int LODShape::FindLevel(float resolution, bool noDecal) const
+{
+    PoseidonAssert(_nLods >= 1);
+    const prs_levels levels = Levels(_lods, _resolutions, _nLods, noDecal);
+    return prs_levels_find(&levels, resolution);
+}
+
+bool LODShape::IsSpecLevel(int level, float spec) const
+{
+    const prs_levels levels = Levels(_lods, _resolutions, MAX_LOD_LEVELS);
+    return prs_levels_is_special(&levels, level, spec);
+}
+
+int LODShape::FindSpecLevel(float spec) const
+{
+    const prs_levels levels = Levels(_lods, _resolutions, _nLods);
+    return prs_levels_find_special(&levels, spec);
+}
+
+int LODShape::FindSqrtLevel(float resolution2, bool noDecal) const
+{
+    PoseidonAssert(_nLods >= 1);
+    const prs_levels levels = Levels(_lods, _resolutions, _nLods, noDecal);
+    return prs_levels_find_by_square(&levels, resolution2);
+}
+
+int LODShape::FindNearestWithoutProperty(int i, const char* property) const
+{
+    if (i == LOD_INVISIBLE)
+    {
+        return i;
+    }
+    PoseidonAssert(i < _nLods);
+    PoseidonAssert(i >= 0);
+    struct Question
+    {
+        const Ref<Shape>* shapes;
+        const char* property;
+    } const question = {_lods, property};
+    const auto hasProperty = [](const void* context, int32_t level)
+    {
+        const Question& question = *static_cast<const Question*>(context);
+        return question.shapes[level]->FindProperty(question.property) >= 0;
+    };
+    const prs_levels levels = Levels(_lods, _resolutions, _nLods);
+    return prs_levels_nearest_without(&levels, i, hasProperty, &question);
+}
+
+#else
+
 int LODShape::FindLevel(float resolution, bool noDecal) const
 {
     // find first suitable LOD level
@@ -1641,6 +1828,8 @@ int LODShape::FindNearestWithoutProperty(int i, const char* property) const
     return i;
 }
 
+#endif
+
 int Shape::PointIndex(const char* name) const
 {
     int index = FindNamedSel(name);
@@ -1735,6 +1924,12 @@ void LODShape::ScanProxies(bool modifyFaces)
             obj->name = shapeName;
             obj->id = id;
             int pi0 = sel[0], pi1 = sel[1], pi2 = sel[2];
+#if POSEIDON_USE_RUST
+            const prs_vec3 corners[3] = {Rust::Same(shape->Pos(pi0)), Rust::Same(shape->Pos(pi1)),
+                                         Rust::Same(shape->Pos(pi2))};
+            const prs_transform frame = prs_proxy_frame(corners);
+            Matrix4 trans = *reinterpret_cast<const Matrix4*>(&frame);
+#else
             const V3* p0 = &shape->Pos(pi0);
             const V3* p1 = &shape->Pos(pi1);
             const V3* p2 = &shape->Pos(pi2);
@@ -1759,6 +1954,7 @@ void LODShape::ScanProxies(bool modifyFaces)
             Matrix4 trans;
             trans.SetPosition(*p0);
             trans.SetDirectionAndUp((*p1 - *p0), (*p2 - *p0));
+#endif
             LODShapeWithShadow* pshape = obj->obj->GetShape();
             if (pshape)
                 trans.SetPosition(trans.FastTransform(pshape->BoundingCenter()));
@@ -1920,6 +2116,44 @@ void LODShape::RescanSpecial()
     }
 }
 
+#if POSEIDON_USE_RUST
+
+void LODShape::ScanShapes()
+{
+    int32_t levels[12];
+    prs_levels_special(_resolutions, _nLods, levels);
+    // geometry is made alpha transparent
+    const int geometry = levels[0], geometryView = levels[6], geometryFire = levels[7];
+    for (const int level : {geometry, geometryView, geometryFire})
+    {
+        if (level >= 0)
+        {
+            _lods[level]->OrSpecial(IsAlpha | IsAlphaFog | IsColored);
+        }
+    }
+    const auto says = [&](const char* property)
+    { return geometry >= 0 && atoi(_lods[geometry]->PropertyValue(property)) > 0; };
+    prs_levels_fill_in(levels, says("viewgeometry"), says("firegeometry"));
+    signed char* const members[] = {&_geometry,
+                                    &_memory,
+                                    &_landContact,
+                                    &_roadway,
+                                    &_paths,
+                                    &_hitpoints,
+                                    &_geometryView,
+                                    &_geometryFire,
+                                    &_geometryViewPilot,
+                                    &_geometryViewGunner,
+                                    &_geometryViewCommander,
+                                    &_geometryViewCargo};
+    for (int i = 0; i < 12; i++)
+    {
+        *members[i] = static_cast<signed char>(levels[i]);
+    }
+}
+
+#else
+
 void LODShape::ScanShapes()
 {
     _geometry = -1;
@@ -2038,6 +2272,8 @@ void LODShape::ScanShapes()
         }
     }
 }
+
+#endif
 
 void LODShape::AddShape(Shape* shape, float resolution)
 {

@@ -22,11 +22,19 @@ pub const DECAL_MASK: u32 = 0x3000;
 pub const DECAL: u32 = 0x1000;
 pub const DECAL_VERTICAL: u32 = 0x2000;
 
+pub const FOG_MASK: u32 = 0xc000;
+pub const FOG_DISABLE: u32 = 0x4000;
+pub const FOG_SKY: u32 = 0x8000;
+
 pub const LIGHT_MASK: u32 = 0xf_0000;
+pub const LIGHT_SKY: u32 = 0x1_0000;
+pub const LIGHT_CLOUD: u32 = 0x2_0000;
 pub const LIGHT_SUN: u32 = 0x3_0000;
 pub const LIGHT_SUN_HALO: u32 = 0x4_0000;
 pub const LIGHT_MOON: u32 = 0x5_0000;
 pub const LIGHT_MOON_HALO: u32 = 0x6_0000;
+pub const LIGHT_STARS: u32 = 0x7_0000;
+pub const LIGHT_LINE: u32 = 0x8_0000;
 
 /// The material, or the brightness of a star.
 pub const USER_MASK: u32 = 0xff0_0000;

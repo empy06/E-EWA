@@ -15,6 +15,7 @@ pub mod window;
 pub mod detail;
 pub mod light;
 pub mod mesh;
+pub mod shape;
 pub mod transform;
 
 // Pictures and text (G4).
