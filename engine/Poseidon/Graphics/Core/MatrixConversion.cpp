@@ -2,6 +2,9 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
@@ -53,6 +56,24 @@ void ConvertMatrixTransposed(GfxMatrix& mat, Matrix4Val src)
     mat._44 = 1;
 }
 
+#if POSEIDON_USE_RUST
+
+void ConvertProjectionMatrix(GfxMatrix& mat, Matrix4Val src, float zBias)
+{
+    // Only a bias needs to know about the graphics card, and without one there may not be an engine yet.
+    const bool wBuffer = zBias > 0 && GEngine->GetTL() && GEngine->HasWBuffer() && GEngine->IsWBuffer();
+    const Vector3 axes[4] = {src.DirectionAside(), src.DirectionUp(), src.Direction(), src.Position()};
+    float matrix[12];
+    for (int i = 0; i < 12; i++)
+    {
+        matrix[i] = axes[i / 3][i % 3];
+    }
+    static_assert(sizeof(mat.m) == 16 * sizeof(float));
+    prs_matrix_projection(matrix, zBias, wBuffer, mat.m[0]);
+}
+
+#else
+
 void ConvertProjectionMatrix(GfxMatrix& mat, Matrix4Val src, float zBias)
 {
     mat._11 = src(0, 0);
@@ -103,5 +124,7 @@ void ConvertProjectionMatrix(GfxMatrix& mat, Matrix4Val src, float zBias)
     mat._43 = d;
     mat._44 = 0;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace Poseidon

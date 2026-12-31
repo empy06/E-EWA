@@ -1,9 +1,34 @@
 #include <Poseidon/Graphics/Shared/WindowPlacement.hpp>
 
 #include <algorithm>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+WindowPlacement ResolveWindowPlacement(const DisplayPlacementInput& cfg, int desktopW, int desktopH, int desktopRefresh)
+{
+    static_assert(WindowPlacement::kCentered == INT32_MIN && static_cast<int>(WindowMode::Fullscreen) == 0 &&
+                  static_cast<int>(WindowMode::Borderless) == 1 && static_cast<int>(WindowMode::Windowed) == 2);
+    const int32_t wanted[3] = {cfg.width, cfg.height, cfg.refresh};
+    const int32_t desktop[3] = {desktopW, desktopH, desktopRefresh};
+    const prs_window_placement placed =
+        prs_window_place(cfg.displayMode.data(), cfg.displayMode.size(), wanted, desktop);
+    WindowPlacement p;
+    p.mode = static_cast<WindowMode>(placed.mode);
+    p.width = placed.width;
+    p.height = placed.height;
+    p.posX = placed.x;
+    p.posY = placed.y;
+    p.refreshHz = placed.refresh;
+    return p;
+}
+
+#else
 
 namespace
 {
@@ -84,5 +109,7 @@ WindowPlacement ResolveWindowPlacement(const DisplayPlacementInput& cfg, int des
     p.refreshHz = desktopRefresh;
     return p;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace Poseidon

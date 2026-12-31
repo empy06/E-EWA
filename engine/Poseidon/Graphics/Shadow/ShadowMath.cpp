@@ -3,8 +3,61 @@
 #include <algorithm>
 #include <cmath>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+
+#include <cstddef>
+#include <cstring>
+#include <type_traits>
+#endif
+
 namespace Poseidon::shadow
 {
+
+#if POSEIDON_USE_RUST
+
+// Rust has all of this file. Here it does what the game asks for; the small functions stay in C++ for their
+// callers, and so do those that only the unit tests call.
+namespace
+{
+// The structure of the same meaning on the other side.
+template <class To, class From>
+To Same(const From& from)
+{
+    static_assert(sizeof(To) == sizeof(From));
+    static_assert(std::is_trivially_copyable_v<To> && std::is_trivially_copyable_v<From>);
+    To to;
+    memcpy(&to, &from, sizeof(to));
+    return to;
+}
+
+static_assert(offsetof(CascadeBuildParams, sunDir) == offsetof(prs_cascade_params, sun_dir));
+static_assert(offsetof(CascadeBuildParams, count) == offsetof(prs_cascade_params, count));
+static_assert(offsetof(CascadeBuildParams, resolution) == offsetof(prs_cascade_params, resolution));
+static_assert(offsetof(CascadeBuildParams, omniCount) == offsetof(prs_cascade_params, omni_count));
+static_assert(offsetof(CascadeSet, camRelVP) == offsetof(prs_cascade_set, cam_rel_vp));
+static_assert(offsetof(CascadeSet, splitViewDist) == offsetof(prs_cascade_set, split_view_dist));
+static_assert(offsetof(CascadeSet, omniRadius) == offsetof(prs_cascade_set, omni_radius));
+static_assert(sizeof(Vec3) == sizeof(prs_vec3) && sizeof(Tri) == sizeof(prs_tri));
+
+prs_vec3 ToRust(const Vec3& v)
+{
+    return Same<prs_vec3>(v);
+}
+
+prs_mat4 ToRust(const Mat4& m)
+{
+    return Same<prs_mat4>(m);
+}
+
+CascadeSet BuildCascades(const CascadeBuildParams& p, bool tiered)
+{
+    const auto params = Same<prs_cascade_params>(p);
+    return Same<CascadeSet>(prs_shadow_cascades(&params, tiered));
+}
+} // namespace
+
+#endif
 
 float Dot(const Vec3& a, const Vec3& b)
 {
@@ -241,6 +294,32 @@ std::array<Vec3, 8> SliceFrustum(const std::array<Vec3, 8>& corners, float t0, f
     return out;
 }
 
+#if POSEIDON_USE_RUST
+
+Mat4 LightView(const Vec3& sunDir, const Vec3& up)
+{
+    return Same<Mat4>(prs_shadow_light_view(ToRust(sunDir), ToRust(up)));
+}
+
+OrthoFit FitOrtho(const Mat4& lightView, const Vec3* pts, int count)
+{
+    const prs_mat4 view = ToRust(lightView);
+    return Same<OrthoFit>(prs_shadow_fit_ortho(&view, reinterpret_cast<const prs_vec3*>(pts), count));
+}
+
+OrthoFit SnapToTexelGrid(const OrthoFit& fit, int resolution)
+{
+    const auto from = Same<prs_ortho_fit>(fit);
+    return Same<OrthoFit>(prs_shadow_snap(&from, resolution));
+}
+
+Bias ShadowBias(const Vec3& normal, const Vec3& lightDir, float texelWorldSize)
+{
+    return Same<Bias>(prs_shadow_bias(ToRust(normal), ToRust(lightDir), texelWorldSize));
+}
+
+#else
+
 Mat4 LightView(const Vec3& sunDir, const Vec3& up)
 {
     Vec3 dir = Normalize(sunDir);
@@ -349,6 +428,8 @@ Bias ShadowBias(const Vec3& normal, const Vec3& lightDir, float texelWorldSize)
     return {depthBias, normalOffset};
 }
 
+#endif // POSEIDON_USE_RUST
+
 ShadowUV WorldToShadowUV(const Mat4& lightVP, const Vec3& p)
 {
     Vec4 clip = Transform(lightVP, {p.x, p.y, p.z, 1.0f});
@@ -369,6 +450,32 @@ Vec3 ShadowUVToWorld(const Mat4& invLightVP, float u, float v, float depth)
 {
     return TransformPoint(invLightVP, {u * 2.0f - 1.0f, v * 2.0f - 1.0f, depth});
 }
+
+#if POSEIDON_USE_RUST
+
+float SampleShadow(const DepthMap& map, const Mat4& lightVP, const Vec3& worldP, float depthBias, int pcfRadius)
+{
+    const prs_mat4 light = ToRust(lightVP);
+    return prs_shadow_sample(map.depth.data(), map.depth.size(), map.w, map.h, &light, ToRust(worldP), depthBias,
+                             pcfRadius);
+}
+
+DepthMap CpuRasterDepth(const Tri* tris, int count, const Mat4& lightVP, int resolution)
+{
+    DepthMap map;
+    if (resolution <= 0)
+    {
+        return map;
+    }
+    map.w = resolution;
+    map.h = resolution;
+    map.depth.assign(static_cast<size_t>(resolution) * resolution, 1.0f);
+    const prs_mat4 light = ToRust(lightVP);
+    prs_shadow_raster(reinterpret_cast<const prs_tri*>(tris), count, &light, resolution, map.depth.data());
+    return map;
+}
+
+#else
 
 float SampleShadow(const DepthMap& map, const Mat4& lightVP, const Vec3& worldP, float depthBias, int pcfRadius)
 {
@@ -495,6 +602,8 @@ DepthMap CpuRasterDepth(const Tri* tris, int count, const Mat4& lightVP, int res
     }
     return map;
 }
+
+#endif // POSEIDON_USE_RUST
 
 BoundingSphere FrustumBoundingSphere(const std::array<Vec3, 8>& corners)
 {
@@ -667,6 +776,15 @@ float ShadowFarFade(float eyeDepth, float lastSplit, float fadeRange)
     return f;
 }
 
+#if POSEIDON_USE_RUST
+
+CascadeSet BuildShadowCascades(const CascadeBuildParams& p)
+{
+    return BuildCascades(p, false);
+}
+
+#else
+
 CascadeSet BuildShadowCascades(const CascadeBuildParams& p)
 {
     CascadeSet cs;
@@ -703,6 +821,8 @@ CascadeSet BuildShadowCascades(const CascadeBuildParams& p)
     return cs;
 }
 
+#endif // POSEIDON_USE_RUST
+
 Mat4 OmniSphereLightVP(const Vec3& camPos, float radius, const Vec3& sunDir, const Vec3& up, int resolution, float zPad)
 {
     // Identical world-anchored snap to CascadeLightVPStable, but the bounded region
@@ -733,6 +853,15 @@ Mat4 OmniSphereLightVP(const Vec3& camPos, float radius, const Vec3& sunDir, con
     float zMax = lc.z + r + std::max(0.0f, zPad);
     return Mul(Ortho(minX, maxX, minY, maxY, -zMax, -zMin), lv);
 }
+
+#if POSEIDON_USE_RUST
+
+CascadeSet BuildShadowCascadesTiered(const CascadeBuildParams& p)
+{
+    return BuildCascades(p, true);
+}
+
+#else
 
 CascadeSet BuildShadowCascadesTiered(const CascadeBuildParams& p)
 {
@@ -806,6 +935,8 @@ CascadeSet BuildShadowCascadesTiered(const CascadeBuildParams& p)
     }
     return cs;
 }
+
+#endif // POSEIDON_USE_RUST
 
 int SelectShadowTier(float dist3D, float eyeDepth, const float* omniRadius, int omniCount, const float* splitViewDist,
                      int count)

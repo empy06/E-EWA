@@ -5,12 +5,53 @@
 
 #include <sstream>
 #include <stddef.h>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+
+#include <cstring>
+#endif
 
 namespace Poseidon
 {
 
 namespace render::frame
 {
+
+#if POSEIDON_USE_RUST
+
+static_assert(sizeof(Draw) == 124 && offsetof(Draw, world) == 16 && offsetof(Draw, mesh) == 80 &&
+              offsetof(Draw, indexBegin) == 100 && offsetof(Draw, indexCount) == 104 &&
+              offsetof(Draw, textures) == 108);
+static_assert(sizeof(MeshHandle) == 20 && offsetof(MeshHandle, vbo) == 4 && offsetof(MeshHandle, ibo) == 12 &&
+              offsetof(BufferHandle, usage) == 4);
+static_assert(offsetof(CameraView, projection) == 64 && offsetof(CameraView, viewport) == 128 &&
+              offsetof(CameraView, nearPlane) == 144 && offsetof(CameraView, worldBottom) == 164);
+
+ValidationResult ValidateFrame(const Frame& f)
+{
+    std::vector<prs_frame_pass> passes;
+    passes.reserve(f.passes.size());
+    for (const Pass& p : f.passes)
+        passes.push_back({static_cast<std::uint8_t>(p.kind), p.clearColor, {p.draws.data(), p.draws.size()}});
+
+    prs_frame frame;
+    static_assert(sizeof(frame.camera) == sizeof(f.camera));
+    memcpy(frame.camera, &f.camera, sizeof(frame.camera));
+    frame.new_debug_errors = f.newDebugErrors;
+    frame.last_debug_message = f.lastDebugMessage.data();
+    frame.last_debug_message_size = f.lastDebugMessage.size();
+    frame.passes = passes.data();
+    frame.pass_count = passes.size();
+
+    ValidationResult r;
+    prs_frame_validate(
+        &frame, [](void* violations, const char* rule, const char* detail, size_t size)
+        { static_cast<std::vector<Violation>*>(violations)->push_back({rule, std::string(detail, size)}); },
+        &r.violations);
+    return r;
+}
+
+#else
 
 namespace
 {
@@ -201,6 +242,8 @@ ValidationResult ValidateFrame(const Frame& f)
     check_I34_world_rect_no_stretch(f, r);
     return r;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace render::frame
 

@@ -1,10 +1,57 @@
 #include <Poseidon/Graphics/Rendering/Frame/RuntimeChecks.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
 
 namespace render::frame
 {
+
+#if POSEIDON_USE_RUST
+
+namespace
+{
+void Report(void* violation, const char* rule, const char* detail, size_t size)
+{
+    static_cast<std::optional<RuntimeViolation>*>(violation)->emplace(
+        RuntimeViolation{rule, std::string(detail, size)});
+}
+} // namespace
+
+std::optional<RuntimeViolation> DetectBlackFrame(bool had3DContent, const std::uint8_t centerPixelRGB[3], int threshold)
+{
+    std::optional<RuntimeViolation> v;
+    prs_frame_detect_black(had3DContent, centerPixelRGB, threshold, Report, &v);
+    return v;
+}
+
+std::optional<RuntimeViolation> DetectMissingMeshHandles(unsigned int tlDrawCount, unsigned int tlDrawsWithZeroVao)
+{
+    std::optional<RuntimeViolation> v;
+    prs_frame_detect_missing_meshes(tlDrawCount, tlDrawsWithZeroVao, Report, &v);
+    return v;
+}
+
+std::optional<RuntimeViolation> DetectViewportMismatch(int expectedX, int expectedY, int expectedW, int expectedH,
+                                                       const int liveRect[4], int tolerancePx)
+{
+    const int expected[4] = {expectedX, expectedY, expectedW, expectedH};
+    std::optional<RuntimeViolation> v;
+    prs_frame_detect_viewport_mismatch(expected, liveRect, tolerancePx, Report, &v);
+    return v;
+}
+
+std::optional<RuntimeViolation> DetectBindCacheDivergence(int unit, unsigned int cachedHandle,
+                                                          unsigned int liveGLHandle)
+{
+    std::optional<RuntimeViolation> v;
+    prs_frame_detect_bind_divergence(unit, cachedHandle, liveGLHandle, Report, &v);
+    return v;
+}
+
+#else
 
 std::optional<RuntimeViolation> DetectBlackFrame(bool had3DContent, const std::uint8_t centerPixelRGB[3], int threshold)
 {
@@ -65,6 +112,8 @@ std::optional<RuntimeViolation> DetectBindCacheDivergence(int unit, unsigned int
                " but GL has " + std::to_string(liveGLHandle) + " (deleted/recycled handle or bind outside the cache)";
     return v;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace render::frame
 
