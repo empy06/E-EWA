@@ -292,15 +292,14 @@ void Shape::Merge(const Shape* with, const Matrix4& transform)
         other.flags = with->_clip.Data();
         const auto add = [](void* context, const prs_vertex* from)
         {
-            Shape& shape = *static_cast<Shape*>(context);
-            const int vertex = shape.AddVertexFast(Rust::Same(from->position), Rust::Same(from->normal), from->flags,
-                                                   from->uv.u, from->uv.v);
-            // no vertex information possible on merged shapes
-            shape._vertexToPoint.Access(vertex);
+            static_cast<Shape*>(context)->AddVertexFast(Rust::Same(from->position), Rust::Same(from->normal),
+                                                        from->flags, from->uv.u, from->uv.v);
         };
         prs_shape_merge_vertices(&own, &other, Rust::Same(&transform), pointWithToThis.Data(), add, this);
         for (int i = 0; i < pointWithToThis.Size(); i++)
         {
+            // no vertex information possible on merged shapes; there may have been none before
+            _vertexToPoint.Access(pointWithToThis[i]);
             _vertexToPoint[pointWithToThis[i]] = -1;
         }
         const int offsetDiff = OffsetDiff(EndFaces(), BeginFaces());

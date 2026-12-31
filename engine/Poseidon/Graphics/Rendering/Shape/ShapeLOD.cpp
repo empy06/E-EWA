@@ -493,8 +493,8 @@ void LODShape::CalculateMass()
 #if POSEIDON_USE_RUST
     static_assert(sizeof(_invInertia) == sizeof(prs_mass::inv_inertia));
     prs_mass result;
-    prs_shape_mass(Rust::Same(shape->_pos.Data()), shape->_pos.Size(), shape->_pointToVertex.Data(), _massArray.Data(),
-                   shape->_pointToVertex.Size(), &result);
+    prs_shape_mass(Rust::Same(shape->_pos.Data()), shape->_pos.Size(), shape->_pointToVertex.Data(),
+                   shape->_pointToVertex.Size(), _massArray.Data(), _massArray.Size(), &result);
     _mass = result.mass;
     _invMass = result.inv_mass;
     _centerOfMass = Rust::Same(result.center);

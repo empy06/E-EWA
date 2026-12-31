@@ -365,10 +365,19 @@ fn merge(script: &mut Script, out: &mut Dump) {
     other.recalculate_areas();
     let special = special(script);
     surface::change_flags(&mut other.faces.as_faces_mut(), 0, special);
+    let without_points = script.choice(3) == 0;
+    if without_points {
+        model.points.clear();
+    }
     let to_own = if script.flag() {
         let (own, other) = (&model.table, &mut other.table);
-        for i in (0..own.positions.len().min(other.positions.len())).step_by(2) {
-            let mut offset = |unit| Vector3::new(script.choice(8) as f32 * unit, 0.0, 0.0);
+        let all = script.choice(3) == 0;
+        let step = if all { 1 } else { 2 };
+        for i in (0..own.positions.len().min(other.positions.len())).step_by(step) {
+            let mut offset = |unit| {
+                let x = if all { 0.0 } else { script.choice(8) as f32 * unit };
+                Vector3::new(x, 0.0, 0.0)
+            };
             other.positions[i] = own.positions[i] + offset(1e-3);
             other.normals[i] = own.normals[i] + offset(1e-2);
             other.uvs[i] = own.uvs[i];
@@ -381,9 +390,10 @@ fn merge(script: &mut Script, out: &mut Dump) {
 
     let merged = merge::merge_vertices(model.table.view(), other.table.view(), &to_own);
     merged.new.iter().for_each(|&vertex| model.table.push(vertex));
-    model.points.resize(model.table.positions.len(), -1);
     for &number in &merged.numbers {
-        model.points[number as usize] = -1;
+        let place = number as usize;
+        model.points.resize(model.points.len().max(place + 1), -1);
+        model.points[place] = -1;
     }
     merge::renumber(&mut other.faces.as_faces_mut(), &merged.numbers);
     let offset = model.faces.words().len();
@@ -403,6 +413,10 @@ fn merge(script: &mut Script, out: &mut Dump) {
         }
     }
     out.int("all", special);
+    if without_points {
+        out.int("points", model.points.len() as i64);
+        model.points.clear();
+    }
     model.dump(out);
     dump_sections(out, &sections);
     for (&texture, &area) in model.textures.iter().zip(&model.areas) {

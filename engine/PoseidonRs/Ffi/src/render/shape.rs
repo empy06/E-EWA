@@ -559,19 +559,24 @@ pub extern "C" fn prs_box_move_to_center(corners: &[Vector3; 2], is_on_ground: b
 
 /// # Safety
 /// `points` must be null or readable for `point_count` points, and `vertices` and `masses` for
-/// `count` numbers.
+/// `vertex_count` and `mass_count` numbers.
 #[no_mangle]
 pub unsafe extern "C" fn prs_shape_mass(
     points: *const Vector3,
     point_count: i32,
     vertices: *const i16,
+    vertex_count: i32,
     masses: *const f32,
-    count: i32,
+    mass_count: i32,
     result: &mut body::Mass,
 ) {
     // SAFETY: promised by the caller.
     let (points, vertices, masses) = unsafe {
-        (elements(points, point_count), elements(vertices, count), elements(masses, count))
+        (
+            elements(points, point_count),
+            elements(vertices, vertex_count),
+            elements(masses, mass_count),
+        )
     };
     *result = body::mass(points, vertices, masses);
 }

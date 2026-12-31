@@ -192,13 +192,21 @@ static void Merge(Script& script, Dump& out)
     other.RecalculateAreas();
     const int special = Oracle::Special(script);
     other.SetSpecial(special);
+    // As in shapes that are made and not loaded. Entries of vertices that are not merged stay undefined then.
+    auto& points = shape.*Get(Oracle::ShapePoints{});
+    const bool withoutPoints = script.Choice(3) == 0;
+    if (withoutPoints)
+    {
+        points.Clear();
+    }
     if (script.Flag())
     {
-        // Some vertices of both are almost the same.
-        for (int i = 0; i < std::min(shape.NVertex(), other.NVertex()); i += 2)
+        // Some vertices of both are almost the same, or all are the same.
+        const bool all = script.Choice(3) == 0;
+        for (int i = 0; i < std::min(shape.NVertex(), other.NVertex()); i += all ? 1 : 2)
         {
-            other.SetPos(i) = shape.Pos(i) + Vector3(script.Choice(8) * 1e-3f, 0, 0);
-            other.SetNorm(i) = shape.Norm(i) + Vector3(script.Choice(8) * 1e-2f, 0, 0);
+            other.SetPos(i) = shape.Pos(i) + Vector3(all ? 0 : script.Choice(8) * 1e-3f, 0, 0);
+            other.SetNorm(i) = shape.Norm(i) + Vector3(all ? 0 : script.Choice(8) * 1e-2f, 0, 0);
             other.SetUV(i, shape.U(i), shape.V(i));
             other.SetClip(i, shape.Clip(i));
         }
@@ -209,6 +217,11 @@ static void Merge(Script& script, Dump& out)
         shape.Merge(&other, Oracle::Transform(script));
     }
     out.Int("all", static_cast<uint32_t>(shape.Special()));
+    if (withoutPoints)
+    {
+        out.Int("points", points.Size());
+        points.Clear();
+    }
     Oracle::DumpShape(out, shape);
     Oracle::DumpSections(out, shape);
     for (int i = 0; i < shape.NTextures(); i++)

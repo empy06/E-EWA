@@ -594,9 +594,9 @@ extern "C"
         prs_vec3 inv_inertia[3];
     } prs_mass;
 
-    /* The masses are at the vertices. */
-    void prs_shape_mass(const prs_vec3* points, int32_t point_count, const int16_t* vertices, const float* masses,
-                        int32_t count, prs_mass* result);
+    /* The masses are at the vertices. Vertices without one count as 0. */
+    void prs_shape_mass(const prs_vec3* points, int32_t point_count, const int16_t* vertices, int32_t vertex_count,
+                        const float* masses, int32_t mass_count, prs_mass* result);
     prs_transform prs_proxy_frame(const prs_vec3 corners[3]);
 
     void prs_armor(float armor, float* inverse, float* logarithm);
