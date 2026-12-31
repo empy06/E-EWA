@@ -49,7 +49,7 @@ Found by following who includes and calls what, starting at the game, the server
   version of each in `NetTransportNet.cpp`, so **these tests say nothing about the game**, and a fix in a helper does
   not reach it. N3 ports what is in `NetTransportNet.cpp`.
 - Half of `NetworkMissionTransfer.hpp` and a few functions elsewhere (1,000), also for tests only.
-- `QIHTTPStream` (600), `RandomJames` (240) and `VonTransport` (190) have no users.
+- `RandomJames` (240) and `VonTransport` (190) have no users.
 - `Security/Serial`, a check of old CD keys. Player numbers come from `MultiplayerAuth` (N4).
 
 They stay as they are; deleting them is for when the C++ goes.
