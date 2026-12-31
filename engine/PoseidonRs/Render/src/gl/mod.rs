@@ -3,6 +3,8 @@
 mod bind;
 pub mod buffer;
 pub mod names;
+pub mod shader;
+pub mod texture;
 
 #[cfg(test)]
 pub(crate) mod fake;
@@ -15,12 +17,19 @@ pub use bind::{BindCounts, Bindings};
 /// Everything the backend keeps. There is one, which C++ makes with the first call and never frees.
 pub struct Backend {
     pub device: Device,
+    pub textures: texture::Textures,
+    pub shaders: shader::Shaders,
     pub buffers: buffer::Buffers,
 }
 
 impl Backend {
     pub fn new(device: Device) -> Self {
-        Self { device, buffers: buffer::Buffers::default() }
+        Self {
+            device,
+            textures: Default::default(),
+            shaders: Default::default(),
+            buffers: Default::default(),
+        }
     }
 }
 
@@ -284,7 +293,7 @@ pub trait Gl {
     /// Rows are aligned to 4 bytes.
     fn read_pixels(&self, at: [i32; 2], size: [i32; 2], format: u32, kind: u32, pixels: &mut [u8]);
 
-    fn shader_source(&self, shader: u32, text: &str);
+    fn shader_source(&self, shader: u32, text: &[u8]);
     fn get_shader_iv(&self, shader: u32, what: u32) -> i32;
     /// At most `size` bytes, counting a 0 at the end.
     fn get_shader_info_log(&self, shader: u32, size: usize) -> String;
@@ -305,7 +314,8 @@ pub trait Gl {
     }
     /// `otherwise` if OpenGL writes nothing.
     fn get_float(&self, what: u32, otherwise: f32) -> f32;
-    fn get_string_i(&self, what: u32, index: u32) -> Vec<u8>;
+    /// Whether an extension of the driver has this name.
+    fn is_extension(&self, index: u32, name: &[u8]) -> bool;
 
     /// Does nothing if the driver has no debug groups; so does `pop_debug_group`.
     fn push_debug_group(&self, source: u32, id: u32, text: &str);

@@ -94,7 +94,7 @@ struct Map {
 fn compile(device: &Device, kind: u32, text: &str) -> Option<u32> {
     let gl = &device.gl;
     let shader = gl.create_shader(kind);
-    gl.shader_source(shader, text);
+    gl.shader_source(shader, text.as_bytes());
     gl.compile_shader(shader);
     if gl.get_shader_iv(shader, names::COMPILE_STATUS) != 0 {
         return Some(shader);

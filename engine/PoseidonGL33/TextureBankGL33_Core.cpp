@@ -12,6 +12,41 @@
 
 extern int MipmapSizeGL33(PacFormat format, int w, int h);
 
+#if POSEIDON_USE_RUST
+
+#include <PoseidonGL33/RustTextures.hpp>
+
+TextBankGL33::TextBankGL33(EngineGL33*)
+{
+    prs_gl33_textures_start(RustGL33());
+
+    // Surface texture residency in the memory-budget panel. Observability only — no Free hook (see header).
+    _memProbe.Register(
+        "Textures", 0.5f, [] { return (size_t)prs_gl33_textures_memory(RustGL33()).allocated; },
+        [] { return (size_t)prs_gl33_textures_memory(RustGL33()).budget; }, [this] { return (size_t)_texture.Size(); });
+}
+
+TextBankGL33::~TextBankGL33()
+{
+    UnlockAllTextures();
+    DeleteAllAnimated();
+    _texture.Compact();
+    _texture.Clear();
+    _detail.Free();
+    _waterBump.Free();
+    _specular.Free();
+    _grass.Free();
+    prs_gl33_textures_stop(RustGL33());
+}
+
+bool TextBankGL33::VerifyChecksums()
+{
+    prs_gl33_textures_log(RustGL33());
+    return true;
+}
+
+#else
+
 static const char* FormatNameGL(PacFormat format)
 {
     switch (format)
@@ -93,10 +128,14 @@ TextBankGL33::~TextBankGL33()
     _freeTextures.Clear();
 }
 
+#endif // POSEIDON_USE_RUST
+
 void TextBankGL33::Compact()
 {
     _texture.Compact();
 }
+
+#if !POSEIDON_USE_RUST
 
 void TextBankGL33::StopAll() {}
 
@@ -138,6 +177,8 @@ bool TextBankGL33::VerifyChecksums()
 
     return true;
 }
+
+#endif // !POSEIDON_USE_RUST
 
 int TextBankGL33::Find(RStringB name1, TextureGL33* interpolate)
 {
@@ -261,8 +302,12 @@ Ref<Texture> TextBankGL33::LoadInterpolated(RStringB n1, RStringB n2, float fact
         const float iPolEps = 1.0 / 64;
         if (fabs(t->_iFactor - factor) > iPolEps)
         {
+#if POSEIDON_USE_RUST
+            prs_gl33_texture_release(RustGL33(), t->_texture);
+#else
             t->ReleaseMemory(true);
             t->ReleaseSmall(true);
+#endif
             t->_iFactor = factor;
         }
         return t;
@@ -277,6 +322,15 @@ Ref<Texture> TextBankGL33::LoadInterpolated(RStringB n1, RStringB n2, float fact
     }
     return t.GetRef();
 }
+
+#if POSEIDON_USE_RUST
+
+void TextBankGL33::ReleaseAllTextures()
+{
+    prs_gl33_textures_release_all(RustGL33());
+}
+
+#else
 
 void TextBankGL33::ReleaseAllTextures()
 {
@@ -453,6 +507,8 @@ int TextBankGL33::CreateGPUSurface(SurfaceInfoGL33& surface, const TextureDescGL
     _totalAllocated += surface.SizeUsed();
     return 0;
 }
+
+#endif // POSEIDON_USE_RUST
 
 Texture* TextBankGL33::CreateDynamic(int w, int h, const void* rgba, uint32_t size, bool mipmap)
 {

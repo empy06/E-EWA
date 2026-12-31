@@ -261,6 +261,212 @@ extern "C"
     bool prs_gl33_shadow_map_picture(const prs_gl33* gl, int32_t resolution, int32_t cascades, uint8_t* gray,
                                      size_t size);
 
+    /* --- Textures: TextureGL33*.cpp, TextureBankGL33*.cpp ---
+     *
+     * Formats are numbers of PacFormat. No function here calls back while it uses the backend, so the
+     * callbacks may use it as well. */
+
+    /* The layout of PacLevelMem. */
+    typedef struct prs_gl33_level
+    {
+        int16_t width;
+        int16_t height;
+        int16_t pitch;
+        uint8_t source;
+        uint8_t format;
+        int32_t start;
+    } prs_gl33_level;
+
+    /* How OpenGL is told of a format. Two of them are 0 for a compressed one. */
+    typedef struct prs_gl33_format_t
+    {
+        uint32_t internal;
+        uint32_t format;
+        uint32_t kind;
+        bool is_compressed;
+    } prs_gl33_format_t;
+
+    /* False for a number that is no format. */
+    bool prs_gl33_format(uint8_t format, prs_gl33_format_t* result);
+    uint8_t prs_gl33_upload_format(uint8_t format, bool is_mixed);
+    /* Bytes of a level, and of as many levels, each half as large as the one before. */
+    int32_t prs_gl33_level_size(uint8_t format, int32_t width, int32_t height);
+    int32_t prs_gl33_chain_size(uint8_t format, int32_t width, int32_t height, int32_t count);
+
+    /* The bank. A new one can start without the stop of the one before, whose textures stay valid. */
+    void prs_gl33_textures_start(prs_gl33* gl);
+    void prs_gl33_textures_stop(prs_gl33* gl);
+    void prs_gl33_textures_start_frame(prs_gl33* gl);
+    /* Calls forget with the owner of each texture that was used in this frame or the last one. */
+    void prs_gl33_textures_finish_frame(prs_gl33* gl, void (*forget)(void* owner));
+    void prs_gl33_textures_boost(prs_gl33* gl, int32_t frames);
+    void prs_gl33_textures_delete_released(prs_gl33* gl);
+    void prs_gl33_textures_release_all(prs_gl33* gl);
+    void prs_gl33_textures_log(const prs_gl33* gl);
+
+    typedef struct prs_gl33_memory
+    {
+        int32_t allocated; /* can be less than 0 */
+        int32_t budget;
+    } prs_gl33_memory;
+
+    prs_gl33_memory prs_gl33_textures_memory(const prs_gl33* gl);
+
+    /* A texture is a number, which is valid until it is deleted. */
+    size_t prs_gl33_texture_new(prs_gl33* gl, void* owner);
+    void prs_gl33_texture_delete(prs_gl33* gl, size_t texture);
+    uint32_t prs_gl33_texture_handle(const prs_gl33* gl, size_t texture);
+    int32_t prs_gl33_texture_level_count(const prs_gl33* gl, size_t texture);
+    int32_t prs_gl33_texture_max_size(const prs_gl33* gl, size_t texture);
+    void prs_gl33_texture_set_unlimited(prs_gl33* gl, size_t texture);
+    void prs_gl33_texture_choose_max_size(prs_gl33* gl, size_t texture, const char* name, size_t name_size,
+                                          int32_t for_objects);
+    void prs_gl33_texture_limit_max_size(prs_gl33* gl, size_t texture, int32_t size);
+    /* Writes the format and the pitch of the levels. */
+    void prs_gl33_texture_set_levels(prs_gl33* gl, size_t texture, prs_gl33_level* levels, size_t count, uint8_t source,
+                                     bool is_transparent, const char* name, size_t name_size);
+    void prs_gl33_texture_set_no_levels(prs_gl33* gl, size_t texture);
+    void prs_gl33_texture_set_level_range(prs_gl33* gl, size_t texture, int32_t min, int32_t max);
+    void prs_gl33_texture_set_level_count(prs_gl33* gl, size_t texture, int32_t count, const prs_gl33_level* levels,
+                                          size_t size);
+    /* Forgets what is from the file, or keeps the surfaces for other textures. */
+    void prs_gl33_texture_unload(prs_gl33* gl, size_t texture);
+    void prs_gl33_texture_release(prs_gl33* gl, size_t texture);
+    /* rgba has four bytes for each pixel. Its size is that of the first time. */
+    bool prs_gl33_texture_paint(prs_gl33* gl, size_t texture, int32_t width, int32_t height, const void* rgba,
+                                bool has_levels);
+    void prs_gl33_texture_repaint(prs_gl33* gl, size_t texture, const void* rgba);
+
+    /* Reads a level from the file of a texture, for part 0, or of the one that is mixed in, for part 1.
+     * memory is 0 and large enough for rows of the pitch in level. False if it cannot be read. */
+    typedef bool (*prs_gl33_read)(void* context, int32_t part, int32_t index, const prs_gl33_level* level,
+                                  void* memory);
+
+    typedef struct prs_gl33_use
+    {
+        size_t texture;
+        int32_t level;
+        int32_t top;
+        const prs_gl33_level* levels;
+        size_t level_count;
+        /* The texture that is mixed in, or no levels. */
+        size_t mix;
+        const prs_gl33_level* mix_levels;
+        size_t mix_level_count;
+        float mix_factor;
+        bool has_file;
+        prs_gl33_read read;
+        void (*report)(void* context, const char* text, size_t size); /* a severe error */
+        void* context;
+    } prs_gl33_use;
+
+    typedef struct prs_gl33_used
+    {
+        int32_t level;        /* that can be drawn, or -1 */
+        bool dropped_current; /* textures of the current frame had to go */
+    } prs_gl33_used;
+
+    prs_gl33_used prs_gl33_texture_use(prs_gl33* gl, const prs_gl33_use* use);
+    /* The colour at a place from 0 to 1, as ARGB8888. Reads part 0. */
+    uint32_t prs_gl33_level_pixel(const prs_gl33* gl, const prs_gl33_level* level, float u, float v, prs_gl33_read read,
+                                  void* context, int32_t index);
+
+    /* --- Shaders and their constants: EngineGL33_Shaders.cpp, EngineGL33_Material.cpp ---
+     *
+     * "sun" is where the sun is, for water; null if there is no scene. Setting constants uploads them. */
+
+    /* A Poseidon::FrameState. */
+    typedef struct
+    {
+        float view[4][4], projection[4][4], view_projection[4][4];
+        float camera[3];
+        float viewport[4];
+        float fog[4];
+        float fog_color[4];
+        float sun_direction[4];
+        bool sun_enabled;
+    } prs_gl33_frame;
+
+    typedef struct
+    {
+        prs_transform inverse, projection; /* of the camera */
+        prs_vec3 camera;
+        int32_t width, height;
+        float fog_start, fog_end;
+        prs_color fog_color;
+        prs_vec3 sun_direction;
+        bool sun_enabled;
+    } prs_gl33_view;
+
+    typedef struct
+    {
+        uint32_t texture;
+        int32_t resolution, cascades, spheres;
+        float matrices[4][16];
+        float distances[4];
+        float camera_direction[3];
+        float sun, darkness, fade_range, bias;
+    } prs_gl33_shadow_map;
+
+    typedef struct
+    {
+        prs_color diffuse, ambient; /* of the sun */
+        float night;
+        float camera[3];
+    } prs_gl33_material_light;
+
+    /* What belonged to the last EngineGL33 is forgotten. */
+    void prs_gl33_new_engine(prs_gl33* gl);
+
+    void prs_gl33_set_shader_overrides(prs_gl33* gl, const char* folder, size_t size);
+    void prs_gl33_init_vertex_shaders(prs_gl33* gl);
+    /* The file with the linked programs is in cache_folder, which ends with a separator. */
+    void prs_gl33_init_pixel_shaders(prs_gl33* gl, const char* cache_folder, size_t size, prs_color fog);
+    void prs_gl33_deinit_vertex_shaders(prs_gl33* gl);
+    void prs_gl33_deinit_pixel_shaders(prs_gl33* gl);
+
+    /* A VertexShaderID, which reads this vertex array. */
+    void prs_gl33_select_vertex_shader(prs_gl33* gl, uint8_t shader, uint32_t array, const prs_vec3* sun);
+    /* A PixelShaderID. */
+    void prs_gl33_select_pixel_shader(prs_gl33* gl, uint8_t shader, const prs_vec3* sun);
+    uint8_t prs_gl33_vertex_shader(const prs_gl33* gl);
+
+    void prs_gl33_frame_state(const prs_gl33_view* view, prs_gl33_frame* result);
+
+    void prs_gl33_flush_vertex_constants(prs_gl33* gl);
+    void prs_gl33_flush_pixel_constants(prs_gl33* gl);
+    /* A PSConstants::Slot and four numbers. */
+    void prs_gl33_set_pixel_constant(prs_gl33* gl, size_t slot, const float* values);
+    void prs_gl33_set_fog_color(prs_gl33* gl, prs_color color);
+    void prs_gl33_set_screen_size(prs_gl33* gl, int32_t width, int32_t height);
+    void prs_gl33_set_frame(prs_gl33* gl, const prs_gl33_frame* frame);
+    /* Matrices are 16 numbers. */
+    void prs_gl33_set_projection(prs_gl33* gl, const float* projection);
+    void prs_gl33_set_fog(prs_gl33* gl, const float* fog); /* that of a frame */
+    void prs_gl33_set_world(prs_gl33* gl, const float* matrix);
+    void prs_gl33_set_instances(prs_gl33* gl, const float* matrices, int32_t count);
+    /* EngineGL33::TexGenMode, and the time in seconds. */
+    void prs_gl33_set_tex_gen(prs_gl33* gl, uint8_t mode, float time);
+    void prs_gl33_set_shadow_map(prs_gl33* gl, const prs_gl33_shadow_map* map); /* null: no shadows */
+    void prs_gl33_set_grass(prs_gl33* gl, const float* parameters);             /* four */
+
+    /* What is queued has to be drawn between the two. */
+    bool prs_gl33_night_eye_changes(const prs_gl33* gl, float night);
+    void prs_gl33_set_night_eye(prs_gl33* gl, float night, const prs_vec3* sun);
+
+    /* lamps_key is a number that is the same for the same lamps. */
+    bool prs_gl33_is_material_set(const prs_gl33* gl, const prs_material* material, bool without_sun,
+                                  uint64_t lamps_key);
+    void prs_gl33_set_material(prs_gl33* gl, const prs_material* material, bool without_sun, uint64_t lamps_key,
+                               const prs_lamp* lamps, int32_t count, const prs_gl33_material_light* light,
+                               const prs_vec3* sun);
+    void prs_gl33_forget_material(prs_gl33* gl); /* so that the next one is set in any case */
+    void prs_gl33_start_material(prs_gl33* gl);  /* as if a black one was set */
+
+    /* sampler is that of unit 0. False if nothing was drawn. */
+    bool prs_gl33_apply_gamma(prs_gl33* gl, float gamma, int32_t width, int32_t height, uint32_t sampler);
+    void prs_gl33_destroy_gamma(prs_gl33* gl);
+
 #ifdef __cplusplus
 }
 #endif

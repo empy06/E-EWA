@@ -28,6 +28,12 @@ struct FakeGL
     int failMapIn = 0;         // glMapBuffer and glMapBufferRange
     int failFramebufferIn = 0; // glCheckFramebufferStatus
     unsigned contextFlags = 2; // debug
+    // For textures.
+    int failTextureIn = 0;       // this many calls of glGenTextures from now, one gives 0
+    int failTextures = 0;        // and so many after it
+    bool hideExtensions = false; // says there are none
+    int failBinaryIn = 0;      // glGetProgramBinary, which then writes nothing
+    std::string missingName;   // of a uniform or a block that no program has
 
     // For buffers, render targets and shadow maps.
     bool context = true; // whether there is an OpenGL at all

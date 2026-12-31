@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <tuple>
 
 using namespace Oracle;
 
@@ -296,12 +297,14 @@ std::vector<float> SomeNumbers(Script& script, size_t count)
     return numbers;
 }
 
-void DrawShadows(Engine& engine, Script& script, Texture* broken)
+// A resolution of 0 leaves it to the script.
+void DrawShadows(Engine& engine, Script& script, Texture* broken, int resolution = 0)
 {
     const bool pictures = FakeGL::Get().context;
     static const int resolutions[] = {16, 64, 100, 16, 64, 0, -1};
     const int count = script.Choice(4) == 0 ? script.Choice(7) - 1 : 4;
-    const int resolution = resolutions[script.Choice(7)];
+    if (resolution == 0)
+        resolution = resolutions[script.Choice(7)];
     const std::vector<float> projections = SomeNumbers(script, 16 * 6), splits = SomeNumbers(script, 6),
                              forward = SomeNumbers(script, 3);
     const int solid = script.Choice(4) == 0 ? script.Choice(4) : 3 * script.Choice(20), corners = 3 * script.Choice(9);
@@ -370,7 +373,7 @@ ORACLE_OP(gl33_buffer_shadow)
     engine.InitDraw(true);
     for (int steps = 0; steps < 60 && script.More(); steps++)
     {
-        const int step = script.Choice(13);
+        const int step = script.Choice(14);
         out.Int("step", step);
         switch (step)
         {
@@ -411,6 +414,16 @@ ORACLE_OP(gl33_buffer_shadow)
             case 12:
                 fail();
                 break;
+            case 13:
+            {
+                // The maps cannot be made, and are wanted again.
+                const int resolution = 16 << script.Choice(3);
+                gl.failFramebufferIn = 1 + script.Choice(2);
+                DrawShadows(engine, script, nullptr, resolution);
+                gl.failFramebufferIn = 0;
+                DrawShadows(engine, script, nullptr, resolution);
+                break;
+            }
         }
         stage.NoteErrors();
     }
@@ -418,6 +431,110 @@ ORACLE_OP(gl33_buffer_shadow)
     shape.Free();
     broken.Free();
     stage.Stop();
+}
+
+namespace Oracle
+{
+ORACLE_EXPOSE(EngineWindow, &EngineGL33::_sdlWindow)
+ORACLE_EXPOSE(EngineWidth, &EngineGL33::_w)
+ORACLE_EXPOSE(EngineHeight, &EngineGL33::_h)
+} // namespace Oracle
+
+namespace
+{
+// A picture without a window, or with one that has no width or height.
+void DrawMinimized(Engine& engine, Script& script, Dump& out, const std::string& folder)
+{
+    auto& backend = static_cast<EngineGL33&>(engine);
+    SDL_Window*& window = backend.*Get(EngineWindow{});
+    int& width = backend.*Get(EngineWidth{});
+    int& height = backend.*Get(EngineHeight{});
+    const auto before = std::tuple(window, width, height);
+    engine.FinishDraw();
+    window = nullptr;
+    width = script.Choice(2) * 7;
+    height = script.Choice(2) * 5;
+    FakeGL::Get().failFramebufferIn = script.Choice(3);
+    const std::string picture = folder + "/screen.png";
+    if (script.Flag())
+        engine.Screenshot(picture.c_str());
+    engine.NextFrame();
+    out.Int("not black", engine.SampleBackBufferNonBlack());
+    std::tie(window, width, height) = before;
+    NoteFile(out, picture);
+    engine.InitDraw(true);
+}
+} // namespace
+
+// Three engines, one after the other. Shapes with their buffers can outlive them.
+ORACLE_OP(gl33_buffer_second)
+{
+    Script script(in.data);
+    Stage stage(out);
+    FakeGL& gl = FakeGL::Get();
+    std::vector<Ref<Shape>> shapes;
+    for (int round = 0; round < 3; round++)
+    {
+        out.Int("round", round);
+        Engine& engine = stage.Start(96, 64);
+        engine.SetShadowMapsEnabled(true);
+        engine.InitDraw(true);
+        for (int steps = 0; steps < 20 && script.More(); steps++)
+        {
+            const int step = script.Choice(10);
+            out.Int("step", step);
+            switch (step)
+            {
+                case 0:
+                    engine.SetRenderScale(Between(script, 0.9f, 2.2f));
+                    break;
+                case 1:
+                    engine.SetMsaaSamples(script.Choice(20) - 1);
+                    break;
+                case 2:
+                    engine.FinishDraw();
+                    engine.NextFrame();
+                    engine.InitDraw(true);
+                    break;
+                case 3:
+                    gl.context = script.Flag();
+                    DrawShadows(engine, script, nullptr);
+                    gl.context = true;
+                    break;
+                case 4:
+                    Probe(engine, script, out);
+                    break;
+                case 5:
+                {
+                    const std::string picture = stage.Folder() + "/map.png";
+                    out.Int("dumped", engine.DumpShadowMap(picture.c_str()));
+                    NoteFile(out, picture);
+                    break;
+                }
+                case 6:
+                    shapes.push_back(OddShape(script));
+                    break;
+                case 7:
+                    if (!shapes.empty())
+                        Draw(engine, *shapes[script.Choice(static_cast<int>(shapes.size()))], script);
+                    break;
+                case 8:
+                    DrawMinimized(engine, script, out, stage.Folder());
+                    break;
+                case 9:
+                    out.Int("reset", SomeReset(engine, script));
+                    break;
+            }
+            out.Float("scale", engine.GetRenderScale());
+            out.Int("samples", engine.GetMsaaSamples());
+            out.Int("coverage", engine.GetAlphaToCoverage());
+            stage.NoteErrors();
+        }
+        engine.FinishDraw();
+        stage.Stop();
+        if (script.Flag() && !shapes.empty())
+            shapes.erase(shapes.begin());
+    }
 }
 
 // Without an OpenGL, the engine stays, but does nothing. The game ends then, so it is not deleted here.
