@@ -6,7 +6,8 @@ pub type GfxMatrix = [[f32; 4]; 4];
 /// A `Matrix4` of the engine: where the axes x, y and z point to, and the position.
 pub type Transform = [[f32; 3]; 4];
 
-/// `ConvertMatrix`: the axes become rows.
+/// `ConvertMatrix`: the axes become rows. The game keeps the C++ of this and the next one, which
+/// are a few copies.
 pub fn convert_matrix([aside, up, direction, position]: &Transform) -> GfxMatrix {
     let row = |&[x, y, z]: &[f32; 3], w| [x, y, z, w];
     [row(aside, 0.0), row(up, 0.0), row(direction, 0.0), row(position, 1.0)]

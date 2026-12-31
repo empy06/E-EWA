@@ -125,17 +125,17 @@ impl FramePassKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pass<'a> {
+pub struct Pass<'a, D = Draw> {
     pub kind: FramePassKind,
     /// Whether colours, depth and stencil are cleared first. C++ has a flag for each of them.
     pub clear: bool,
-    pub draws: &'a [Draw],
+    pub draws: &'a [D],
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Frame<'a> {
+pub struct Frame<'a, D = Draw> {
     pub camera: CameraView,
-    pub passes: Vec<Pass<'a>>,
+    pub passes: Vec<Pass<'a, D>>,
     pub sun_matrix: GfxMatrix,
     pub fog_start: f32,
     pub fog_end: f32,
@@ -146,7 +146,7 @@ pub struct Frame<'a> {
     pub last_debug_message: &'a [u8],
 }
 
-impl Default for Frame<'_> {
+impl<D> Default for Frame<'_, D> {
     fn default() -> Self {
         Self {
             camera: CameraView::default(),

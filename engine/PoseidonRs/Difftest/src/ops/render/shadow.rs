@@ -24,12 +24,16 @@ fn vector(script: &mut Script, size: f32) -> Vec3 {
 }
 
 fn direction(script: &mut Script) -> Vec3 {
-    // The first ones are vertical, for which there is a rule.
-    match script.choice(12) {
+    // There is a rule for vertical ones, and for those that nearly are.
+    match script.choice(14) {
         0 => Vec3::new(0.0, -1.0, 0.0),
         1 => Vec3::new(0.0, 1.0, 0.0),
         2 => Vec3::new(0.0, 0.0, 1.0),
         3 => Vec3::new(1.0, 0.0, 0.0),
+        4 | 5 => {
+            let v = vector(script, 1.0);
+            Vec3::new(v.x * 0.15, -1.0, v.z * 0.15)
+        }
         _ => vector(script, 1.0),
     }
 }

@@ -18,7 +18,7 @@ static Vec3 Vector(Script& script)
 
 static Vec3 Direction(Script& script)
 {
-    switch (script.Choice(12))
+    switch (script.Choice(14))
     {
         case 0:
             return {0.0f, -1.0f, 0.0f};
@@ -28,6 +28,12 @@ static Vec3 Direction(Script& script)
             return {0.0f, 0.0f, 1.0f};
         case 3:
             return {1.0f, 0.0f, 0.0f};
+        case 4:
+        case 5:
+        {
+            const Vec3 v = Vector(script);
+            return {v.x * 0.15f, -1.0f, v.z * 0.15f};
+        }
         default:
             return Vector(script);
     }

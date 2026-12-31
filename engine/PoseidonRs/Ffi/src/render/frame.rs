@@ -5,7 +5,7 @@ use poseidon_render::frame::*;
 use poseidon_render::matrix::GfxMatrix;
 use poseidon_render::pass::RenderPassDescriptor;
 
-use super::pass::{descriptor, DescriptorBytes};
+use super::pass::{DescriptorBytes, UNKNOWN_VALUE};
 
 /// A `Draw` or `SceneDraw` of C++, whose enumerations could hold any number.
 #[repr(C)]
@@ -44,27 +44,32 @@ pub struct RawDraws {
 impl RawDraws {
     /// # Safety
     /// If `count` is not 0, `data` must point to that many draws, which nobody changes during `'a`.
-    unsafe fn get<'a>(self) -> &'a [Draw] {
+    unsafe fn get<'a>(self) -> &'a [RawDraw] {
         if self.count == 0 {
             return &[];
         }
         // SAFETY: promised by the caller; every bit pattern is a RawDraw.
-        let draws = unsafe { slice::from_raw_parts(self.data, self.count) };
-        for draw in draws {
-            descriptor(draw.descriptor);
-            for buffer in &draw.buffers {
-                BufferUsage::from_u8(buffer.usage).expect("a buffer usage C++ does not have");
-            }
-        }
-        // SAFETY: both have the same layout, and all fields that do not allow every bit pattern
-        // have just been checked.
-        unsafe { slice::from_raw_parts(self.data.cast(), self.count) }
+        unsafe { slice::from_raw_parts(self.data, self.count) }
     }
 }
 
-impl From<&[Draw]> for RawDraws {
-    fn from(draws: &[Draw]) -> Self {
-        Self { data: draws.as_ptr().cast(), count: draws.len() }
+impl From<&[RawDraw]> for RawDraws {
+    fn from(draws: &[RawDraw]) -> Self {
+        Self { data: draws.as_ptr(), count: draws.len() }
+    }
+}
+
+/// The number of the first draw that has an unknown value, if there is one.
+fn checked(draws: &[RawDraw]) -> Result<&[Draw], usize> {
+    let is_known = |draw: &RawDraw| {
+        RenderPassDescriptor::from_bytes(draw.descriptor).is_some()
+            && draw.buffers.iter().all(|buffer| BufferUsage::from_u8(buffer.usage).is_some())
+    };
+    match draws.iter().position(|draw| !is_known(draw)) {
+        Some(number) => Err(number),
+        // SAFETY: both have the same layout, and all fields that do not allow every bit pattern
+        // have just been checked.
+        None => Ok(unsafe { slice::from_raw_parts(draws.as_ptr().cast(), draws.len()) }),
     }
 }
 
@@ -129,7 +134,7 @@ pub unsafe extern "C" fn prs_frame_build(scene: &RawScene) -> RawPlan {
         hud_draws: draws(scene.hud),
         ..Default::default()
     });
-    let none = RawPass { kind: 0, clear: false, draws: (&[] as &[Draw]).into() };
+    let none = RawPass { kind: 0, clear: false, draws: (&[] as &[RawDraw]).into() };
     let mut passes = [none; MAX_PASSES];
     for (raw, pass) in passes.iter_mut().zip(&frame.passes) {
         *raw = RawPass { kind: pass.kind as u8, clear: pass.clear, draws: pass.draws.into() };
@@ -175,15 +180,20 @@ pub unsafe extern "C" fn prs_frame_validate(frame: &RawFrame, to: Report, contex
         // SAFETY: promised by the caller.
         size => unsafe { slice::from_raw_parts(frame.last_debug_message, size) },
     };
-    let pass = |raw: &RawPass| Pass {
-        kind: FramePassKind::from_u8(raw.kind).expect("a kind of pass C++ does not have"),
-        clear: raw.clear,
+    let mut known = Vec::with_capacity(passes.len());
+    for (i, raw) in passes.iter().enumerate() {
         // SAFETY: promised by the caller.
-        draws: unsafe { raw.draws.get() },
-    };
+        let draws = checked(unsafe { raw.draws.get() });
+        let (Some(kind), Ok(draws)) = (FramePassKind::from_u8(raw.kind), draws) else {
+            let place = draws.map_or_else(|n| format!(".draw[{n}]"), |_| String::new());
+            let detail = format!("pass[{i}]{place}: {}", UNKNOWN_VALUE.to_string_lossy()).into();
+            return report([Violation { rule: c"I-06", detail }], to, context);
+        };
+        known.push(Pass { kind, clear: raw.clear, draws });
+    }
     let frame = Frame {
         camera: frame.camera,
-        passes: passes.iter().map(pass).collect(),
+        passes: known,
         new_debug_errors: frame.new_debug_errors,
         last_debug_message,
         ..Default::default()
@@ -234,4 +244,49 @@ pub extern "C" fn prs_frame_detect_bind_divergence(
     context: *mut c_void,
 ) {
     report(detect_bind_cache_divergence(unit, cached, live), to, context);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::CStr;
+
+    use super::*;
+
+    extern "C" fn collect(to: *mut c_void, rule: *const c_char, detail: *const u8, size: usize) {
+        // SAFETY: the test passes a Vec, and `report` a text and its size.
+        let (all, rule, detail) = unsafe {
+            (
+                &mut *to.cast::<Vec<String>>(),
+                CStr::from_ptr(rule),
+                slice::from_raw_parts(detail, size),
+            )
+        };
+        all.push(format!("{} {}", rule.to_string_lossy(), String::from_utf8_lossy(detail)));
+    }
+
+    #[test]
+    fn unknown_values_are_reported() {
+        // SAFETY: a RawDraw has only numbers.
+        let mut draws: [RawDraw; 2] = unsafe { std::mem::zeroed() };
+        draws[1].buffers[0].usage = 9;
+        let mut pass = RawPass { kind: 3, clear: true, draws: draws.as_slice().into() };
+        let validate = |pass: &RawPass| {
+            let frame = RawFrame {
+                camera: CameraView::default(),
+                new_debug_errors: 0,
+                last_debug_message: std::ptr::null(),
+                last_debug_message_size: 0,
+                passes: pass,
+                pass_count: 1,
+            };
+            let mut all = Vec::<String>::new();
+            // SAFETY: the pass and its draws live until the end of the test.
+            unsafe { prs_frame_validate(&frame, collect, std::ptr::from_mut(&mut all).cast()) };
+            all
+        };
+        assert_eq!(validate(&pass), ["I-06 pass[0].draw[1]: unknown value"]);
+        pass.draws.count = 1;
+        pass.kind = 77;
+        assert_eq!(validate(&pass), ["I-06 pass[0]: unknown value"]);
+    }
 }

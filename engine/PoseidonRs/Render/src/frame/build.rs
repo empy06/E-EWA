@@ -15,7 +15,7 @@ impl Default for SceneFlags {
 
 /// What the scene wants to show, sorted by the kind of the draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SceneInputs<'a> {
+pub struct SceneInputs<'a, D = Draw> {
     pub camera: CameraView,
     pub sun_matrix: GfxMatrix,
     pub sun_enabled: bool,
@@ -27,18 +27,18 @@ pub struct SceneInputs<'a> {
     pub current_debug_error_count: u32,
     pub last_observed_debug_error_count: u32,
     pub last_debug_message: &'a [u8],
-    pub shadow_draws: &'a [Draw],
-    pub sky_draws: &'a [Draw],
-    pub world_opaque_draws: &'a [Draw],
-    pub world_cutout_draws: &'a [Draw],
-    pub surface_overlay_draws: &'a [Draw],
-    pub water_draws: &'a [Draw],
-    pub world_transparent_draws: &'a [Draw],
-    pub cockpit_draws: &'a [Draw],
-    pub hud_draws: &'a [Draw],
+    pub shadow_draws: &'a [D],
+    pub sky_draws: &'a [D],
+    pub world_opaque_draws: &'a [D],
+    pub world_cutout_draws: &'a [D],
+    pub surface_overlay_draws: &'a [D],
+    pub water_draws: &'a [D],
+    pub world_transparent_draws: &'a [D],
+    pub cockpit_draws: &'a [D],
+    pub hud_draws: &'a [D],
 }
 
-impl Default for SceneInputs<'_> {
+impl<D> Default for SceneInputs<'_, D> {
     fn default() -> Self {
         Self {
             camera: CameraView::default(),
@@ -66,7 +66,7 @@ impl Default for SceneInputs<'_> {
 
 /// Orders the draws of a scene. Only kinds that have draws become passes, and the first pass
 /// clears the screen. A frame without draws has a pass that only does that.
-pub fn build_frame<'a>(scene: &SceneInputs<'a>) -> Frame<'a> {
+pub fn build_frame<'a, D>(scene: &SceneInputs<'a, D>) -> Frame<'a, D> {
     let flags = scene.flags;
     let lists = [
         (FramePassKind::ShadowAccum, scene.shadow_draws, flags.shadows_enabled),
