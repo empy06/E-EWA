@@ -32,8 +32,8 @@ struct FakeGL
     int failTextureIn = 0;       // this many calls of glGenTextures from now, one gives 0
     int failTextures = 0;        // and so many after it
     bool hideExtensions = false; // says there are none
-    int failBinaryIn = 0;      // glGetProgramBinary, which then writes nothing
-    std::string missingName;   // of a uniform or a block that no program has
+    int failBinaryIn = 0;        // glGetProgramBinary, which then writes nothing
+    std::string missingName;     // of a uniform or a block that no program has
 
     // For buffers, render targets and shadow maps.
     bool context = true; // whether there is an OpenGL at all
@@ -42,5 +42,8 @@ struct FakeGL
     void Note(const char* what, int64_t value) { out->Int(what, value); }
 
     static FakeGL& Get();
+    // With GL33_REAL in the environment, the calls go to the OpenGL of this computer, which Mesa draws
+    // without a screen. The dump has the pictures then instead of the calls.
+    static bool IsReal();
 };
 } // namespace Oracle

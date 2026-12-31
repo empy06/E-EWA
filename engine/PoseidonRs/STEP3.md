@@ -124,9 +124,11 @@ scene; a run takes about 10 ms. The fake can fail like a driver does: compile an
 missing extensions, little memory. The dump also says whether an error was logged, because `--strict` ends
 the game then.
 
-**The picture** needs no screen: `SDL_VIDEODRIVER=offscreen` gives an OpenGL by Mesa. An op that creates
-`EngineGL33`, a `Scene` and a `LightSun`, draws the test patterns of the engine and reads pixels back takes half a
-second.
+**The picture** needs no screen: with `GL33_REAL=1` in the environment, the same scripts run on the OpenGL of the
+computer, which Mesa draws in software. The dump then has a hash of every finished picture instead of the calls, and
+`GL33_PICTURES=<folder>` also writes the pictures as files. A script takes a few seconds, so use few variants.
+`gl33_buffer_second` crashes there, without Rust too: it draws a shape that a closed engine has made, which the game,
+with its one engine, does not do.
 
 What no check here can judge is a run with the real game data and a real sound and graphics card. After each
 round, `STATUS.md` names the commit to try and what to look and listen for.
