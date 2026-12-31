@@ -2,6 +2,40 @@
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/Graphics/Rendering/Primitives/Poly.hpp>
 
+#if POSEIDON_USE_RUST
+
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+
+void EngineGL33::DrawDecal(Vector3Par screen, float rhw, float sizeX, float sizeY, PackedColor color,
+                           const MipInfo& mip, int specFlags)
+{
+    const prs_gl33_decal decal = {Rust::Same(screen), rhw, sizeX, sizeY, color, (specFlags & IsAlphaFog) != 0};
+    prs_gl33_draw_decal(&_host, PictureOf(mip, specFlags), &decal, {_w, _h});
+}
+
+void EngineGL33::DrawPolygon(const VertexIndex* ii, int n)
+{
+    prs_gl33_queue_fan(&_host, ii, n);
+}
+
+void EngineGL33::DrawSection(const FaceArray& face, Offset beg, Offset end)
+{
+    const prs_faces faces = Rust::Faces(face);
+    prs_gl33_queue_faces(&_host, static_cast<const int16_t*>(faces.data), faces.size, faces.corners, faces.face_size,
+                         OffsetDiff(beg, face.Begin()), OffsetDiff(end, face.Begin()));
+}
+
+void EngineGL33::DrawPoints(int beg, int end)
+{
+    for (int i = beg; i < end; i++)
+    {
+        if (!(_mesh->Clip(i) & ClipAll))
+            prs_gl33_draw_point(&_host, reinterpret_cast<const prs_screen_vertex*>(&_mesh->GetVertex(i)));
+    }
+}
+
+#else
+
 inline int FracAlpha(float a)
 {
     int ia = toInt(a);
@@ -268,6 +302,8 @@ void EngineGL33::DrawPoints(int beg, int end)
         QueueFan(indices, 4);
     }
 }
+
+#endif // POSEIDON_USE_RUST
 
 bool EngineGL33::CanGrass() const
 {

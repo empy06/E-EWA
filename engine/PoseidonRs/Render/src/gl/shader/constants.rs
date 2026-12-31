@@ -74,9 +74,16 @@ impl<const SIZE: usize> Default for Block<SIZE> {
 impl<const SIZE: usize> Block<SIZE> {
     /// What does not fit is ignored.
     fn set<'a>(&mut self, slot: usize, values: impl IntoIterator<Item = &'a f32>) {
-        let to = self.0.chunks_exact_mut(4).skip(slot.saturating_mul(4));
-        for (to, value) in to.zip(values) {
+        let to = self.0.get_mut(slot.saturating_mul(SLOT)..).unwrap_or_default();
+        for (to, value) in to.chunks_exact_mut(4).zip(values) {
             to.copy_from_slice(&value.to_ne_bytes());
+        }
+    }
+
+    /// Row by row, which is much faster than one iterator over all numbers. Each mesh does this.
+    fn set_matrix(&mut self, slot: usize, matrix: &GfxMatrix) {
+        for (i, row) in matrix.iter().enumerate() {
+            self.set(slot + i, row);
         }
     }
 }
@@ -199,15 +206,15 @@ impl Constants {
 
     /// `UploadVSProjection`
     pub fn set_projection(&mut self, gl: &dyn Gl, projection: &GfxMatrix) {
-        self.vertex.set(vertex_slot::PROJECTION, projection.iter().flatten());
+        self.vertex.set_matrix(vertex_slot::PROJECTION, projection);
         self.flush_vertex(gl);
     }
 
     /// `UploadFrameConstants`. Positions are relative to the camera, so that is at 0.
     pub fn set_frame(&mut self, gl: &dyn Gl, frame: &FrameState) {
         let sun_enabled = f32::from(u8::from(frame.sun_enabled));
-        self.vertex.set(vertex_slot::PROJECTION, frame.projection.iter().flatten());
-        self.vertex.set(vertex_slot::VIEW, frame.view.iter().flatten());
+        self.vertex.set_matrix(vertex_slot::PROJECTION, &frame.projection);
+        self.vertex.set_matrix(vertex_slot::VIEW, &frame.view);
         self.vertex.set(vertex_slot::SUN_DIR, &frame.sun_direction);
         self.vertex.set(vertex_slot::SUN_ENABLED, &[sun_enabled, 0.0, 0.0, 0.0]);
         self.vertex.set(vertex_slot::FOG, &frame.fog);
@@ -226,7 +233,7 @@ impl Constants {
 
     /// `UploadVSWorldMatrix`: the matrix of the first instance.
     pub fn set_world(&mut self, gl: &dyn Gl, matrix: &GfxMatrix) {
-        self.vertex.set(vertex_slot::WORLD, matrix.iter().flatten());
+        self.vertex.set_matrix(vertex_slot::WORLD, matrix);
         let start = vertex_slot::WORLD * SLOT;
         let bytes = &self.vertex.0[start..start + MATRIX_SIZE];
         let (buffer, offset) = match (self.instance_buffer, self.vertex_buffer) {
@@ -243,10 +250,9 @@ impl Constants {
         if self.instance_buffer == 0 || matrices.is_empty() {
             return;
         }
-        let numbers = matrices.iter().take(MAX_INSTANCES).flatten().flatten();
-        let bytes: Vec<u8> = numbers.flat_map(|number| number.to_ne_bytes()).collect();
+        let matrices = &matrices[..matrices.len().min(MAX_INSTANCES)];
         gl.bind_buffer(names::UNIFORM_BUFFER, self.instance_buffer);
-        gl.buffer_sub_data(names::UNIFORM_BUFFER, 0, &bytes);
+        gl.buffer_sub_matrices(names::UNIFORM_BUFFER, matrices);
     }
 
     /// `UpdateShadowMapLitState`: `None` draws without shadows.

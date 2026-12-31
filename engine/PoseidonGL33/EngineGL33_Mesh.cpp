@@ -4,6 +4,54 @@
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 
+#if POSEIDON_USE_RUST
+
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+
+void EngineGL33::PrepareMesh(const render::LegacySpec& /*spec*/)
+{
+    BeginScreenPass();
+}
+
+void EngineGL33::BeginMesh(TLVertexTable& mesh, const render::LegacySpec& /*spec*/)
+{
+    BeginScreenPass();
+    _mesh = &mesh;
+    prs_gl33_add_vertices(&_host, reinterpret_cast<const prs_screen_vertex*>(mesh.VertexData()), mesh.NVertex());
+}
+
+void EngineGL33::EndMesh(TLVertexTable& /*mesh*/)
+{
+    _mesh = nullptr;
+}
+
+void EngineGL33::UpdateProjection()
+{
+    if (IsIn3DPass())
+        prs_gl33_update_projection(&_host, Rust::Same(&GScene->GetCamera()->ProjectionNormal()));
+}
+
+bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld)
+{
+    return prs_gl33_add_instance(RustGL33(), Rust::Same(&modelToWorld));
+}
+
+void EngineGL33::BeginInstancedRunUpload()
+{
+    prs_gl33_begin_instances(RustGL33());
+}
+
+void EngineGL33::PrepareMeshTL(const LightList& /*lights*/, const Matrix4& modelToWorld, const render::LegacySpec& spec)
+{
+    const uint32_t flags[] = {static_cast<uint32_t>(spec.routing), static_cast<uint32_t>(spec.material),
+                              static_cast<uint32_t>(spec.backend)};
+    const bool isColored = GScene && render::Has(spec.routing, render::Routing::IsColored);
+    const prs_color color = isColored ? Rust::Same(GScene->GetConstantColor()) : prs_color{};
+    prs_gl33_prepare_mesh(&_host, Rust::Same(&modelToWorld), flags, isColored ? &color : nullptr);
+}
+
+#else
+
 void EngineGL33::PrepareMesh(const Poseidon::render::LegacySpec& /*spec*/)
 {
     BeginScreenPass();
@@ -101,6 +149,8 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
     }
 }
+
+#endif // POSEIDON_USE_RUST
 
 void EngineGL33::BeginMeshTL(const Shape& sMesh, int spec, bool dynamic)
 {

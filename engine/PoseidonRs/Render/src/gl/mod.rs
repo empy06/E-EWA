@@ -2,6 +2,7 @@
 
 mod bind;
 pub mod buffer;
+pub mod draw;
 pub mod names;
 pub mod shader;
 pub mod texture;
@@ -14,12 +15,16 @@ use std::fmt;
 
 pub use bind::{BindCounts, Bindings};
 
+use crate::matrix::GfxMatrix;
+use crate::mesh::ScreenVertex;
+
 /// Everything the backend keeps. There is one, which C++ makes with the first call and never frees.
 pub struct Backend {
     pub device: Device,
     pub textures: texture::Textures,
     pub shaders: shader::Shaders,
     pub buffers: buffer::Buffers,
+    pub draw: draw::Drawing,
 }
 
 impl Backend {
@@ -29,7 +34,15 @@ impl Backend {
             textures: Default::default(),
             shaders: Default::default(),
             buffers: Default::default(),
+            draw: Default::default(),
         }
+    }
+
+    /// Forgets what belonged to the last `EngineGL33`, except for its textures, which can still be
+    /// deleted, and what OpenGL keeps for the shaders.
+    pub fn new_engine(&mut self) {
+        self.shaders.new_engine();
+        self.draw = Default::default();
     }
 }
 
@@ -330,4 +343,11 @@ pub trait Gl {
     fn read_depth(&self, size: [i32; 2], depths: &mut [f32]);
     /// `get_tex_image` of level 0 with depths. The texture must not be larger than `size`.
     fn get_depths(&self, target: u32, size: [i32; 3], depths: &mut [f32]);
+
+    // Drawing. Offsets are in bytes.
+
+    fn buffer_sub_vertices(&self, target: u32, offset: usize, vertices: &[ScreenVertex]);
+    /// To the start of the buffer.
+    fn buffer_sub_matrices(&self, target: u32, matrices: &[GfxMatrix]);
+    fn buffer_sub_indices(&self, target: u32, offset: usize, indices: &[u16]);
 }

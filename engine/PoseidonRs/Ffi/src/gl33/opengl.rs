@@ -1,11 +1,13 @@
 //! OpenGL through the functions that glad has loaded.
 
 use std::cell::Cell;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null;
 use std::slice::from_raw_parts_mut;
 
 use poseidon_render::gl::{names, pixel_size, Gl};
+use poseidon_render::matrix::GfxMatrix;
+use poseidon_render::mesh::ScreenVertex;
 
 /// Where glad keeps the pointer to a function. It is null while OpenGL is not loaded or if the driver
 /// does not have the function, and changes when OpenGL is loaded again.
@@ -285,6 +287,9 @@ pub struct Table {
         ),
     >,
     viewport: Slot<unsafe extern "system" fn(x: i32, y: i32, width: i32, height: i32)>,
+    /// What glad has found. Not 0 if the driver says that it has the extension, and then it has the
+    /// function too.
+    has_clip_control: *const c_int,
 }
 
 pub struct OpenGl {
@@ -854,7 +859,8 @@ impl Gl for OpenGl {
         }
     }
     fn has_clip_control(&self) -> bool {
-        has!(self.clip_control)
+        // SAFETY: like the slots.
+        unsafe { *self.table.has_clip_control != 0 }
     }
 
     // Buffers, render targets and shadow maps.
@@ -876,6 +882,21 @@ impl Gl for OpenGl {
         check_depths(&size, depths);
         let (format, kind) = (names::DEPTH_COMPONENT, names::FLOAT);
         call!(self.get_tex_image(target, 0, format, kind, depths.as_mut_ptr().cast()));
+    }
+
+    // Drawing.
+
+    fn buffer_sub_vertices(&self, target: u32, offset: usize, vertices: &[ScreenVertex]) {
+        let (offset, size) = (offset as isize, size_of_val(vertices) as isize);
+        call!(self.buffer_sub_data(target, offset, size, vertices.as_ptr().cast()));
+    }
+    fn buffer_sub_matrices(&self, target: u32, matrices: &[GfxMatrix]) {
+        let size = size_of_val(matrices) as isize;
+        call!(self.buffer_sub_data(target, 0, size, matrices.as_ptr().cast()));
+    }
+    fn buffer_sub_indices(&self, target: u32, offset: usize, indices: &[u16]) {
+        let (offset, size) = (offset as isize, size_of_val(indices) as isize);
+        call!(self.buffer_sub_data(target, offset, size, indices.as_ptr().cast()));
     }
 }
 

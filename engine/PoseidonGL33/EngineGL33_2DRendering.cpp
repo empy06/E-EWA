@@ -22,20 +22,12 @@ void EngineGL33::CreateVB()
 {
     if (!_glContext)
         return;
-    const prs_gl33_queue_buffers made = prs_gl33_new_queue_buffers(RustGL33(), MeshBufferLength, IndexBufferLength);
-    _vbo = made.vertices;
-    _ibo = made.indices;
-    _vaoScreen = made.screen_array;
-    _vaoMesh = made.mesh_array;
-    _queueNo._vertexBufferUsed = 0;
-    _queueNo._indexBufferUsed = 0;
+    prs_gl33_make_queue_buffers(RustGL33());
 }
 
 void EngineGL33::DestroyVB()
 {
-    prs_gl33_delete_queue_buffers(RustGL33(), {_vbo, _ibo, _vaoScreen, _vaoMesh});
-    _vbo = _ibo = _vaoScreen = _vaoMesh = 0;
-    _lastQueueSource = nullptr;
+    prs_gl33_delete_queue_buffers(RustGL33());
 }
 
 #else

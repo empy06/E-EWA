@@ -2,9 +2,8 @@
 
 use poseidon_core::math::Vector3;
 use poseidon_render::color::PackedColor;
-use poseidon_render::gl::buffer::{
-    AlphaBatch, Casters, FrameTarget, MeshRange, QueueBuffers, ShapeBuffer,
-};
+use poseidon_render::gl::buffer::{AlphaBatch, Casters, FrameTarget, ShapeBuffer};
+use poseidon_render::gl::shader::ShadowMap;
 use poseidon_render::gl::Backend;
 use poseidon_render::mesh::{Uv, Vertices};
 use poseidon_render::shape::faces::{Faces, Layout};
@@ -116,46 +115,8 @@ pub unsafe extern "C" fn prs_gl33_update_shape_buffer(
 }
 
 #[no_mangle]
-pub extern "C" fn prs_gl33_shape_buffer_range(
-    buffer: &ShapeBuffer,
-    begin: i32,
-    end: i32,
-) -> MeshRange {
-    buffer.range(begin, end).unwrap_or_default()
-}
-
-#[no_mangle]
-pub extern "C" fn prs_gl33_bind_mesh(
-    backend: &mut Backend,
-    array: u32,
-    texture0: u32,
-    texture1: u32,
-) {
-    backend.device.bind_mesh(array, [texture0, texture1]);
-}
-
-#[no_mangle]
-pub extern "C" fn prs_gl33_draw_mesh(backend: &Backend, first: i32, count: i32, instances: i32) {
-    backend.device.draw_mesh(first, count, instances);
-}
-
-#[no_mangle]
 pub extern "C" fn prs_gl33_clear(backend: &Backend, clear_color: bool, color: u32, depth: bool) {
     backend.device.clear(clear_color.then_some(PackedColor(color)), depth);
-}
-
-#[no_mangle]
-pub extern "C" fn prs_gl33_new_queue_buffers(
-    backend: &mut Backend,
-    vertex_count: usize,
-    index_count: usize,
-) -> QueueBuffers {
-    QueueBuffers::new(&mut backend.device, vertex_count, index_count)
-}
-
-#[no_mangle]
-pub extern "C" fn prs_gl33_delete_queue_buffers(backend: &mut Backend, buffers: QueueBuffers) {
-    buffers.delete(&mut backend.device);
 }
 
 #[repr(C)]
@@ -194,11 +155,6 @@ pub extern "C" fn prs_gl33_set_samples(backend: &mut Backend, samples: i32) {
 #[no_mangle]
 pub extern "C" fn prs_gl33_samples(backend: &Backend) -> i32 {
     backend.buffers.target.samples()
-}
-
-#[no_mangle]
-pub extern "C" fn prs_gl33_is_antialiased(backend: &Backend) -> bool {
-    backend.buffers.target.is_antialiased()
 }
 
 #[no_mangle]
@@ -272,28 +228,41 @@ pub struct RawCasters {
     batch_count: i32,
 }
 
+/// `map` has no texture yet.
+///
 /// # Safety
-/// `lights` must be null or readable for `count` matrices, and the arrays of `casters` be null or
-/// readable for their numbers of vertices and batches.
+/// The arrays of `casters` must be null or readable for their numbers of vertices and batches.
 #[no_mangle]
 pub unsafe extern "C" fn prs_gl33_draw_shadow_maps(
     backend: &mut Backend,
-    lights: *const [f32; 16],
-    count: i32,
-    resolution: i32,
+    map: &ShadowMap,
     casters: &RawCasters,
-) -> u32 {
+) {
     // SAFETY: promised by the caller.
-    let (lights, casters) = unsafe {
-        let casters = Casters {
+    let casters = unsafe {
+        Casters {
             solid: elements(casters.solid, casters.solid_count, 3),
             alpha: elements(casters.alpha, casters.alpha_count, 5),
             batches: elements(casters.batches, casters.batch_count, 1),
-        };
-        (elements(lights, count, 1), casters)
+        }
     };
-    let shadows = &mut backend.buffers.shadows;
-    shadows.draw(&mut backend.device, lights, resolution, &casters).unwrap_or(0)
+    backend.draw_shadow_maps(map, &casters);
+}
+
+#[no_mangle]
+pub extern "C" fn prs_gl33_forget_shadow_maps(backend: &mut Backend) {
+    backend.draw.pass.forget_shadow_map();
+}
+
+#[no_mangle]
+pub extern "C" fn prs_gl33_test_shadow_map_cache(backend: &mut Backend) -> bool {
+    backend.test_shadow_map_cache()
+}
+
+/// The width of a map in pixels, or 0 if there is none.
+#[no_mangle]
+pub extern "C" fn prs_gl33_shadow_map_size(backend: &Backend) -> i32 {
+    backend.draw.pass.shadow_map().map_or(0, |map| map.resolution)
 }
 
 /// # Safety
@@ -323,12 +292,14 @@ pub unsafe extern "C" fn prs_gl33_probe_shadow_depth(
 #[no_mangle]
 pub unsafe extern "C" fn prs_gl33_shadow_map_picture(
     backend: &Backend,
-    resolution: i32,
-    cascades: i32,
     gray: *mut u8,
     size: usize,
 ) -> bool {
     // SAFETY: promised by the caller.
     let gray = unsafe { elements_mut(gray, size) };
-    backend.buffers.shadows.picture(&backend.device, resolution, cascades, gray)
+    let Backend { device, draw, buffers, .. } = backend;
+    let picture = |map: &ShadowMap| (map.resolution, map.cascades);
+    draw.pass.shadow_map().map(picture).is_some_and(|(resolution, cascades)| {
+        buffers.shadows.picture(device, resolution, cascades, gray)
+    })
 }

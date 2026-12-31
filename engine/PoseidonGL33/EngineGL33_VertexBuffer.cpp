@@ -35,13 +35,6 @@ prs_gl33_shape VerticesOf(const Shape& shape)
     return result;
 }
 
-prs_gl33_size WindowSize(SDL_Window* window, int width, int height)
-{
-    if (window)
-        SDL_GetWindowSizeInPixels(window, &width, &height);
-    return {width, height};
-}
-
 } // namespace
 
 // The buffer itself is in Rust.
@@ -310,48 +303,13 @@ void EngineGL33::DrawSectionTL(const Shape& sMesh, int beg, int end)
     auto* buf = static_cast<VertexBufferGL33*>(sMesh.GetVertexBuffer());
     if (!buf)
         return;
-    const prs_gl33_mesh_range range = prs_gl33_shape_buffer_range(buf->_buffer, beg, end);
-    if (range.count <= 0)
-        return;
-
-    _dbgMeshDrawCalls++;
-    _dbgMeshTotalIndices += range.count;
-    LOG_DEBUG(Graphics, "GL33: DrawSectionTL #{} indices={} worldXYZ=({},{},{})", _dbgMeshDrawCalls, range.count,
-              _currentDrawItem.worldMatrix._41, _currentDrawItem.worldMatrix._42, _currentDrawItem.worldMatrix._43);
-
-    // For the check of the frame. It is drawn right here, because what follows counts on that (I-33).
-    DrawItem item = _currentDrawItem;
-    item.isTLDraw = true;
-    item.sectionBegin = beg;
-    item.sectionEnd = end;
-    item.firstIndex = range.first;
-    item.indexCount = range.count;
-    item.vertexBuffer = buf;
-    item.backendMeshHandle = range.array;
-    item.backendTexture1Handle = _lastTexture1Handle;
-    item.passId = SpecToPassId(item.specFlags);
-    _drawItems.push_back(item);
-
-    Poseidon::render::frame::Draw draw;
-    draw.world = item.worldMatrix;
-    draw.mesh.vao = range.array;
-    draw.indexBegin = range.first;
-    draw.indexCount = range.count;
-    draw.textures[0].id = item.backendTextureHandle;
-    draw.textures[1].id = _lastTexture1Handle;
-    EmitDraw(draw);
+    prs_gl33_draw_section(&_host, buf->_buffer, beg, end, buf);
 }
 
 void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& draw)
 {
-    if (!_glContext || draw.mesh.vao == 0 || draw.indexCount <= 0)
-        return;
-    prs_gl33_bind_mesh(RustGL33(), draw.mesh.vao, draw.textures[0].id, draw.textures[1].id);
-    // Also uploads the other constants of the vertex shader.
-    UploadVSWorldMatrix(reinterpret_cast<const float*>(&draw.world));
-    FlushPSConstants();
-    prs_gl33_draw_mesh(RustGL33(), draw.indexBegin, draw.indexCount, _instCount);
-    ++Poseidon::gPerfDrawCalls;
+    const prs_gl33_mesh_range range = {draw.mesh.vao, draw.indexBegin, draw.indexCount};
+    prs_gl33_emit(&_host, reinterpret_cast<const float*>(&draw.world), range, draw.textures[0].id, draw.textures[1].id);
 }
 
 void EngineGL33::Clear(bool clearZ, bool clear, PackedColor color)
@@ -537,14 +495,9 @@ int EngineGL33::GetMsaaSamples() const
     return prs_gl33_samples(RustGL33());
 }
 
-bool EngineGL33::GetAlphaToCoverage() const
-{
-    return _alphaToCoverageCfg && prs_gl33_is_antialiased(RustGL33());
-}
-
 void EngineGL33::RenderTargetSize(int& w, int& h) const
 {
-    const prs_gl33_size size = prs_gl33_target_size(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+    const prs_gl33_size size = prs_gl33_target_size(RustGL33(), WindowSize());
     w = size.width;
     h = size.height;
 }
@@ -556,17 +509,17 @@ void EngineGL33::DestroySSAATarget()
 
 void EngineGL33::ApplyPendingRenderScale()
 {
-    prs_gl33_apply_target(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+    prs_gl33_apply_target(RustGL33(), WindowSize());
 }
 
 void EngineGL33::ResolveSSAAToDefault()
 {
-    prs_gl33_resolve_target(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+    prs_gl33_resolve_target(RustGL33(), WindowSize());
 }
 
 void EngineGL33::BindFrameRenderTarget()
 {
-    prs_gl33_bind_target(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+    prs_gl33_bind_target(RustGL33(), WindowSize());
 }
 
 void EngineGL33::CaptureScreenshotIfPending()
@@ -575,7 +528,7 @@ void EngineGL33::CaptureScreenshotIfPending()
         return;
     const RString path = _pendingScreenshotPath;
     _pendingScreenshotPath = "";
-    const prs_gl33_size size = WindowSize(_sdlWindow, _w, _h);
+    const prs_gl33_size size = WindowSize();
     std::vector<uint8_t> rgb(size.width > 0 && size.height > 0 ? size.width * size.height * 3 : 0);
     if (prs_gl33_capture(RustGL33(), size, rgb.data(), rgb.size()))
         ScreenshotWriter::WriteRGB(path, size.width, size.height, rgb.data());
@@ -583,12 +536,12 @@ void EngineGL33::CaptureScreenshotIfPending()
 
 int EngineGL33::SampleBackBufferNonBlack()
 {
-    return _glContext ? prs_gl33_count_not_black(RustGL33(), WindowSize(_sdlWindow, _w, _h)) : -1;
+    return _glContext ? prs_gl33_count_not_black(RustGL33(), WindowSize()) : -1;
 }
 
 bool EngineGL33::SamplePixel(int x, int y, uint8_t* outRGB)
 {
-    return _glContext && outRGB && prs_gl33_sample_pixel(RustGL33(), WindowSize(_sdlWindow, _w, _h), x, y, outRGB);
+    return _glContext && outRGB && prs_gl33_sample_pixel(RustGL33(), WindowSize(), x, y, outRGB);
 }
 
 #else

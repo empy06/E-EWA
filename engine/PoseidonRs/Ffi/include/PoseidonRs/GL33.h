@@ -126,6 +126,7 @@ extern "C"
         void (**vertex_attrib_pointer)(uint32_t index, int32_t size, uint32_t kind, uint8_t normalized, int32_t stride,
                                        const void* offset);
         void (**viewport)(int32_t x, int32_t y, int32_t width, int32_t height);
+        const int* has_clip_control; /* not 0 if the driver says that it has GL_ARB_clip_control */
     } prs_gl;
 
     /* The backend, for the one thread that draws. There is one, see PoseidonGL33/RustGL33.hpp. It keeps
@@ -175,13 +176,6 @@ extern "C"
         int32_t section_count;
     } prs_gl33_shape;
 
-    /* What to draw for some sections. The count is 0 if there is nothing. */
-    typedef struct prs_gl33_mesh_range
-    {
-        uint32_t array;
-        int32_t first, count;
-    } prs_gl33_mesh_range;
-
     /* Null without vertices, or if OpenGL fails. Either goes to prs_gl33_delete_shape_buffer. */
     prs_gl33_shape_buffer* prs_gl33_new_shape_buffer(prs_gl33* gl, const prs_gl33_shape* shape, bool dynamic);
     void prs_gl33_delete_shape_buffer(prs_gl33* gl, prs_gl33_shape_buffer* buffer);
@@ -189,21 +183,9 @@ extern "C"
      */
     bool prs_gl33_update_shape_buffer(const prs_gl33* gl, const prs_gl33_shape_buffer* buffer,
                                       const prs_gl33_shape* shape, bool changed);
-    prs_gl33_mesh_range prs_gl33_shape_buffer_range(const prs_gl33_shape_buffer* buffer, int32_t begin, int32_t end);
 
-    /* A texture of 0 leaves the one that is bound. Unit 0 is active afterwards. */
-    void prs_gl33_bind_mesh(prs_gl33* gl, uint32_t array, uint32_t texture0, uint32_t texture1);
-    void prs_gl33_draw_mesh(const prs_gl33* gl, int32_t first, int32_t count, int32_t instances);
     /* With the depth, also clears the stencil. */
     void prs_gl33_clear(const prs_gl33* gl, bool clear_color, uint32_t color, bool depth);
-
-    typedef struct prs_gl33_queue_buffers
-    {
-        uint32_t vertices, indices, screen_array, mesh_array;
-    } prs_gl33_queue_buffers;
-
-    prs_gl33_queue_buffers prs_gl33_new_queue_buffers(prs_gl33* gl, size_t vertex_count, size_t index_count);
-    void prs_gl33_delete_queue_buffers(prs_gl33* gl, prs_gl33_queue_buffers buffers);
 
     /* Where a frame is drawn. Scale and samples count from the next frame on, and are asked for as they are now. The
      * window is that of the engine, in pixels. */
@@ -218,7 +200,6 @@ extern "C"
     float prs_gl33_render_scale(const prs_gl33* gl);
     void prs_gl33_set_samples(prs_gl33* gl, int32_t samples);
     int32_t prs_gl33_samples(const prs_gl33* gl);
-    bool prs_gl33_is_antialiased(const prs_gl33* gl);
     prs_gl33_size prs_gl33_target_size(const prs_gl33* gl, prs_gl33_size window);
     void prs_gl33_delete_target(prs_gl33* gl);
     /* Makes it for the next frame. */
@@ -250,16 +231,29 @@ extern "C"
         int32_t batch_count;
     } prs_gl33_casters;
 
-    /* Draws a map for each light, a matrix of 16 numbers. Returns the texture with all of them, or 0 if there is
-     * nothing to draw or OpenGL fails. Changes depth and culling. */
-    uint32_t prs_gl33_draw_shadow_maps(prs_gl33* gl, const float (*lights)[16], int32_t count, int32_t resolution,
-                                       const prs_gl33_casters* casters);
+    typedef struct prs_gl33_shadow_map
+    {
+        uint32_t texture;
+        int32_t resolution, cascades, spheres;
+        float matrices[4][16];
+        float distances[4];
+        float camera_direction[3];
+        float sun, darkness, fade_range, bias;
+    } prs_gl33_shadow_map;
+
+    /* Draws a map for each cascade, which the next frames use, or none if there is nothing to draw or OpenGL fails.
+     * The texture is made here, and the last four numbers are those of the frame. */
+    void prs_gl33_draw_shadow_maps(prs_gl33* gl, const prs_gl33_shadow_map* map, const prs_gl33_casters* casters);
+    void prs_gl33_forget_shadow_maps(prs_gl33* gl);
+    /* Draws a map and tells whether the state of OpenGL is set again afterwards. */
+    bool prs_gl33_test_shadow_map_cache(prs_gl33* gl);
+    /* The width of a map in pixels, or 0 if there is none. */
+    int32_t prs_gl33_shadow_map_size(const prs_gl33* gl);
     /* Draws solid triangles into a map of its own and reads it back, from the bottom to the top. */
     bool prs_gl33_probe_shadow_depth(prs_gl33* gl, const float (*light)[16], const float* vertices, int32_t count,
                                      int32_t resolution, float* depth);
     /* A gray picture of the first map, from the top to the bottom. */
-    bool prs_gl33_shadow_map_picture(const prs_gl33* gl, int32_t resolution, int32_t cascades, uint8_t* gray,
-                                     size_t size);
+    bool prs_gl33_shadow_map_picture(const prs_gl33* gl, uint8_t* gray, size_t size);
 
     /* --- Textures: TextureGL33*.cpp, TextureBankGL33*.cpp ---
      *
@@ -373,46 +367,12 @@ extern "C"
 
     /* --- Shaders and their constants: EngineGL33_Shaders.cpp, EngineGL33_Material.cpp ---
      *
-     * "sun" is where the sun is, for water; null if there is no scene. Setting constants uploads them. */
-
-    /* A Poseidon::FrameState. */
-    typedef struct
-    {
-        float view[4][4], projection[4][4], view_projection[4][4];
-        float camera[3];
-        float viewport[4];
-        float fog[4];
-        float fog_color[4];
-        float sun_direction[4];
-        bool sun_enabled;
-    } prs_gl33_frame;
-
-    typedef struct
-    {
-        prs_transform inverse, projection; /* of the camera */
-        prs_vec3 camera;
-        int32_t width, height;
-        float fog_start, fog_end;
-        prs_color fog_color;
-        prs_vec3 sun_direction;
-        bool sun_enabled;
-    } prs_gl33_view;
-
-    typedef struct
-    {
-        uint32_t texture;
-        int32_t resolution, cascades, spheres;
-        float matrices[4][16];
-        float distances[4];
-        float camera_direction[3];
-        float sun, darkness, fade_range, bias;
-    } prs_gl33_shadow_map;
+     * "sun" is where the sun is, for water; null if there is no scene. */
 
     typedef struct
     {
         prs_color diffuse, ambient; /* of the sun */
         float night;
-        float camera[3];
     } prs_gl33_material_light;
 
     /* What belonged to the last EngineGL33 is forgotten. */
@@ -425,30 +385,7 @@ extern "C"
     void prs_gl33_deinit_vertex_shaders(prs_gl33* gl);
     void prs_gl33_deinit_pixel_shaders(prs_gl33* gl);
 
-    /* A VertexShaderID, which reads this vertex array. */
-    void prs_gl33_select_vertex_shader(prs_gl33* gl, uint8_t shader, uint32_t array, const prs_vec3* sun);
-    /* A PixelShaderID. */
-    void prs_gl33_select_pixel_shader(prs_gl33* gl, uint8_t shader, const prs_vec3* sun);
-    uint8_t prs_gl33_vertex_shader(const prs_gl33* gl);
-
-    void prs_gl33_frame_state(const prs_gl33_view* view, prs_gl33_frame* result);
-
-    void prs_gl33_flush_vertex_constants(prs_gl33* gl);
-    void prs_gl33_flush_pixel_constants(prs_gl33* gl);
-    /* A PSConstants::Slot and four numbers. */
-    void prs_gl33_set_pixel_constant(prs_gl33* gl, size_t slot, const float* values);
-    void prs_gl33_set_fog_color(prs_gl33* gl, prs_color color);
-    void prs_gl33_set_screen_size(prs_gl33* gl, int32_t width, int32_t height);
-    void prs_gl33_set_frame(prs_gl33* gl, const prs_gl33_frame* frame);
-    /* Matrices are 16 numbers. */
-    void prs_gl33_set_projection(prs_gl33* gl, const float* projection);
-    void prs_gl33_set_fog(prs_gl33* gl, const float* fog); /* that of a frame */
-    void prs_gl33_set_world(prs_gl33* gl, const float* matrix);
-    void prs_gl33_set_instances(prs_gl33* gl, const float* matrices, int32_t count);
-    /* EngineGL33::TexGenMode, and the time in seconds. */
-    void prs_gl33_set_tex_gen(prs_gl33* gl, uint8_t mode, float time);
-    void prs_gl33_set_shadow_map(prs_gl33* gl, const prs_gl33_shadow_map* map); /* null: no shadows */
-    void prs_gl33_set_grass(prs_gl33* gl, const float* parameters);             /* four */
+    void prs_gl33_set_grass(prs_gl33* gl, const float* parameters); /* four */
 
     /* What is queued has to be drawn between the two. */
     bool prs_gl33_night_eye_changes(const prs_gl33* gl, float night);
@@ -463,9 +400,199 @@ extern "C"
     void prs_gl33_forget_material(prs_gl33* gl); /* so that the next one is set in any case */
     void prs_gl33_start_material(prs_gl33* gl);  /* as if a black one was set */
 
-    /* sampler is that of unit 0. False if nothing was drawn. */
-    bool prs_gl33_apply_gamma(prs_gl33* gl, float gamma, int32_t width, int32_t height, uint32_t sampler);
+    void prs_gl33_apply_gamma(prs_gl33* gl, float gamma, int32_t width, int32_t height);
     void prs_gl33_destroy_gamma(prs_gl33* gl);
+
+    /* --- What is drawn, and the state of OpenGL: EngineGL33_{State,Queue,2D,DrawShared,Mesh,Draw}.cpp --- */
+
+    /* What functions ask for while they draw. The size is that of the window as the engine knows it. */
+    typedef struct
+    {
+        int32_t width, height;
+        bool is_multitexturing, has_sun;
+        uint8_t shadow_alpha_ref, pass_kind_hint;
+        prs_vec3 sun; /* where it is, for water */
+        float time;   /* in seconds */
+    } prs_gl33_settings;
+
+    typedef struct
+    {
+        prs_transform inverse, projection; /* of the camera */
+        prs_vec3 camera;
+        float fog_start, fog_end;
+        prs_color fog_color;
+        prs_vec3 sun_direction;
+        bool has_shadows;
+        float sun, darkness, fade_range, bias; /* of the shadows */
+    } prs_gl33_scene;
+
+    /* The part of the window that shows the world, from 0 to 1, and the size of the window in pixels. */
+    typedef struct
+    {
+        int32_t width, height;
+        float left, top, right, bottom;
+    } prs_gl33_crop;
+
+/* No texture, where a prs_gl33_texture_new is asked for. */
+#define PRS_GL33_NO_TEXTURE SIZE_MAX
+
+    /* An EngineGL33. The callbacks may use the backend, too. */
+    typedef struct
+    {
+        prs_gl33* gl;
+        void* engine;
+        int32_t* draw_calls; /* counts them */
+        void (*settings)(void* engine, prs_gl33_settings* result);
+        bool (*scene)(void* engine, prs_gl33_scene* result); /* false if there is none */
+        void (*crop)(void* engine, prs_gl33_crop* result);
+        size_t (*second_texture)(void* engine, uint8_t kind); /* loads it: 0 detail, 1 specular, 2 grass */
+    } prs_gl33_host;
+
+    /* The white texture is for what has none. This has to come first of all that is drawn with. */
+    void prs_gl33_make_white(prs_gl33* gl);
+    void prs_gl33_bind_white(prs_gl33* gl);
+    void prs_gl33_delete_white(prs_gl33* gl);
+    uint32_t prs_gl33_white(const prs_gl33* gl);
+    /* The two parts of Init3DState, before and after the shaders. The window is in pixels. */
+    void prs_gl33_start_state(prs_gl33* gl, prs_gl33_size window);
+    void prs_gl33_start_passes(const prs_gl33_host* host);
+    void prs_gl33_delete_samplers(prs_gl33* gl);
+    /* After someone else has changed the state of OpenGL. */
+    void prs_gl33_forget_state(prs_gl33* gl);
+    void prs_gl33_set_flat_color(prs_gl33* gl, bool is_flat);
+    bool prs_gl33_is_flat_color(const prs_gl33* gl);
+    void prs_gl33_set_coverage(prs_gl33* gl, bool enable);
+    bool prs_gl33_can_cover(const prs_gl33* gl);
+    bool prs_gl33_viewport(const prs_gl33* gl, int32_t result[4]);
+    void prs_gl33_push_debug_group(const prs_gl33* gl, const char* name, size_t size);
+    void prs_gl33_pop_debug_group(const prs_gl33* gl);
+
+    bool prs_gl33_is_in_3d(const prs_gl33* gl);
+    void prs_gl33_begin_screen_pass(const prs_gl33_host* host);
+    void prs_gl33_end_crop(const prs_gl33_host* host);
+    void prs_gl33_close_debug_group(prs_gl33* gl);
+    /* Only in a 3D pass. */
+    void prs_gl33_update_projection(const prs_gl33_host* host, const prs_transform* projection);
+    /* Returns whether the projection has to be updated. */
+    bool prs_gl33_set_bias(prs_gl33* gl, int32_t bias);
+    int32_t prs_gl33_bias(const prs_gl33* gl);
+    void prs_gl33_enable_sun(prs_gl33* gl, bool enable);
+    void prs_gl33_set_fog_color(prs_gl33* gl, prs_color color);
+
+    /* Meshes. flags is a Poseidon::render::LegacySpec, and color that of the object as a whole, or null. */
+    void prs_gl33_prepare_mesh(const prs_gl33_host* host, const prs_transform* world, const uint32_t flags[3],
+                               const prs_color* color);
+    void prs_gl33_prepare_section(const prs_gl33_host* host, size_t texture, const uint32_t flags[3]);
+    void prs_gl33_draw_section(const prs_gl33_host* host, const prs_gl33_shape_buffer* buffer, int32_t begin,
+                               int32_t end, const void* owner);
+
+    typedef struct prs_gl33_mesh_range
+    {
+        uint32_t array;
+        int32_t first, count;
+    } prs_gl33_mesh_range;
+
+    /* world is 16 numbers. A texture of 0 leaves the one that is bound. */
+    void prs_gl33_emit(const prs_gl33_host* host, const float* world, prs_gl33_mesh_range range, uint32_t texture0,
+                       uint32_t texture1);
+
+    /* A mesh that is drawn several times at once. False if there are too many, and if a part of it was drawn once. */
+    void prs_gl33_clear_instances(prs_gl33* gl);
+    bool prs_gl33_add_instance(prs_gl33* gl, const prs_transform* world);
+    void prs_gl33_begin_instances(prs_gl33* gl);
+    bool prs_gl33_end_instances(prs_gl33* gl);
+
+    /* The layout of Poseidon::DrawItem. */
+    typedef struct prs_gl33_draw_item
+    {
+        float world[4][4];
+        int32_t pass, bias;
+        uint32_t flags[3];
+        void* texture;
+        int32_t level, begin, end, first_index, index_count;
+        void* mesh;
+        bool is_mesh;
+        uint32_t array, texture0, texture1;
+    } prs_gl33_draw_item;
+
+    typedef struct
+    {
+        int32_t mesh_draws, mesh_indices, vertex_calls, vertices, fans, fan_indices;
+    } prs_gl33_counts;
+
+    /* What was drawn in this frame, until the next draw. */
+    const prs_gl33_draw_item* prs_gl33_draws(const prs_gl33* gl, size_t* count);
+    void prs_gl33_clear_draws(prs_gl33* gl);
+    prs_gl33_counts prs_gl33_take_counts(prs_gl33* gl); /* since the last time */
+
+    /* Queues. */
+    typedef struct prs_gl33_picture
+    {
+        size_t texture;
+        uint32_t flags;
+        bool is_alpha; /* one can see through parts of the texture */
+    } prs_gl33_picture;
+
+    void prs_gl33_make_queue_buffers(prs_gl33* gl);
+    void prs_gl33_delete_queue_buffers(prs_gl33* gl);
+    void prs_gl33_free_queues(prs_gl33* gl); /* without drawing */
+    void prs_gl33_flush_queues(const prs_gl33_host* host, bool keep_empty);
+    void prs_gl33_close_queues(const prs_gl33_host* host);
+    void prs_gl33_set_reorder(const prs_gl33_host* host, bool enable);
+    void prs_gl33_prepare_triangles(const prs_gl33_host* host, prs_gl33_picture picture);
+    void prs_gl33_add_vertices(const prs_gl33_host* host, const prs_screen_vertex* vertices, int32_t count);
+    /* Corners count from the first of the vertices that were added last. */
+    void prs_gl33_queue_fan(const prs_gl33_host* host, const int16_t* corners, int32_t count);
+    /* prs_faces, from one to before another, in bytes. */
+    void prs_gl33_queue_faces(const prs_gl33_host* host, const int16_t* faces, int32_t size, int32_t corners,
+                              int32_t face_size, int32_t begin, int32_t end);
+
+    /* Pictures and lines on the screen. */
+    typedef struct
+    {
+        float x, y, w, h;
+    } prs_gl33_rect;
+
+    typedef struct
+    {
+        prs_gl33_picture picture;
+        uint32_t colors[4]; /* top left, top right, bottom right, bottom left */
+        prs_uv top_left, top_right, bottom_left;
+    } prs_gl33_flat;
+
+    typedef struct prs_gl33_flat_vertex
+    {
+        float x, y, z, w, u, v;
+        uint32_t color;
+    } prs_gl33_flat_vertex;
+
+    typedef struct
+    {
+        float x, y, z, rhw;
+        uint32_t color;
+    } prs_gl33_line_end;
+
+    typedef struct
+    {
+        prs_vec3 center;
+        float rhw;
+        float width, height; /* of a half */
+        uint32_t color;
+        bool has_alpha_fog;
+    } prs_gl33_decal;
+
+    void prs_gl33_draw_2d(const prs_gl33_host* host, const prs_gl33_flat* flat, const prs_gl33_rect* rect,
+                          const prs_gl33_rect* clip, prs_gl33_size window);
+    /* offset, two numbers or null, is added after clipping. */
+    void prs_gl33_draw_poly(const prs_gl33_host* host, prs_gl33_picture picture, const prs_gl33_flat_vertex* vertices,
+                            int32_t count, const prs_gl33_rect* clip, const float* offset);
+    void prs_gl33_draw_line(const prs_gl33_host* host, prs_gl33_picture picture, const prs_gl33_line_end ends[2],
+                            bool is_dotted, const prs_gl33_rect* clip);
+    void prs_gl33_draw_decal(const prs_gl33_host* host, prs_gl33_picture picture, const prs_gl33_decal* decal,
+                             prs_gl33_size window);
+    /* With the current picture. */
+    void prs_gl33_draw_point(const prs_gl33_host* host, const prs_screen_vertex* point);
+    void prs_gl33_draw_test_pattern(const prs_gl33_host* host, const char* name, size_t size);
 
 #ifdef __cplusplus
 }
