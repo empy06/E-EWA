@@ -133,8 +133,6 @@ void SquadParser::OnStartElement(RString name, XMLAttributes& attributes)
 {
     if (strcmp(name, "squad") == 0)
     {
-        NET_ERROR(!_ctxSquad);
-        NET_ERROR(!_ctxMember);
         _ctxSquad = true;
         const XMLAttribute* attr = attributes.Find("nick");
         if (attr)
@@ -144,8 +142,6 @@ void SquadParser::OnStartElement(RString name, XMLAttributes& attributes)
     }
     else if (strcmp(name, "member") == 0)
     {
-        NET_ERROR(_ctxSquad);
-        NET_ERROR(!_ctxMember);
         _ctxMember = true;
         const XMLAttribute* attr = attributes.Find("id");
         if (attr && attr->value == _identity->id)
@@ -163,13 +159,10 @@ void SquadParser::OnEndElement(RString name)
 {
     if (strcmp(name, "squad") == 0)
     {
-        NET_ERROR(_ctxSquad);
-        NET_ERROR(!_ctxMember);
         _ctxSquad = false;
     }
     else if (strcmp(name, "member") == 0)
     {
-        NET_ERROR(_ctxMember);
         _ctxMember = false;
         if (_found)
         {
@@ -796,7 +789,8 @@ void NetworkComponent::DecodeMessage(int from, NetworkMessageRaw& src)
 #if _ENABLE_CHEATS
             int oldPos = src.GetPos();
 #endif
-            src.Get((int&)type, NCTSmallUnsigned);
+            if (!src.Get((int&)type, NCTSmallUnsigned))
+                return;
             NetworkMessageFormatBase* format = GetFormat(type);
             if (!format)
             {

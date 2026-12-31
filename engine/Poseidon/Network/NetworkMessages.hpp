@@ -26,11 +26,13 @@ protected:
 	char *_externalBuffer;
 	// size of external raw data
 	int _externalBufferSize;
+	// No string ends in the external buffer at or after this position
+	int _noStringEndFrom;
 public:
 	NetworkMessageRaw()
-	{_pos = 0; _buffer.Realloc(1024); _externalBuffer = nullptr; _externalBufferSize = 0;}
+	{_pos = 0; _buffer.Realloc(1024); _externalBuffer = nullptr; _externalBufferSize = 0; _noStringEndFrom = INT_MAX;}
 	NetworkMessageRaw(char *buffer, int size)
-	{_pos = 0; _externalBuffer = buffer; _externalBufferSize = size;}
+	{_pos = 0; _externalBuffer = buffer; _externalBufferSize = size; _noStringEndFrom = INT_MAX;}
 
 	// Return total size of valid data
 	int GetSize() const {return _externalBuffer ? _externalBufferSize : _buffer.Size();}

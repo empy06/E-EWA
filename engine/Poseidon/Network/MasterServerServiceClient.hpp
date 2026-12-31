@@ -11,7 +11,9 @@
 #include <Poseidon/Network/MasterServerBrowser.hpp>
 #include <Poseidon/Network/MasterServerProtocol.hpp>
 
+#if !POSEIDON_USE_RUST
 struct cJSON;
+#endif
 
 namespace Poseidon
 {
@@ -212,6 +214,7 @@ inline bool TryParseMasterServerAuthority(const std::string& authority, std::str
     return !host.empty() && port > 0;
 }
 
+#if !POSEIDON_USE_RUST
 inline std::string UrlEncodeMasterServerServiceValue(const char* value)
 {
     if (value == nullptr)
@@ -281,6 +284,7 @@ inline std::string NormalizeMasterServerServiceBaseUrl(const char* masterServerH
     }
     return url;
 }
+#endif // !POSEIDON_USE_RUST
 
 inline void AssignMasterServerServiceSession(MasterServerServiceSession& session, const char* address, int hostPort,
                                              const char* hostName, const char* mission,
@@ -418,11 +422,13 @@ const char* GetMasterServerServiceSessionStringValue(const MasterServerServiceSe
 int GetMasterServerServiceSessionIntValue(const MasterServerServiceSession& session, const char* key, int fallback);
 int GetMasterServerServiceSessionPing(const MasterServerServiceSession& session);
 const char* GetMasterServerServiceSessionAddress(const MasterServerServiceSession& session);
+#if !POSEIDON_USE_RUST
 const cJSON* GetMasterServerServiceJsonItem(const cJSON* object, const char* key);
 std::string GetMasterServerServiceJsonString(const cJSON* object, const char* key);
 int GetMasterServerServiceJsonInt(const cJSON* object, const char* key, int fallback);
 int64_t GetMasterServerServiceJsonInt64(const cJSON* object, const char* key, int64_t fallback);
 bool GetMasterServerServiceJsonBool(const cJSON* object, const char* key, bool fallback);
+#endif
 std::string BuildMasterServerServiceUserAgent(const char* role);
 
 template <class FetchFn>
@@ -460,8 +466,10 @@ std::string BuildMasterServerServiceHeartbeatUrl(const char* masterServerHost);
 std::string BuildMasterServerServiceUnregisterUrl(const char* masterServerHost, const char* serverId);
 std::string BuildMasterServerServiceRegistrationJson(const MasterServerServiceRegistration& registration);
 bool StoreMasterServerServiceTokenFile(const std::string& path, const std::string& token);
+#if !POSEIDON_USE_RUST
 bool TryParseMasterServerServiceSession(const cJSON* object, MasterServerServiceSession& session);
 bool TryParseMasterServerServiceModCatalogEntry(const cJSON* object, MasterServerServiceModCatalogEntry& entry);
+#endif
 bool ParseMasterServerServiceModDetailResponse(const char* json, MasterServerServiceModCatalogEntry& detail);
 bool ParseMasterServerServiceServerDetailResponse(const char* json, MasterServerServiceServerDetail& detail);
 bool ParseMasterServerServiceModListResponse(const char* json, std::vector<MasterServerServiceModCatalogEntry>& mods);
@@ -473,6 +481,9 @@ inline const char* GetMasterServerServicePublishAction(bool heartbeat)
     return heartbeat ? "heartbeat" : "register";
 }
 
+#if POSEIDON_USE_RUST
+std::string SanitizeMasterServerServiceError(const std::string& responseBody, size_t limit = 512);
+#else
 inline std::string SanitizeMasterServerServiceError(const std::string& responseBody, size_t limit = 512)
 {
     std::string result;
@@ -487,6 +498,7 @@ inline std::string SanitizeMasterServerServiceError(const std::string& responseB
     }
     return result;
 }
+#endif // POSEIDON_USE_RUST
 
 inline bool BuildMasterServerServicePublishRequest(const char* masterServerHost,
                                                    const MasterServerServiceRegistration& registration, bool heartbeat,

@@ -595,6 +595,10 @@ TMError NetworkMessageContext::IdxTransfer(int index, NetworkDataType& type, Net
     else
     {
         const RefNetworkData& val = _msg->values[index];
+        if (val.IsNull())
+        {
+            return TMGeneric; // was refused by DecodeMsgItem
+        }
         CHECK_ASSIGN(valTyped, val, const RefNetworkDataWithFormat)
         type = valTyped->format.type;
         compression = valTyped->format.compression;
@@ -1060,12 +1064,18 @@ bool NetworkMessageRaw::GetNoCompression(RString& value)
     int lastPos = _pos;
     if (_externalBuffer)
     {
+        // A search that found no end once need not be repeated further on.
+        if (_pos >= _noStringEndFrom)
+        {
+            return false;
+        }
         while (lastPos < _externalBufferSize && _externalBuffer[lastPos])
         {
             lastPos++;
         }
         if (lastPos >= _externalBufferSize)
         {
+            _noStringEndFrom = _pos;
             return false;
         }
         value = _externalBuffer + _pos;
@@ -1813,10 +1823,13 @@ RefNetworkData NetworkComponent::DecodeMsgItem(NetworkMessageRaw& src, NetworkMe
             int m;
             if (!src.GetCount(m, NCTSmallUnsigned))
                 return value;
-            array.Resize(m);
+            // Ends with the first string that is not there.
             for (int j = 0; j < m; j++)
             {
-                src.Get(array[j], formatItem.compression);
+                RString string;
+                if (!src.Get(string, formatItem.compression))
+                    break;
+                array.Add(string);
             }
             return value;
         }
@@ -1828,11 +1841,13 @@ RefNetworkData NetworkComponent::DecodeMsgItem(NetworkMessageRaw& src, NetworkMe
             int m;
             if (!src.GetCount(m, NCTSmallUnsigned))
                 return value;
-            array.Resize(m);
+            // Ends with the first word that is not there.
             for (int j = 0; j < m; j++)
             {
-                src.Get(array[j].id, formatItem.compression);
-                src.Get(array[j].pauseAfter, formatItem.compression);
+                RadioWord word;
+                if (!src.Get(word.id, formatItem.compression) || !src.Get(word.pauseAfter, formatItem.compression))
+                    break;
+                array.Add(word.id, word.pauseAfter);
             }
             return value;
         }
@@ -1903,11 +1918,12 @@ RefNetworkData NetworkComponent::DecodeMsgItem(NetworkMessageRaw& src, NetworkMe
         {
             // Read into ints and range-check before casting to the enums: a
             // tampered wire value out of range would make `type`/`compression`
-            // invalid enum values, and every later load of them is UB.
+            // invalid enum values, and every later load of them is UB. Data inside
+            // Data is never sent.
             int typeI = 0, compI = 0;
             src.Get(typeI, NCTSmallUnsigned);
             src.Get(compI, NCTSmallUnsigned);
-            if (typeI < 0 || typeI > NDTData || compI < 0 || compI > NCTMatrixOrientation)
+            if (typeI < 0 || typeI >= NDTData || compI < 0 || compI > NCTMatrixOrientation)
             {
                 RptF("Bad data type/compression %d/%d", typeI, compI);
                 return RefNetworkDataNull();

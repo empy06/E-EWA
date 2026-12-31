@@ -5,9 +5,56 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/NetService.h>
+#endif
 
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+
+bool ParseIPv4(const char* s, uint32_t& out)
+{
+    return s && prs_parse_ipv4({Rust::Bytes(s), strlen(s)}, &out);
+}
+
+RString FormatIPv4(uint32_t ip)
+{
+    std::string text;
+    prs_format_ipv4(ip, Rust::Append<std::string>, &text);
+    return RString(text.c_str());
+}
+
+void LoadIpBanList(RString path, FindArray<uint32_t>& out)
+{
+    out.Clear();
+    QIFStream f;
+    f.open(path);
+    if (f.fail() || f.rest() <= 0)
+        return;
+    Rust::Reply reply;
+    prs_read_ban_list({Rust::Bytes(f.act()), static_cast<size_t>(f.rest())}, Rust::Reply::Write, &reply);
+    for (uint32_t left = reply.Count(); left > 0; --left)
+        out.Add(reply.Get<uint32_t>());
+}
+
+void SaveIpBanList(RString path, const FindArray<uint32_t>& list)
+{
+    std::string text;
+    prs_write_ban_list(list.Data(), static_cast<size_t>(list.Size()), Rust::Append<std::string>, &text);
+    QOFStream f(path);
+    f.write(text.data(), static_cast<int>(text.size()));
+    f.close();
+}
+
+BanMode ParseBanMode(const char* s)
+{
+    return static_cast<BanMode>(prs_ban_mode({Rust::Bytes(s), s ? strlen(s) : 0}));
+}
+
+#else
+
 bool ParseIPv4(const char* s, uint32_t& out)
 {
     if (!s)
@@ -107,4 +154,6 @@ BanMode ParseBanMode(const char* s)
     }
     return BanMode::Both;
 }
+
+#endif // POSEIDON_USE_RUST
 } // namespace Poseidon

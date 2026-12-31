@@ -1481,9 +1481,9 @@ NetworkMessageFormatBase* NetworkClient::GetFormat(/*int client, */ int type)
     {
         // dynamic format
         int index = type - NMTFirstVariant;
-        if (index >= _formats.Size())
+        if (index >= _formats.Size() || _formats[index].NItems() == 0)
         {
-            return nullptr;
+            return nullptr; // not received
         }
         return &_formats[index];
     }

@@ -2,22 +2,10 @@
 #include <ctype.h>
 #include <Poseidon/Foundation/Common/Win.h>
 #include <Poseidon/Foundation/Framework/LogFlags.hpp>
-#ifndef _WIN32
-#include <arpa/inet.h>
-#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#ifndef _WIN32
-#include <sys/select.h>
-#endif
 #include <sys/stat.h>
-#ifndef _WIN32
-#include <sys/time.h>
-#endif
-#ifndef _WIN32
-#include <unistd.h>
-#endif
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Framework/GlobalAlive.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
@@ -30,14 +18,10 @@
 #include <vector>
 #if defined _WIN32
 #include <winInet.h>
-#else
-#include <errno.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <netdb.h>
-#include <fcntl.h>
-#include <signal.h>
+#endif
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/NetService.h>
 #endif
 
 #define BUFFER_SIZE 256
@@ -97,6 +81,7 @@ CurlDownloadStatus DownloadFileWithCurl(const char* url, const char* proxyServer
 
     const std::string effectiveUrl = Poseidon::ResolveHttpTestUrl(url);
     curl_easy_setopt(curl, CURLOPT_URL, effectiveUrl.c_str());
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https,ftp,ftps");
     curl_easy_setopt(curl, CURLOPT_USERAGENT, AGENT_NAME);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
@@ -386,413 +371,6 @@ void QIHTTPStream::unget()
     }
 }
 
-#else
-
-#define HTTP_LOG
-#define HTTP_SUPER_LOG
-
-// HTTP/FTP source wrapped as a stream.
-class QIHTTPStream
-{
-  protected:
-    char* ptr;
-    char* beginPtr;
-    char* endPtr;
-
-  public:
-    bool ok;
-
-    QIHTTPStream();
-
-    ~QIHTTPStream();
-
-    // Open an HTTP/FTP URL (FTP via proxy only). proxyServer is "address:port" or null.
-    void open(const char* url, const char* proxyServer);
-
-    void close();
-
-    // Pointer to the downloaded data; sets size.
-    const unsigned char* getData(unsigned& size);
-
-    // Read one char; -1 on error/EOF.
-    int get();
-
-    void unget();
-
-    bool fail() const { return !ok; }
-    bool eof() const { return (ptr >= endPtr); }
-};
-
-QIHTTPStream::QIHTTPStream()
-{
-    ok = false;
-    ptr = beginPtr = endPtr = nullptr;
-}
-
-QIHTTPStream::~QIHTTPStream()
-{
-    close();
-}
-
-static bool httpInt = false;
-
-// SIGPIPE handler (connection refused).
-void handlePipe(int sig)
-{
-    httpInt = true;
-}
-
-void QIHTTPStream::open(const char* url, const char* proxyServer)
-{
-    close();
-    if (!url || !url[0])
-        return;
-    LOG_DEBUG(Core, "Fetching URL: '{}' via proxy: {}", url, proxyServer ? proxyServer : "<direct>");
-#ifdef NET_LOG_HTTP
-#ifdef NET_LOG_BRIEF
-    NetLog("HTTP('%s','%s')", url, proxyServer ? proxyServer : "<direct>");
-#else
-    NetLog("Fetching URL: '%s' via proxy: %s", url, proxyServer ? proxyServer : "<direct>");
-#endif
-#endif
-    struct sockaddr_in server; // [host:port] a connection will be established to
-    memset(&server, 0, sizeof(server));
-    server.sin_port = htons(80);
-    char localHost[512]; // host to be asked
-    char localUrl[512];  // requested URL
-    char* port;
-    struct hostent* hos; // resolved host-name
-    if (proxyServer && proxyServer[0])
-    {
-        // I'll determine connecting host first:
-        port = (char*)strchr(proxyServer, ':');
-        if (port)
-        { // colon found!
-            if (isdigit(port[1]))
-                server.sin_port = htons(atoi(port + 1));
-            port[0] = (char)0;
-            hos = gethostbyname(proxyServer);
-            port[0] = ':';
-        }
-        else
-        { // proxy-port should be 80
-            hos = gethostbyname(proxyServer);
-        }
-        if (!hos)
-            return;
-        memcpy((char*)&server.sin_addr, (char*)hos->h_addr, hos->h_length);
-        // and then check the URL-format:
-        if (memcmp(url, "http://", 7) && memcmp(url, "ftp://", 6))
-            snprintf(localUrl, sizeof(localUrl), "http://%s", url);
-        else
-            strncpy(localUrl, url, sizeof(localUrl));
-        localUrl[sizeof(localUrl) - 1] = (char)0;
-    }
-    else
-    { // direct connection to a HTTP server
-        const char* host = strchr(url, ':');
-        if (!host)
-            host = url;
-        else
-        {
-            if (host[1] == '/' && host[2] == '/')
-                host += 3;
-            else
-                host = url;
-        }
-        port = (char*)strchr(host, ':');
-        char* absolute = (char*)strchr(host, '/');
-        if (port && (!absolute || port < absolute) && isdigit(port[1]))
-        {
-            server.sin_port = htons(atoi(port + 1));
-            memcpy(localHost, host, port - host);
-            localHost[port - host] = (char)0;
-        }
-        else
-        { // no colon!
-            if (absolute)
-            {
-                memcpy(localHost, host, absolute - host);
-                localHost[absolute - host] = (char)0;
-            }
-            else
-                snprintf(localHost, sizeof(localHost), "%s", (const char*)host);
-        }
-        hos = gethostbyname(localHost);
-        if (!hos)
-            return;
-        memcpy((char*)&server.sin_addr, (char*)hos->h_addr, hos->h_length);
-        if (absolute)
-        {
-            strncpy(localUrl, absolute, sizeof(localUrl));
-            localUrl[sizeof(localUrl) - 1] = (char)0;
-        }
-        else
-            snprintf(localUrl, sizeof(localUrl), "%s", (const char*)"/");
-    }
-
-#ifdef HTTP_LOG
-    LOG_DEBUG(Core, "HTTP server: {:08x}:{} ({}), url: '{}'", ntohl(*((unsigned*)&server.sin_addr)),
-              ntohs(server.sin_port), (unsigned)server.sin_family, localUrl);
-#endif
-#ifdef NET_LOG_HTTP
-#ifdef NET_LOG_BRIEF
-    NetLog("HTTP(%08x:%u,%u,'%s')", ntohl(*((unsigned*)&server.sin_addr)), ntohs(server.sin_port),
-           (unsigned)server.sin_family, localUrl);
-#else
-    NetLog("HTTP server: %08x:%u (%u), url: '%s'", ntohl(*((unsigned*)&server.sin_addr)), ntohs(server.sin_port),
-           (unsigned)server.sin_family, localUrl);
-#endif
-#endif
-
-    // handle the SIGPIPE (for connection-refuse):
-    signal(SIGPIPE, handlePipe);
-    httpInt = false;
-    // make the HTTP request:
-    char req[4096];
-    int sock, i;
-    if ((sock = socket(AF_INET, SOCK_STREAM, 0)) < 0)
-    {
-        LOG_DEBUG(Core, "HTTP: Cannot get a socket!");
-        return;
-    }
-    server.sin_family = AF_INET;
-    if (fcntl(sock, F_SETFL, FNDELAY) < 0)
-    {
-        LOG_DEBUG(Core, "HTTP: Cannot set FNDELAY mode!");
-        ::close(sock);
-        return;
-    }
-    if (connect(sock, (struct sockaddr*)&server, sizeof(server)) < 0 && // initiate the connection
-        errno != EINPROGRESS)
-    {
-        LOG_DEBUG(Core, "HTTP: Connection refused (errno={})!", errno);
-        ::close(sock);
-        return;
-    }
-
-    // check the timeout:
-    struct timeval ti;
-    ti.tv_sec = 5;
-    ti.tv_usec = 0; // are 5 seconds enough?
-    fd_set mask;
-    FD_ZERO(&mask);
-    FD_SET(sock, &mask);
-    if (!select(sock + 1, nullptr, &mask, nullptr, &ti))
-    {
-        LOG_DEBUG(Core, "HTTP: Connection timeout!");
-        ::close(sock);
-        return;
-    }
-    if (fcntl(sock, F_SETFL, 0) < 0)
-    {
-        LOG_DEBUG(Core, "HTTP: Cannot set FDELAY mode!");
-        ::close(sock);
-        return;
-    }
-
-    // assembly the request string:
-    snprintf(req, sizeof(req), "%s", (const char*)"GET ");
-    ptr = req + 4;
-    port = localUrl;
-    while (port[0] && ptr < req + sizeof(req))
-        if (port[0] == ' ' || port[0] == '<' || port[0] == '>' || port[0] == '"' || port[0] == '#' || port[0] == '%' ||
-            port[0] == '{' || port[0] == '}' || port[0] == '|' || port[0] == '\\' || port[0] == '^' || port[0] == '~' ||
-            port[0] == '[' || port[0] == ']' || port[0] == '`')
-        { // percent-escape
-            ptr += snprintf(ptr, req + sizeof(req) - ptr, "%%%02X", (unsigned)port[0]);
-            port++;
-        }
-        else
-            *ptr++ = *port++;
-    if (proxyServer && proxyServer[0])
-        snprintf(ptr, req + sizeof(req) - ptr,
-                 " HTTP/1.0\r\n"
-                 "User-Agent: BI Agent/1.99\r\n"
-                 "\r\n");
-    else
-        snprintf(ptr, req + sizeof(req) - ptr,
-                 " HTTP/1.0\r\n"
-                 "Host: %s\r\n"
-                 "User-Agent: BI Agent/1.99\r\n"
-                 "\r\n",
-                 localHost);
-    req[sizeof(req) - 1] = (char)0;
-    int msgLen = strlen(req);
-#ifdef HTTP_SUPER_LOG
-    LOG_DEBUG(Core, "HTTP request: {}", req);
-#endif
-
-    // send the request string:
-    int sent;
-    ptr = req;
-    while (msgLen)
-    {
-        ti.tv_sec = 5;
-        ti.tv_usec = 0; // are 5 seconds enough?
-        FD_ZERO(&mask);
-        FD_SET(sock, &mask);
-        if (!select(sock + 1, nullptr, &mask, nullptr, &ti))
-        {
-            LOG_DEBUG(Core, "HTTP: Error sending data (timeout)!");
-            ::close(sock);
-            return;
-        }
-        sent = send(sock, ptr, msgLen, 0);
-        if (sent < 0 || httpInt)
-        {
-            LOG_DEBUG(Core, "HTTP: Error sending data (errno={})!", errno);
-            ::close(sock);
-            return;
-        }
-        ptr += sent;
-        msgLen -= sent;
-    }
-
-    // ... and receive the response:
-    ptr = req;
-    int left = sizeof(req);
-    endPtr = nullptr;
-    int errCounter = 12;
-    do
-    {
-        ti.tv_sec = 8;
-        ti.tv_usec = 0; // 8 seconds ... to be sure (for proxy-caches)
-        FD_ZERO(&mask);
-        FD_SET(sock, &mask);
-        if (!select(sock + 1, &mask, nullptr, nullptr, &ti) || httpInt)
-        {
-            LOG_DEBUG(Core, "HTTP: Error receiving data (timeout)!");
-            ::close(sock);
-            ptr = endPtr = nullptr;
-            return;
-        }
-        msgLen = recv(sock, ptr, left, 0); // receive at least the response header
-        if (msgLen < 0)
-        {
-            LOG_DEBUG(Core, "HTTP: Error receiving response header ({})!", errno);
-            if (--errCounter < 0)
-                break;
-        }
-        else
-        {
-            ptr += msgLen;
-            left -= msgLen;
-        }
-    } while (!(endPtr = strstr(req, "\r\n\r\n")) && left > 0);
-
-    // look for "Content-Length:" header:
-    if (endPtr)
-        endPtr[0] = (char)0;
-    else
-    {
-        LOG_DEBUG(Core, "HTTP: Response header is too long!");
-        ::close(sock);
-        ptr = endPtr = nullptr;
-        return;
-    }
-    port = strcasestr(req, "\r\nContent-length:");
-    if (!port)
-    {
-        LOG_DEBUG(Core, "HTTP: Missing Content-length field (header len={})!", endPtr - req);
-#ifdef HTTP_SUPER_LOG
-        LOG_DEBUG(Core, "{}", req);
-#endif
-        ::close(sock);
-        ptr = endPtr = nullptr;
-        return;
-    }
-
-    // prepare the data-array:
-    int totalLen = atoi(port + 17);
-    endPtr += 4;
-    beginPtr = (char*)malloc(totalLen);
-    memcpy(beginPtr, endPtr, ptr - endPtr);
-    ptr = beginPtr + (ptr - endPtr);
-    endPtr = beginPtr + totalLen;
-    left = endPtr - ptr;
-
-    // read the rest of data:
-    errCounter = 12;
-    do
-    {
-        ti.tv_sec = 5;
-        ti.tv_usec = 0; // are 5 seconds enough?
-        FD_ZERO(&mask);
-        FD_SET(sock, &mask);
-        if (!select(sock + 1, &mask, nullptr, nullptr, &ti))
-        {
-            LOG_DEBUG(Core, "HTTP: Truncating data to {} bytes", ptr - beginPtr);
-            endPtr = ptr;
-            break;
-        }
-        msgLen = recv(sock, ptr, left, 0); // receive rest of the data
-        if (msgLen < 0)
-        {
-            LOG_DEBUG(Core, "HTTP: Error receiving data ({})!", errno);
-            if (--errCounter < 0)
-            {
-                endPtr = ptr;
-                break;
-            }
-        }
-        else
-        {
-            ptr += msgLen;
-            left -= msgLen;
-        }
-    } while (left);
-
-    ::close(sock);
-    LOG_DEBUG(Core, "HTTP: OK loading URL '{}' ({} bytes)", url, endPtr - beginPtr);
-#ifdef NET_LOG_HTTP
-#ifdef NET_LOG_BRIEF
-    NetLog("HTTP('%s',%u)", url, endPtr - beginPtr);
-#else
-    NetLog("HTTP: OK loading URL '%s' (%u bytes)", url, endPtr - beginPtr);
-#endif
-#endif
-
-    ok = true;
-    ptr = beginPtr;
-}
-
-void QIHTTPStream::close()
-{
-    if (beginPtr)
-        free(beginPtr);
-    ptr = beginPtr = endPtr = nullptr;
-    ok = false;
-}
-
-const unsigned char* QIHTTPStream::getData(unsigned& size)
-{
-    if (!ok || !beginPtr)
-        return nullptr;
-    size = endPtr - beginPtr;
-#ifdef HTTP_LOG
-    LOG_DEBUG(Core, "HTTP-getData: {} bytes", size);
-#endif
-    return (const unsigned char*)beginPtr;
-}
-
-int QIHTTPStream::get()
-{
-    if (!ok || !ptr || ptr >= endPtr)
-        return -1;
-    return *ptr++;
-}
-
-void QIHTTPStream::unget()
-{
-    if (beginPtr && ptr > beginPtr)
-        ptr--;
-}
-
-#endif
-
-#ifdef _WIN32
-
 class BufferedWrite
 {
     enum
@@ -902,35 +480,7 @@ bool DownloadFile(const char* url, const char* filename, const char* proxyServer
     {
         return Poseidon::WriteFileUtf8(filename, payload.data(), payload.size());
     }
-    if (curlStatus == CurlDownloadStatus::Rejected)
-    {
-        return false;
-    }
-
-    QIHTTPStream in;
-    in.open(url, proxyServer);
-    if (in.fail())
-        return false;
-    LocalPath(fn, filename);
-    int file = ::open(fn, O_CREAT | O_WRONLY | O_TRUNC, S_IREAD | S_IWRITE);
-    if (!file)
-        return false;
-    unsigned size;
-    const unsigned char* data = in.getData(size);
-    if (!data)
-    {
-        ::close(file);
-        return false;
-    }
-    if (maxSize > 0 && size > maxSize)
-    {
-        ::close(file);
-        ::unlink(filename);
-        return false;
-    }
-    int sizeWritten = ::write(file, data, size);
-    ::close(file);
-    return (sizeWritten == size);
+    return false;
 }
 
 #endif
@@ -1003,28 +553,8 @@ char* DownloadFile(const char* url, size_t& size, const char* proxyServer, size_
             memcpy(copy, payload.data(), size);
         return copy;
     }
-    if (curlStatus == CurlDownloadStatus::Rejected)
-    {
-        size = 0;
-        return nullptr;
-    }
-
-    QIHTTPStream in;
-    in.open(url, proxyServer);
     size = 0;
-    if (in.fail())
-        return nullptr;
-    unsigned s;
-    const unsigned char* data = in.getData(s);
-    if (!data)
-        return nullptr;
-    if (maxSize > 0 && s > maxSize)
-        return nullptr;
-    size = s;
-    char* copy = (char*)malloc(size);
-    if (copy)
-        memcpy(copy, data, size);
-    return copy;
+    return nullptr;
 }
 
 #endif
@@ -1055,6 +585,58 @@ const XMLAttribute* XMLAttributes::Find(RString name) const
     }
     return nullptr;
 }
+
+#if POSEIDON_USE_RUST
+
+bool SAXParser::Parse(QIStream& in)
+{
+    _abort = false;
+    OnStartDocument();
+
+    while (!_abort)
+    {
+        I_AM_ALIVE();
+
+        Poseidon::Rust::Reply reply;
+        const int32_t result = prs_xml_next(Poseidon::Rust::Stream(in), Poseidon::Rust::Reply::Write, &reply);
+        if (result == PRS_XML_END)
+        {
+            OnEndDocument();
+            return true;
+        }
+        if (result == PRS_XML_FAILED)
+        {
+            return false;
+        }
+        for (uint32_t events = reply.Count(); events > 0; events--)
+        {
+            const int32_t event = reply.Int();
+            const RString text = reply.Text().c_str();
+            if (event == PRS_XML_START_ELEMENT)
+            {
+                XMLAttributes attributes;
+                for (uint32_t left = reply.Count(); left > 0; left--)
+                {
+                    const RString name = reply.Text().c_str();
+                    const RString value = reply.Text().c_str();
+                    attributes.Add(name, value);
+                }
+                OnStartElement(text, attributes);
+            }
+            else if (event == PRS_XML_END_ELEMENT)
+            {
+                OnEndElement(text);
+            }
+            else
+            {
+                OnCharacters(text);
+            }
+        }
+    }
+    return true;
+}
+
+#else
 
 #define ISSPACE(c) ((c) >= 0 && (c) <= 32)
 
@@ -1110,8 +692,7 @@ static char ReadChar(Stream& in)
     {
         return '>';
     }
-    Fail("Unknown entity");
-    return '?';
+    return '?'; // unknown
 }
 
 static RString ReadPropertyName(Stream& in)
@@ -1321,7 +902,6 @@ bool SAXParser::Parse(QIStream& in)
                     c = in.get();
                     in.unget();
                 }
-                NET_ERROR(c == '>');
             }
             SkipTag(in);
         }
@@ -1338,3 +918,5 @@ bool SAXParser::Parse(QIStream& in)
     }
     return true;
 }
+
+#endif // POSEIDON_USE_RUST

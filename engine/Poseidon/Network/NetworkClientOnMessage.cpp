@@ -544,7 +544,12 @@ void NetworkClient::OnMessage(int from, NetworkMessage* msg, NetworkMessageType 
             int pos = index - NMTFirstVariant;
             _formats.Access(pos);
             _formats[pos].Clear();
-            _formats[pos].TransferMsg(ctx);
+            if (_formats[pos].TransferMsg(ctx) != TMOK || !_formats[pos].IsCompatibleWith(*GMsgFormats[index]))
+            {
+                LOG_WARN(Network, "Ignoring remote message format {} that does not fit", index);
+                _formats[pos].Clear();
+                break;
+            }
             _formats[pos].Init(GMsgFormats[index]->GetIndices()->Clone());
         }
         break;

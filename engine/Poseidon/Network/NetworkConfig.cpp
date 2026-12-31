@@ -2,6 +2,10 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <cstring>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/NetService.h>
+#endif
 
 const int DefaultNetworkPort = 1985;
 const char* DefaultMasterServer = "https://papa-bear.cz";
@@ -76,6 +80,12 @@ void SetNetworkMasterServer(const RString& host)
 
 RString FormatNetworkMasterServerAttribution(const RString& host)
 {
+#if POSEIDON_USE_RUST
+    std::string text;
+    prs_service_attribution({Poseidon::Rust::Bytes((const char*)host), static_cast<size_t>(host.GetLength())},
+                            Poseidon::Rust::Append<std::string>, &text);
+    return RString(text.c_str());
+#else
     if (host.GetLength() == 0)
         return "Operated by disabled";
 
@@ -86,6 +96,7 @@ RString FormatNetworkMasterServerAttribution(const RString& host)
         stripped += 7;
 
     return RString("Operated by ") + stripped;
+#endif
 }
 
 bool GetNetworkPublicServer()
