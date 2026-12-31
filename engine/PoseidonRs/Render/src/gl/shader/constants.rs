@@ -250,10 +250,9 @@ impl Constants {
         if self.instance_buffer == 0 || matrices.is_empty() {
             return;
         }
-        let numbers = matrices.iter().take(MAX_INSTANCES).flatten().flatten();
-        let bytes: Vec<u8> = numbers.flat_map(|number| number.to_ne_bytes()).collect();
+        let matrices = &matrices[..matrices.len().min(MAX_INSTANCES)];
         gl.bind_buffer(names::UNIFORM_BUFFER, self.instance_buffer);
-        gl.buffer_sub_data(names::UNIFORM_BUFFER, 0, &bytes);
+        gl.buffer_sub_matrices(names::UNIFORM_BUFFER, matrices);
     }
 
     /// `UpdateShadowMapLitState`: `None` draws without shadows.

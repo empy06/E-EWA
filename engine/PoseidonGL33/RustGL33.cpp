@@ -112,6 +112,7 @@ const prs_gl Functions = {
         &glad_glUseProgram,
         &glad_glVertexAttribPointer,
         &glad_glViewport,
+        &GLAD_GL_ARB_clip_control,
 };
 // clang-format on
 

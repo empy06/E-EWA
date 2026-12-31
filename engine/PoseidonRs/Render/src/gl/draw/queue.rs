@@ -152,8 +152,7 @@ impl Backend {
     pub fn make_queue_buffers(&mut self) {
         self.draw.buffers = QueueBuffers::new(&mut self.device, VERTEX_COUNT, INDEX_COUNT);
         let queues = &mut self.draw.queues;
-        // Like C++, this forgets `vertices_uploaded`: if the buffers are made again in the middle of a
-        // frame, the first vertices are missing until the buffer is full.
+        // Not `vertices_uploaded`: a frame has always ended here, so the next vertices start again.
         (queues.vertices_used, queues.indices_used) = (0, 0);
     }
 

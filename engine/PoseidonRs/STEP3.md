@@ -23,7 +23,7 @@ Sizes are lines of C++, with headers.
 | **G5** OpenGL backend | `PoseidonGL33` | 10,700 | `Render` | 3 and 4 |
 
 G5 has five parts, see [below](#the-opengl-backend). Its groundwork is done: what is bound
-(`GL33BindCache`), the trait `Gl`, and the check. Shaders (A), textures (B) and buffers (C) are merged.
+(`GL33BindCache`), the trait `Gl`, and the check. Shaders (A), textures (B), buffers (C) and drawing (D) are merged.
 
 **Merged so far:** G1, G2, G3, G4, I1, I2, I3, S1, S2, S3.
 
@@ -127,8 +127,8 @@ the game then.
 **The picture** needs no screen: with `GL33_REAL=1` in the environment, the same scripts run on the OpenGL of the
 computer, which Mesa draws in software. The dump then has a hash of every finished picture instead of the calls, and
 `GL33_PICTURES=<folder>` also writes the pictures as files. A script takes a few seconds, so use few variants.
-`gl33_buffer_second` crashes there, without Rust too: it draws a shape that a closed engine has made, which the game,
-with its one engine, does not do.
+Two ops crash there, without Rust too, and say nothing: `gl33_buffer_second` draws a shape that a closed engine has
+made, which the game, with its one engine, does not do, and `gl33_draw_none` is about having no OpenGL.
 
 What no check here can judge is a run with the real game data and a real sound and graphics card. After each
 round, `STATUS.md` names the commit to try and what to look and listen for.
@@ -174,6 +174,9 @@ These are in the original, so the port repeats them, except that Rust never writ
   resolution from before is wanted, the broken one counts as good; a picture of the map written then
   (`DumpShadowMap`) goes past the end of its memory in C++. After a screenshot of a window without a size, the next
   drawing goes to the wrong framebuffer.
+- Drawing (G5 D; read in the C++): when the vertex buffer is full in the middle of a list of points, the queue for them
+  is freed while it is still being filled, and points added after that, such as stars, can be missing. A polygon in 2D
+  with more than 32 corners writes past the end of its memory in C++.
 
 One difference on purpose: on Windows, the original reads the folder of the shader cache, and that of
 `--shader-override-dir`, in the code page of the system although the name is UTF-8. With a user name such as `Jörg` it

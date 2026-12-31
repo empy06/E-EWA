@@ -15,6 +15,7 @@ use std::fmt;
 
 pub use bind::{BindCounts, Bindings};
 
+use crate::matrix::GfxMatrix;
 use crate::mesh::ScreenVertex;
 
 /// Everything the backend keeps. There is one, which C++ makes with the first call and never frees.
@@ -346,5 +347,7 @@ pub trait Gl {
     // Drawing. Offsets are in bytes.
 
     fn buffer_sub_vertices(&self, target: u32, offset: usize, vertices: &[ScreenVertex]);
+    /// To the start of the buffer.
+    fn buffer_sub_matrices(&self, target: u32, matrices: &[GfxMatrix]);
     fn buffer_sub_indices(&self, target: u32, offset: usize, indices: &[u16]);
 }

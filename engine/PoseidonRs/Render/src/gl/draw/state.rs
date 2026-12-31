@@ -264,7 +264,7 @@ impl Backend {
             // Depth from 0 to 1, like Direct3D, for which the matrices are made.
             gl.clip_control(names::LOWER_LEFT, names::ZERO_TO_ONE);
         } else {
-            let text = "GL33: GL_ARB_clip_control not available, depth precision will be reduced";
+            let text = "GL33: GL_ARB_clip_control not available — depth precision will be reduced";
             device.log(Level::Warning, format_args!("{text}"));
         }
         draw.pass.clear_bias();

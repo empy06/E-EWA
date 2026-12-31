@@ -7,6 +7,7 @@ use std::ffi::CStr;
 use std::rc::Rc;
 
 use super::{Device, Gl, Level};
+use crate::matrix::GfxMatrix;
 use crate::mesh::ScreenVertex;
 
 /// What a test keeps of its [`Device`].
@@ -544,6 +545,9 @@ impl Gl for Fake {
             .map(|v| (v.position.x, v.position.y, v.position.z, format!("{:x}", v.color.0)))
             .collect();
         self.0.add(format!("buffer_sub_vertices {target} {offset} {vertices:?}"));
+    }
+    fn buffer_sub_matrices(&self, target: u32, matrices: &[GfxMatrix]) {
+        self.0.add(format!("buffer_sub_matrices {target} {matrices:?}"));
     }
     fn buffer_sub_indices(&self, target: u32, offset: usize, indices: &[u16]) {
         self.0.add(format!("buffer_sub_indices {target} {offset} {indices:?}"));

@@ -126,6 +126,7 @@ extern "C"
         void (**vertex_attrib_pointer)(uint32_t index, int32_t size, uint32_t kind, uint8_t normalized, int32_t stride,
                                        const void* offset);
         void (**viewport)(int32_t x, int32_t y, int32_t width, int32_t height);
+        const int* has_clip_control; /* not 0 if the driver says that it has GL_ARB_clip_control */
     } prs_gl;
 
     /* The backend, for the one thread that draws. There is one, see PoseidonGL33/RustGL33.hpp. It keeps
