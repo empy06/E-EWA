@@ -65,12 +65,26 @@ piece is ported, so that Rust is compared with sound code and has no exceptions 
 during a port, the porter reports it to the coordinator. A log with an error is not the way to handle a bad packet:
 `--strict` would let strangers end the game.
 
+## Files of round 1
+
+Each piece may change only its C++ files and these, so that the pieces do not get in each other's way. The empty files
+are there already.
+
+| | N1 | N2 | N4 |
+|---|---|---|---|
+| Rust | `Net/src/message` | `Net/src/channel` | `Net/src/service` |
+| Interface | `Ffi/src/net/message.rs`, `NetMessage.h` | `Ffi/src/net/channel.rs`, `NetChannel.h` | `Ffi/src/net/service.rs`, `NetService.h` |
+| Comparison | `ops/message*` | `oracle/net/net_channel.cpp`, its lines in `ops/net.rs` | `ops/service*` |
+
 ## Where the parts meet
 
 - **One narrow seam for N2 and N3.** The engine knows the transport only as `NetTranspClient`, `NetTranspServer` and
   `NetTranspSessionEnum`, made by three functions. With the switch on, these make small C++ classes that hold a Rust
   session. So N2 is not connected alone, and `NetMessage` and `NetChannel` get no C++ shell. The C++ of `Legacy` is
-  still built then, for its tests.
+  still built then, for its tests and for the guests on the fake network.
+- **Comparing N2 before N3 exists.** `net_channel` plays with connections only: programs without Rust use the classes of
+  `Legacy`, programs with it the C interface of N2. In both, some of the other ends are C++. N3 uses
+  the same functions for sockets, time and threads.
 - **Sockets and time** sit behind the traits `Udp` and `Clock`. `Ffi` implements them with functions from C++, as for
   OpenAL. No new crates.
 - **Threads.** C++ keeps making the two threads of each connection, with their priority, and they run Rust. All

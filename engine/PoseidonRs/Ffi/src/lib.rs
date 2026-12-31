@@ -12,6 +12,7 @@ use poseidon_core::InStream;
 pub mod audio;
 pub mod gl33;
 pub mod input;
+pub mod net;
 pub mod render;
 
 mod fs;

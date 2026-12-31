@@ -7,6 +7,7 @@ members = [
     "engine/PoseidonRs/Ffi",
     "engine/PoseidonRs/Formats",
     "engine/PoseidonRs/Input",
+    "engine/PoseidonRs/Net",
     "engine/PoseidonRs/Render",
     "engine/PoseidonRs/Script",
     "engine/Trident",

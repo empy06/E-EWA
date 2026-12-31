@@ -15,6 +15,7 @@ poseidon-core = { path = "../Core" }
 poseidon-formats = { path = "../Formats" }
 poseidon-audio = { path = "../Audio" }
 poseidon-input = { path = "../Input" }
+poseidon-net = { path = "../Net" }
 poseidon-render = { path = "../Render" }
 
 # The only crate in the port that may use unsafe code.

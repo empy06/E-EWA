@@ -1750,6 +1750,7 @@ dependencies = [
  "poseidon-core",
  "poseidon-formats",
  "poseidon-input",
+ "poseidon-net",
  "poseidon-render",
  "poseidon-script",
  "tempfile",
@@ -1763,6 +1764,7 @@ dependencies = [
  "poseidon-core",
  "poseidon-formats",
  "poseidon-input",
+ "poseidon-net",
  "poseidon-render",
 ]
 
@@ -1777,6 +1779,13 @@ dependencies = [
 
 [[package]]
 name = "poseidon-input"
+version = "0.1.0"
+dependencies = [
+ "poseidon-core",
+]
+
+[[package]]
+name = "poseidon-net"
 version = "0.1.0"
 dependencies = [
  "poseidon-core",

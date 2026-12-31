@@ -14,6 +14,7 @@ mod fs;
 mod gl33;
 mod input;
 mod lzss;
+mod message;
 mod net;
 mod p3d;
 mod paa;
@@ -24,6 +25,7 @@ mod render;
 mod rtm;
 mod script;
 mod script_gen;
+mod service;
 mod stringtable;
 mod wave;
 mod wrp;
@@ -97,7 +99,7 @@ const FORMATS: &[Op] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Op> {
-    [FORMATS, audio::OPS, input::OPS, render::OPS].into_iter().flatten()
+    [FORMATS, audio::OPS, input::OPS, message::OPS, render::OPS, service::OPS].into_iter().flatten()
 }
 
 /// Ops of `PoseidonOracleGL33`, for which both sides are programs.

@@ -118,15 +118,15 @@ Some messages about damaged files are worded differently or missing with it on.
 ## Checks before merging
 
 ```bash
-cargo fmt --check -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-render -p poseidon-ffi -p poseidon-difftest
+cargo fmt --check -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-net -p poseidon-render -p poseidon-ffi -p poseidon-difftest
 ```
 
 ```bash
-cargo clippy -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-render -p poseidon-ffi -p poseidon-difftest --all-targets -- -D warnings
+cargo clippy -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-net -p poseidon-render -p poseidon-ffi -p poseidon-difftest --all-targets -- -D warnings
 ```
 
 ```bash
-cargo test -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-render -p poseidon-ffi
+cargo test -p poseidon-core -p poseidon-formats -p poseidon-script -p poseidon-audio -p poseidon-input -p poseidon-net -p poseidon-render -p poseidon-ffi
 ```
 
 ## Status
