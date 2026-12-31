@@ -313,7 +313,7 @@ pub fn pad(_: &Path, data: &[u8], out: &mut Dump) {
             12 => {
                 let (begin, end) = (script.number() / 4.0, script.number() / 4.0);
                 let seconds = if script.below(8) != 0 {
-                    f32::from(script.byte()) / 100.0
+                    script.passed() as f32 / 1000.0
                 } else {
                     script.unit()
                 };
@@ -322,7 +322,12 @@ pub fn pad(_: &Path, data: &[u8], out: &mut Dump) {
             13 => game.controller.rumble.set_engine(script.number() / 4.0),
             14 => {
                 let key = script.byte().into();
-                game.queue.push_key(key, script.flag());
+                let down = script.flag();
+                // Sometimes about as many as fit.
+                let count = if script.below(8) != 0 { 1 } else { 56 + script.below(12) };
+                for _ in 0..count {
+                    game.queue.push_key(key, down);
+                }
             }
             15 => {
                 let count = script.below(20);
@@ -336,7 +341,11 @@ pub fn pad(_: &Path, data: &[u8], out: &mut Dump) {
             }
             16 => {
                 let action = UiAction::from_number(script.below(16)).expect("an action");
-                game.queue.push_intent(Intent { action, fallback: script.flag() });
+                let fallback = script.flag();
+                let count = if script.below(8) != 0 { 1 } else { 56 + script.below(12) };
+                for _ in 0..count {
+                    game.queue.push_intent(Intent { action, fallback });
+                }
             }
             17 => {
                 engine.size = [script.short().into(), script.short().into()];
@@ -365,9 +374,9 @@ pub fn pad(_: &Path, data: &[u8], out: &mut Dump) {
                 game.dump(out);
             }
             _ => {
-                let passed = script.byte();
-                game.now.0 += i32::from(passed);
-                game.ticks = game.ticks.wrapping_add(passed.into());
+                let passed = script.passed();
+                game.now.0 += passed;
+                game.ticks = game.ticks.wrapping_add_signed(passed);
                 has_world = true;
                 game.pad_frame(&world, connected, out);
                 game.dump(out);

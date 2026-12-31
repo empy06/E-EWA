@@ -271,7 +271,9 @@ ORACLE_OP(input_actions)
             {
                 const int axis = script.Flag() ? 1 : script.Below(N_JOYSTICK_AXES);
                 if (script.Flag())
-                    GInput.gamepad.jAxisLastActive[axis] = Glob.uiTime;
+                    GInput.gamepad.jAxisLastActive[axis] = Foundation::UITime(now - script.Passed());
+                if (script.Flag())
+                    GInput.gamepad.jAxisBigLastActive[axis] = Foundation::UITime(now - script.Passed());
                 out.Int("big step", input.ConsumeAxisBigActive(axis));
                 out.Int("recent axis", input.IsActionBoundToRecentAxis(ReadAction(script)));
                 break;
@@ -292,7 +294,7 @@ ORACLE_OP(input_actions)
                 continue;
             }
             default:
-                now += script.Byte();
+                now += script.Passed();
                 continue;
         }
         DumpTimes(out);

@@ -277,7 +277,8 @@ ORACLE_OP(input_pad)
             {
                 const float begin = script.Number() / 4;
                 const float end = script.Number() / 4;
-                SDLGamepad_PlayRamp(begin, end, script.Below(8) ? script.Byte() / 100.0f : script.Unit());
+                SDLGamepad_PlayRamp(begin, end,
+                                    script.Below(8) ? static_cast<float>(script.Passed()) / 1000.0f : script.Unit());
                 break;
             }
             case 13:
@@ -286,7 +287,10 @@ ORACLE_OP(input_pad)
             case 14:
             {
                 const SDL_Keycode key = script.Byte();
-                SDLInput_BufferUIKeyEvent(key, script.Flag());
+                const bool down = script.Flag();
+                // Sometimes about as many as fit.
+                for (int i = script.Below(8) ? 1 : 56 + script.Below(12); i > 0; i--)
+                    SDLInput_BufferUIKeyEvent(key, down);
                 break;
             }
             case 15:
@@ -300,7 +304,9 @@ ORACLE_OP(input_pad)
             case 16:
             {
                 const ControllerUiAction action = static_cast<ControllerUiAction>(script.Below(16));
-                SDLInput_BufferControllerUiAction(action, script.Flag());
+                const bool fallback = script.Flag();
+                for (int i = script.Below(8) ? 1 : 56 + script.Below(12); i > 0; i--)
+                    SDLInput_BufferControllerUiAction(action, fallback);
                 break;
             }
             case 17:
@@ -333,7 +339,7 @@ ORACLE_OP(input_pad)
                 break;
             default:
             {
-                const int passed = script.Byte();
+                const int passed = script.Passed();
                 now += passed;
                 sTicks += passed;
                 Glob.uiTime = Foundation::UITime(now);

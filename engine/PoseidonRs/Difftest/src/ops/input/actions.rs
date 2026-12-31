@@ -440,7 +440,10 @@ pub fn actions(_: &Path, data: &[u8], out: &mut Dump) {
             24 => {
                 let axis = if script.flag() { 1 } else { script.below(8) as usize };
                 if script.flag() {
-                    game.pad.last_active[axis] = now;
+                    game.pad.last_active[axis] = UiTime(now.0 - script.passed());
+                }
+                if script.flag() {
+                    game.pad.big_last_active[axis] = UiTime(now.0 - script.passed());
                 }
                 out.int("big step", take_big_step(&mut game.pad.big_last_active[axis], now));
                 let bindings = game.profiles[game.context].of(read_action(&mut script));
@@ -452,7 +455,7 @@ pub fn actions(_: &Path, data: &[u8], out: &mut Dump) {
                 continue;
             }
             _ => {
-                now.0 += i32::from(script.byte());
+                now.0 += script.passed();
                 continue;
             }
         }

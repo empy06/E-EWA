@@ -59,6 +59,17 @@ impl Script<'_> {
         (self.byte() % count).into()
     }
 
+    /// Milliseconds, often close to one of the limits that the game has.
+    fn passed(&mut self) -> i32 {
+        const LIMITS: [i32; 12] = [99, 100, 101, 199, 200, 201, 399, 400, 401, 50, 1, 0];
+        let byte = self.byte();
+        if byte < 160 {
+            byte.into()
+        } else {
+            LIMITS[usize::from(byte) % 12]
+        }
+    }
+
     fn short(&mut self) -> i16 {
         i16::from_le_bytes([self.byte(), self.byte()])
     }

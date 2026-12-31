@@ -37,12 +37,28 @@ pub fn keyboard(_: &Path, data: &[u8], out: &mut Dump) {
     let mut events = Vec::new();
     let mut now = script.int() as u32;
     while !script.done() {
-        match script.below(12) {
+        match script.below(13) {
             0..=3 => {
-                let key = if script.below(8) != 0 { script.below(48) } else { script.int() };
+                // Half of them are few keys, so that some are tapped twice.
+                let key = if script.below(8) != 0 {
+                    let keys = if script.flag() { 4 } else { 48 };
+                    script.below(keys)
+                } else {
+                    script.int()
+                };
                 let down = script.below(3) != 0;
-                let time = now.wrapping_add(script.byte().into()).wrapping_sub(64);
+                let offset = script.byte();
+                let offset = if offset < 128 { 0 } else { i32::from(offset) - 192 };
+                let time = now.wrapping_add_signed(offset);
                 queue_key(&mut events, key, down, time);
+                continue;
+            }
+            8 => {
+                let key = script.below(4);
+                queue_key(&mut events, key, true, now);
+                queue_key(&mut events, key, false, now.wrapping_add(1));
+                let again = now.wrapping_add_signed(script.passed());
+                queue_key(&mut events, key, true, again);
                 continue;
             }
             4 => {
@@ -75,7 +91,7 @@ pub fn keyboard(_: &Path, data: &[u8], out: &mut Dump) {
             }
             _ => {
                 let delta =
-                    if script.below(16) != 0 { script.byte().into() } else { script.int() as u32 };
+                    if script.below(16) != 0 { script.passed() } else { script.int() } as u32;
                 let passed = if script.below(8) != 0 { delta } else { script.byte().into() };
                 now = now.wrapping_add(passed);
                 let names: Vec<_> =
@@ -155,7 +171,7 @@ pub fn mouse(_: &Path, data: &[u8], out: &mut Dump) {
                 }
             }
             _ => {
-                now += i32::from(script.byte());
+                now += script.passed();
                 let focus_lost = if script.below(4) != 0 { 0 } else { script.below(5) - 2 };
                 let look_around = script.below(4) == 0;
                 let bounds = script.flag().then(|| Bounds {

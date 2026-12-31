@@ -52,16 +52,26 @@ ORACLE_OP(input_keyboard)
     DWORD now = script.Int();
     while (!script.Done())
     {
-        switch (script.Below(12))
+        switch (script.Below(13))
         {
             case 0:
             case 1:
             case 2:
             case 3:
             {
-                const int key = script.Below(8) ? script.Below(48) : script.Int();
+                // Half of them are few keys, so that some are tapped twice.
+                const int key = script.Below(8) ? script.Below(script.Flag() ? 4 : 48) : script.Int();
                 const bool down = script.Below(3) != 0;
-                keyboard.BufferKeyEvent(key, down, now + script.Byte() - 64);
+                const int offset = script.Byte();
+                keyboard.BufferKeyEvent(key, down, now + (offset < 128 ? 0 : offset - 192));
+                continue;
+            }
+            case 8:
+            {
+                const int key = script.Below(4);
+                keyboard.BufferKeyEvent(key, true, now);
+                keyboard.BufferKeyEvent(key, false, now + 1);
+                keyboard.BufferKeyEvent(key, true, now + script.Passed());
                 continue;
             }
             case 4:
@@ -91,7 +101,7 @@ ORACLE_OP(input_keyboard)
                 continue;
             default:
             {
-                const DWORD delta = script.Below(16) ? script.Byte() : script.Int();
+                const DWORD delta = script.Below(16) ? script.Passed() : script.Int();
                 now += script.Below(8) ? delta : script.Byte();
                 keyboard.Update(now, delta, script.Below(16) != 0);
             }
@@ -178,7 +188,7 @@ ORACLE_OP(input_mouse)
                 break;
             default:
             {
-                now += script.Byte();
+                now += script.Passed();
                 const int focus = script.Below(4) ? 0 : script.Below(5) - 2;
                 const bool look = script.Below(4) == 0;
                 MouseState::CursorClamp clamp;

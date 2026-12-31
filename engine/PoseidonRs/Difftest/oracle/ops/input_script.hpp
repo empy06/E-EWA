@@ -19,6 +19,13 @@ class Script
     uint8_t Byte() { return _pos < _data.size() ? static_cast<uint8_t>(_data[_pos++]) : 0; }
     bool Flag() { return (Byte() & 1) != 0; }
     int Below(int count) { return Byte() % count; }
+    // Milliseconds, often close to one of the limits that the game has.
+    int Passed()
+    {
+        static const int limits[] = {99, 100, 101, 199, 200, 201, 399, 400, 401, 50, 1, 0};
+        const int byte = Byte();
+        return byte < 160 ? byte : limits[byte % 12];
+    }
     int16_t Short()
     {
         const int low = Byte();

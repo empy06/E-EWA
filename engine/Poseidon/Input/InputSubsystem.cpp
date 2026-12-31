@@ -572,7 +572,7 @@ void InputSubsystem::ComputeMovementState()
         contextDone.fill(false);
 
     static const InputProfile none;
-    bool ignored[UAN] = {};
+    bool ignored[UAN] = {}, ignoredToo[UAN] = {}; // Rust must not get one array twice
     const bool known = IsKnown(context_);
     const int idx = static_cast<int>(context_);
     const prs_devices devices = Lend(GInput);
@@ -581,7 +581,7 @@ void InputSubsystem::ComputeMovementState()
     movement.look_around = lookAroundEnabled_;
     movement.look_around_toggled = lookAroundToggled_;
     prs_input_movement(&devices, &profile, known ? actionDoneByContext_[idx].data() : ignored,
-                       known ? GInput.actionDone : ignored, Rust::Cursor(GInput.cursor), &movement);
+                       known ? GInput.actionDone : ignoredToo, Rust::Cursor(GInput.cursor), &movement);
 
     moveForward_ = movement.forward;
     moveFastForward_ = movement.fast_forward;
