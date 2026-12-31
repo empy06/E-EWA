@@ -61,8 +61,9 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 
 ## To try next
 
-Commit `13370915` (or a later one) is the first with sound, clipping and light in Rust. The checks so far compare
-numbers and calls; nobody has heard it yet. Compare with the build from `863db8be`.
+Commit `6838067`, [its Windows build](https://github.com/empy06/E-EWA/actions/runs/52937365748) passed. It is the
+first with sound, clipping and light in Rust. The checks so far compare numbers and calls; nobody has heard it
+yet. Compare with the build from `863db8be`.
 
 - **Sound:** engines, shots and steps get louder and quieter with distance and come from the right side;
   loops have no gaps or clicks; many sounds at once (a firefight) drop none that are close; echo in
