@@ -649,15 +649,15 @@ bool NetChannelBasic::inputStatistics(NetMessage* msg)
         recentVIMs++;
     }
     if (ser > inputMax)
-    {
-        do
+    { // the places for the skipped numbers and 'ser' are not received; at most all of them
+        const unsigned steps = ser - inputMax;
+        const unsigned places = steps < MAX_ACK_ARRAY ? steps : MAX_ACK_ARRAY;
+        for (unsigned i = steps - places + 1; i <= steps; i++)
         {
-            if (++ackPtr >= MAX_ACK_ARRAY)
-            {
-                ackPtr = 0;
-            }
-            ack[ackPtr] = NOT_RECEIVED;
-        } while (++inputMax < ser);
+            ack[(ackPtr + i % MAX_ACK_ARRAY) % MAX_ACK_ARRAY] = NOT_RECEIVED;
+        }
+        ackPtr = (ackPtr + steps % MAX_ACK_ARRAY) % MAX_ACK_ARRAY;
+        inputMax = ser;
         if (inputMax - inputMin >= MAX_ACK_ARRAY)
         {
             inputMin = inputMax - MAX_ACK_ARRAY + 1;
@@ -1314,13 +1314,15 @@ void NetChannelBasic::setDelayMessage(NetMessage* request)
 //  must be called inside enter()
 {
     NET_ERROR(request);
-    Ref<NetMessage> msg = urgentToSend; // try urgent messages first..
+    // try urgent messages first (a plain pointer, as in insertUrgentAfter: the list does not change here)
+    NetMessage* found = urgentToSend;
     unsigned waiting = 0;
-    while (msg && SHORT_ACK(msg->header->flags))
+    while (found && SHORT_ACK(found->header->flags))
     {
-        msg = msg->next;
+        found = found->next;
         waiting++;
     }
+    Ref<NetMessage> msg = found;
     if (!msg && waiting >= MAX_ANSWERS)
     { // too many are waiting: this request gets no answer
         return;
