@@ -382,6 +382,120 @@ extern "C"
     /* Whether the page for the keyboard, or the one for the gamepad, shows the action. */
     bool prs_action_shown(int32_t action, int32_t category, bool gamepad);
 
+    /* ControllerUiLayout */
+
+    enum
+    {
+        PRS_LAYOUT_MENU,
+        PRS_LAYOUT_EDITOR,
+        PRS_LAYOUT_GAME
+    };
+
+    typedef struct prs_ui_dispatch
+    {
+        int32_t kind; /* ControllerUiDispatchKind */
+        uint32_t key;
+    } prs_ui_dispatch;
+
+    prs_ui_dispatch prs_ui_layout_map(int32_t layout, int32_t action);
+
+    /* ControllerUiRepeater: up, down, left and right */
+    typedef struct prs_ui_repeater
+    {
+        struct
+        {
+            bool held;
+            bool repeating;
+            int32_t next;
+        } states[4];
+    } prs_ui_repeater;
+
+    bool prs_ui_repeater_emit(prs_ui_repeater* repeater, int32_t action, bool pressed, int32_t now);
+    void prs_ui_repeater_reset(prs_ui_repeater* repeater, int32_t action);
+    void prs_ui_repeater_reset_all(prs_ui_repeater* repeater);
+
+    /* ControllerUiScene */
+
+    typedef struct prs_section
+    {
+        int32_t kind;
+        uint32_t capabilities;
+        int32_t owner;
+    } prs_section;
+
+    prs_section prs_section_new(int32_t kind, int32_t owner);
+    /* For the kinds Menu, Gameplay, PauseMenu, EditorMap and EditorDialog. Only those of the editor have an owner. */
+    prs_scene prs_scene_new(int32_t kind, int32_t owner);
+    bool prs_scene_accepts(const prs_scene* scene, int32_t action);
+    /* Reply: the prompts. */
+    void prs_scene_prompts(const prs_scene* scene, prs_write_fn write, void* context);
+    const char* prs_scene_name(int32_t kind);
+    const char* prs_section_name(int32_t kind);
+
+    /* ViewerController, ApplyViewerControls and InfantryController */
+
+    typedef struct prs_viewer_input
+    {
+        float mouse_x, mouse_y;
+        float wheel;
+        bool left, right, middle;
+        bool scrub_back, scrub_forward;
+        bool help_key, slash, shift;
+        /* Whether the keys for these went down. */
+        bool play_pause, reset_animation, open_animation, reload_textures;
+        bool toggle_cursor_lock, reset_viewer, exit;
+    } prs_viewer_input;
+
+    /* ViewerControls */
+    typedef struct prs_viewer_controls
+    {
+        float translate_x, translate_y;
+        float rotate_x, rotate_y;
+        float pan_x, pan_y;
+        float zoom;
+        float scrub;
+        bool play_pause, reset_animation, open_animation, reload_textures;
+        bool toggle_help, toggle_cursor_lock, reset_viewer, exit;
+    } prs_viewer_controls;
+
+    prs_viewer_controls prs_viewer_poll(const prs_viewer_input* input, bool* help_held);
+
+    /* Of the ViewerStateIO. */
+    typedef struct prs_viewer_state
+    {
+        float position[3];
+        float orientation[3][3]; /* aside, up and forward */
+        float phase, speed;
+        float camera[3];
+        float camera_aside[3];
+        float camera_up[3];
+    } prs_viewer_state;
+
+    void prs_viewer_apply(prs_viewer_state* state, const prs_viewer_controls* controls, float delta,
+                          float default_speed);
+
+    typedef struct prs_foot_input
+    {
+        float forward, back, turn_left, turn_right;
+        float up, down, left, right;
+        float turbo, slow;
+        float mouse_x, mouse_y;
+        bool fire, toggle_weapons, reload_magazine, optics;
+        bool look_around;
+    } prs_foot_input;
+
+    /* VehicleControls */
+    typedef struct prs_vehicle_controls
+    {
+        float throttle, steering, steering_right;
+        float pitch, roll, yaw, collective;
+        bool fire, toggle_weapons, reload_magazine, lock_target, headlights, optics;
+        float look_x, look_y;
+        bool look_around, turbo, slow;
+    } prs_vehicle_controls;
+
+    prs_vehicle_controls prs_foot_controls(const prs_foot_input* input);
+
     /* ComboDetector, ResponseCurve and RumbleManager */
 
     typedef struct prs_combo

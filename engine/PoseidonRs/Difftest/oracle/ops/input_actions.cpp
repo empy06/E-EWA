@@ -3,6 +3,7 @@
 
 #include <Poseidon/Foundation/PoseidonPCH.hpp>
 #include <Poseidon/Core/Global.hpp>
+#include <Poseidon/Input/InfantryController.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Input/KeyInput.hpp>
 #include <Poseidon/Input/UserActionDesc.hpp>
@@ -86,7 +87,7 @@ ORACLE_OP(input_actions)
     while (!script.Done())
     {
         Glob.uiTime = Foundation::UITime(now);
-        switch (script.Below(26))
+        switch (script.Below(27))
         {
             case 0:
             case 1:
@@ -274,6 +275,21 @@ ORACLE_OP(input_actions)
                 out.Int("big step", input.ConsumeAxisBigActive(axis));
                 out.Int("recent axis", input.IsActionBoundToRecentAxis(ReadAction(script)));
                 break;
+            }
+            case 25:
+            {
+                GInput.mouse.deltaX = script.Unit();
+                GInput.mouse.deltaY = script.Unit();
+                const VehicleControls controls = InfantryController().Poll(0.1f);
+                const float values[] = {controls.throttle,   controls.steering, controls.steeringR,
+                                        controls.pitch,      controls.roll,     controls.yaw,
+                                        controls.collective, controls.lookX,    controls.lookY};
+                out.Floats("on foot", values, 9);
+                out.Int("on foot, actions", controls.fire | controls.toggleWeapons << 1 | controls.reloadMagazine << 2 |
+                                                controls.lockTarget << 3 | controls.headlights << 4 |
+                                                controls.optics << 5 | controls.lookAround << 6 | controls.turbo << 7 |
+                                                controls.slow << 8);
+                continue;
             }
             default:
                 now += script.Byte();

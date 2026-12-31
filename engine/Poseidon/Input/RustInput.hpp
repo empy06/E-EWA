@@ -23,6 +23,9 @@ static_assert(sizeof(prs_pad_settings) == 16 && sizeof(prs_pad_reading) == 28 &&
 static_assert(sizeof(prs_rumble_effect) == 20 && sizeof(prs_scene) == 24 && sizeof(prs_ui_key) == 8);
 static_assert(sizeof(prs_binding) == 16 && sizeof(prs_movement) == 48);
 static_assert(sizeof(prs_activity) == 36 && sizeof(prs_active) == 6);
+static_assert(sizeof(prs_ui_repeater) == 32 && sizeof(prs_section) == 12);
+static_assert(sizeof(prs_viewer_input) == 28 && sizeof(prs_viewer_controls) == 40 && sizeof(prs_viewer_state) == 92);
+static_assert(sizeof(prs_foot_input) == 56 && sizeof(prs_vehicle_controls) == 48);
 static_assert(UAN == PRS_ACTIONS && sizeof(UserAction) == sizeof(int32_t));
 
 // The same values under another name.

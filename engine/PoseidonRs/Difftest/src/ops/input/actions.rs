@@ -6,6 +6,7 @@ use poseidon_input::category::{shown_for_gamepad, shown_for_keyboard, Category};
 use poseidon_input::gamepad::{take_big_step, GamepadState, PAD_AXES};
 use poseidon_input::keyboard::KeyboardState;
 use poseidon_input::mouse::{Cursor, MouseState};
+use poseidon_input::pilot::{on_foot, FootInput};
 use poseidon_input::query::{on_recent_axis, Devices, Done, Movement};
 use poseidon_input::{Action, UiTime, ACTIONS};
 
@@ -184,6 +185,63 @@ impl Game {
         out.text("done", &done);
     }
 
+    fn dump_on_foot(&mut self, (mouse_x, mouse_y): (f32, f32), out: &mut Dump) {
+        let mut held = |action| self.action(self.context, action, true);
+        let mut input = FootInput {
+            forward: held(Action::MoveForward),
+            back: held(Action::MoveBack),
+            turn_left: held(Action::TurnLeft),
+            turn_right: held(Action::TurnRight),
+            up: held(Action::MoveUp),
+            down: held(Action::MoveDown),
+            left: held(Action::MoveLeft),
+            right: held(Action::MoveRight),
+            turbo: held(Action::Turbo),
+            slow: held(Action::Walk),
+            mouse_x,
+            mouse_y,
+            look_around: self.movement.look_around,
+            ..Default::default()
+        };
+        let profile = self.profiles[self.context].clone();
+        let mut pressed = |action: Action| {
+            let i = action as usize;
+            let (mut context, mut any) = (self.context_done[self.context][i], self.done[i]);
+            let done = Done { context: &mut context, any: &mut any };
+            self.devices().action_edge(profile.view().of(action), done, false, true)
+        };
+        input.fire = pressed(Action::Fire);
+        input.toggle_weapons = pressed(Action::ToggleWeapons);
+        input.reload_magazine = pressed(Action::ReloadMagazine);
+        input.optics = pressed(Action::Optics);
+
+        let c = on_foot(&input);
+        let values = [
+            c.throttle,
+            c.steering,
+            c.steering_right,
+            c.pitch,
+            c.roll,
+            c.yaw,
+            c.collective,
+            c.look_x,
+            c.look_y,
+        ];
+        out.floats("on foot", &values);
+        let actions = [
+            c.fire,
+            c.toggle_weapons,
+            c.reload_magazine,
+            c.lock_target,
+            c.headlights,
+            c.optics,
+            c.look_around,
+            c.turbo,
+            c.slow,
+        ];
+        out.int("on foot, actions", bits(&actions));
+    }
+
     fn dump_times(&self, out: &mut Dump) {
         let a = &self.activity;
         for time in [
@@ -225,7 +283,7 @@ pub fn actions(_: &Path, data: &[u8], out: &mut Dump) {
     };
     let mut now = UiTime(script.int() & 0x3fff_ffff);
     while !script.done() {
-        match script.below(26) {
+        match script.below(27) {
             0..=2 => {
                 let key = read_key(&mut script);
                 let flags = script.byte();
@@ -387,6 +445,11 @@ pub fn actions(_: &Path, data: &[u8], out: &mut Dump) {
                 out.int("big step", take_big_step(&mut game.pad.big_last_active[axis], now));
                 let bindings = game.profiles[game.context].of(read_action(&mut script));
                 out.int("recent axis", on_recent_axis(bindings, &game.pad.last_active, now));
+            }
+            25 => {
+                let mouse = (script.unit(), script.unit());
+                game.dump_on_foot(mouse, out);
+                continue;
             }
             _ => {
                 now.0 += i32::from(script.byte());

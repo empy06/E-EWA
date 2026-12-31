@@ -15,17 +15,19 @@ use poseidon_input::controller::{Controller, PadFrame, PadOutcome, PadReading};
 use poseidon_input::curve::{CurveType, ResponseCurve};
 use poseidon_input::gamepad::{self, Gamepad, PadSettings};
 use poseidon_input::keyboard::{CheatEntry, KeyEvent, Keyboard};
-use poseidon_input::menu::UiAction;
+use poseidon_input::menu::{self, Repeater, UiAction};
 use poseidon_input::mouse::{
     self, Bounds, ButtonEvent, Cursor, Motion, Mouse, MouseFrame, Settings,
 };
+use poseidon_input::pilot::{self, FootInput, VehicleControls};
 use poseidon_input::query::{self, Devices, Done, Movement};
 use poseidon_input::queue::{self, Intent, Route, UiKey, UiQueue};
 use poseidon_input::rumble::{RumbleEffect, RumbleManager};
-use poseidon_input::scene::Scene;
+use poseidon_input::scene::{scene_name, section_name, Scene, Section};
+use poseidon_input::viewer::{self, ViewerControls, ViewerInput, ViewerState};
 use poseidon_input::{Action, UiTime, ACTIONS};
 
-use crate::{bytes, Reply, WriteFn};
+use crate::{bytes, send, Reply, WriteFn};
 
 // The C++ side checks the same numbers.
 const _: () = {
@@ -45,6 +47,13 @@ const _: () = {
     assert!(size_of::<Movement>() == 48);
     assert!(size_of::<Activity>() == 36);
     assert!(size_of::<Active>() == 6);
+    assert!(size_of::<Repeater>() == 32);
+    assert!(size_of::<Section>() == 12);
+    assert!(size_of::<ViewerInput>() == 28);
+    assert!(size_of::<ViewerControls>() == 40);
+    assert!(size_of::<ViewerState>() == 92);
+    assert!(size_of::<FootInput>() == 56);
+    assert!(size_of::<VehicleControls>() == 48);
 };
 
 /// # Safety
@@ -847,4 +856,101 @@ pub extern "C" fn prs_action_shown(action: i32, category: i32, gamepad: bool) ->
     let shown = if gamepad { shown_for_gamepad } else { shown_for_keyboard };
     let category = Category::from_number(category);
     !Action::from_number(action).is_some_and(|action| !shown(action, category))
+}
+
+/// `prs_ui_dispatch`.
+#[repr(C)]
+pub struct UiDispatch {
+    kind: i32,
+    key: u32,
+}
+
+/// `layout` is one of `PRS_LAYOUT_...`.
+#[no_mangle]
+pub extern "C" fn prs_ui_layout_map(layout: i32, action: i32) -> UiDispatch {
+    let map = match layout {
+        0 => menu::in_menu,
+        1 => menu::in_editor,
+        _ => menu::in_game,
+    };
+    let dispatch = UiAction::from_number(action).map_or(menu::Dispatch::None, map);
+    let (kind, key) = dispatch.number();
+    UiDispatch { kind, key }
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_repeater_emit(
+    repeater: &mut Repeater,
+    action: i32,
+    pressed: bool,
+    now: UiTime,
+) -> bool {
+    UiAction::from_number(action).is_some_and(|action| repeater.emit(action, pressed, now))
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_repeater_reset(repeater: &mut Repeater, action: i32) {
+    if let Some(action) = UiAction::from_number(action) {
+        repeater.reset_one(action);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_repeater_reset_all(repeater: &mut Repeater) {
+    repeater.reset();
+}
+
+/// Without capabilities for a kind that has none of its own.
+#[no_mangle]
+pub extern "C" fn prs_section_new(kind: i32, owner: i32) -> Section {
+    Section::new(kind, owner).unwrap_or(Section { kind, capabilities: 0, owner })
+}
+
+/// The menu for a kind without a scene of its own.
+#[no_mangle]
+pub extern "C" fn prs_scene_new(kind: i32, owner: i32) -> Scene {
+    Scene::new(kind, owner).unwrap_or_else(Scene::menu)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_scene_accepts(scene: &Scene, action: i32) -> bool {
+    UiAction::from_number(action).is_some_and(|action| scene.accepts(action))
+}
+
+/// # Safety
+/// `write` must be callable with `context`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_scene_prompts(scene: &Scene, write: WriteFn, context: *mut c_void) {
+    // SAFETY: promised by the caller.
+    unsafe { send(scene.prompts().as_bytes(), write, context) };
+}
+
+#[no_mangle]
+pub extern "C" fn prs_scene_name(kind: i32) -> *const c_char {
+    scene_name(kind).as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn prs_section_name(kind: i32) -> *const c_char {
+    section_name(kind).as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn prs_viewer_poll(input: &ViewerInput, help_held: &mut bool) -> ViewerControls {
+    viewer::poll(input, help_held)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_viewer_apply(
+    state: &mut ViewerState,
+    controls: &ViewerControls,
+    delta: f32,
+    default_speed: f32,
+) {
+    state.apply(controls, delta, default_speed);
+}
+
+#[no_mangle]
+pub extern "C" fn prs_foot_controls(input: &FootInput) -> VehicleControls {
+    pilot::on_foot(input)
 }

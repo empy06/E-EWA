@@ -1,16 +1,30 @@
 #include <Poseidon/Input/ControllerUiLayout.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 namespace Poseidon
 {
 
+#if POSEIDON_USE_RUST
+static ControllerUiDispatch MapWith(int layout, ControllerUiAction action)
+{
+    const prs_ui_dispatch dispatch = prs_ui_layout_map(layout, static_cast<int32_t>(action));
+    return {static_cast<ControllerUiDispatchKind>(dispatch.kind), dispatch.key};
+}
+#else
 namespace
 {
 constexpr float kFirstRepeatDelay = 0.333f;
 constexpr float kRepeatDelay = 0.085f;
 } // namespace
+#endif
 
 ControllerUiDispatch ControllerMenuUiLayout::Map(ControllerUiAction action) const
 {
+#if POSEIDON_USE_RUST
+    return MapWith(PRS_LAYOUT_MENU, action);
+#else
     switch (action)
     {
         case ControllerUiAction::NavigateUp:
@@ -32,10 +46,14 @@ ControllerUiDispatch ControllerMenuUiLayout::Map(ControllerUiAction action) cons
         default:
             return {};
     }
+#endif
 }
 
 ControllerUiDispatch ControllerEditorUiLayout::Map(ControllerUiAction action) const
 {
+#if POSEIDON_USE_RUST
+    return MapWith(PRS_LAYOUT_EDITOR, action);
+#else
     switch (action)
     {
         case ControllerUiAction::NavigateUp:
@@ -70,10 +88,14 @@ ControllerUiDispatch ControllerEditorUiLayout::Map(ControllerUiAction action) co
         default:
             return {};
     }
+#endif
 }
 
 ControllerUiDispatch ControllerInGameUiLayout::Map(ControllerUiAction action) const
 {
+#if POSEIDON_USE_RUST
+    return MapWith(PRS_LAYOUT_GAME, action);
+#else
     switch (action)
     {
         case ControllerUiAction::Pause:
@@ -81,10 +103,14 @@ ControllerUiDispatch ControllerInGameUiLayout::Map(ControllerUiAction action) co
         default:
             return {};
     }
+#endif
 }
 
 bool ControllerUiRepeater::ShouldEmitDirection(ControllerUiAction action, bool pressed, Foundation::UITime now)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_repeater_emit(Rust::Same<prs_ui_repeater>(this), static_cast<int32_t>(action), pressed, now.toInt());
+#else
     if (!IsDirection(action))
         return false;
 
@@ -109,22 +135,32 @@ bool ControllerUiRepeater::ShouldEmitDirection(ControllerUiAction action, bool p
     state.repeating = true;
     state.next = now + kRepeatDelay;
     return true;
+#endif
 }
 
 void ControllerUiRepeater::ResetDirection(ControllerUiAction action)
 {
+#if POSEIDON_USE_RUST
+    prs_ui_repeater_reset(Rust::Same<prs_ui_repeater>(this), static_cast<int32_t>(action));
+#else
     if (IsDirection(action))
         StateFor(action) = {};
+#endif
 }
 
 void ControllerUiRepeater::ResetDirections()
 {
+#if POSEIDON_USE_RUST
+    prs_ui_repeater_reset_all(Rust::Same<prs_ui_repeater>(this));
+#else
     up_ = {};
     down_ = {};
     left_ = {};
     right_ = {};
+#endif
 }
 
+#if !POSEIDON_USE_RUST
 ControllerUiRepeater::RepeatState& ControllerUiRepeater::StateFor(ControllerUiAction action)
 {
     switch (action)
@@ -147,5 +183,6 @@ bool ControllerUiRepeater::IsDirection(ControllerUiAction action)
     return action == ControllerUiAction::NavigateUp || action == ControllerUiAction::NavigateDown ||
            action == ControllerUiAction::NavigateLeft || action == ControllerUiAction::NavigateRight;
 }
+#endif
 
 } // namespace Poseidon

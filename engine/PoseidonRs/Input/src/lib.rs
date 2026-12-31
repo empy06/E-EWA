@@ -16,11 +16,13 @@ pub mod gamepad;
 pub mod keyboard;
 pub mod menu;
 pub mod mouse;
+pub mod pilot;
 pub mod query;
 pub mod queue;
 pub mod rumble;
 pub mod scene;
 pub mod time;
+pub mod viewer;
 
 pub use action::{Action, ACTIONS};
 pub use gamepad::Gamepad;

@@ -153,6 +153,19 @@ impl Scene {
         })
     }
 
+    /// `MenuControllerScene`.
+    pub fn menu() -> Self {
+        Self {
+            kind: scene_kind::MENU,
+            section: Section { kind: section_kind::FOCUS_LIST, capabilities: can::MENU, owner: -1 },
+            capabilities: can::MENU,
+            menu_fallback: true,
+            consumes_left_stick: false,
+            consumes_right_stick: false,
+            confirm_is_pointer: false,
+        }
+    }
+
     fn can(&self, capabilities: u32) -> bool {
         (self.capabilities | self.section.capabilities) & capabilities != 0
     }
@@ -239,6 +252,7 @@ mod tests {
         assert_eq!(scene(scene_kind::EDITOR_DIALOG).section.owner, 51);
         assert_eq!(scene(scene_kind::MENU).section.owner, -1);
         assert_eq!(Scene::new(2, 0), None);
+        assert_eq!(scene(scene_kind::MENU), Scene::menu());
     }
 
     #[test]

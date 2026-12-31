@@ -2,10 +2,25 @@
 #include <math.h>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 namespace Poseidon
 {
 
+#if POSEIDON_USE_RUST
+static void Copy(float (&to)[3], const Vector3& from)
+{
+    for (int i = 0; i < 3; i++)
+        to[i] = from[i];
+}
+
+static Vector3 ToVector(const float (&from)[3])
+{
+    return Vector3(from[0], from[1], from[2]);
+}
+#else
 namespace
 {
 constexpr float kTranslateSpeed = 0.01f; // world-units per pixel of LMB drag
@@ -21,10 +36,36 @@ T clamp_(T v, T lo, T hi)
     return v < lo ? lo : (v > hi ? hi : v);
 }
 } // namespace
+#endif
 
 ViewerStateIO ApplyViewerControls(const ViewerControls& c, const ViewerStateIO& in, float deltaT,
                                   float defaultAnimSpeed)
 {
+#if POSEIDON_USE_RUST
+    prs_viewer_state state;
+    Copy(state.position, in.objectPos);
+    Copy(state.orientation[0], in.objectOrient.DirectionAside());
+    Copy(state.orientation[1], in.objectOrient.DirectionUp());
+    Copy(state.orientation[2], in.objectOrient.Direction());
+    state.phase = in.animPhase;
+    state.speed = in.animSpeed;
+    Copy(state.camera, in.cameraPos);
+    Copy(state.camera_aside, in.cameraAside);
+    Copy(state.camera_up, in.cameraUp);
+    prs_viewer_apply(&state, Rust::Same<const prs_viewer_controls>(&c), deltaT, defaultAnimSpeed);
+
+    ViewerStateIO out = in;
+    out.objectPos = ToVector(state.position);
+    out.objectOrient.SetDirectionAside(ToVector(state.orientation[0]));
+    out.objectOrient.SetDirectionUp(ToVector(state.orientation[1]));
+    out.objectOrient.SetDirection(ToVector(state.orientation[2]));
+    out.animPhase = state.phase;
+    out.animSpeed = state.speed;
+    out.cameraPos = ToVector(state.camera);
+    out.didReloadTextures = c.reloadTextures;
+    out.didExitViewer = c.exitViewer;
+    return out;
+#else
     ViewerStateIO out = in;
     out.didReloadTextures = false;
     out.didExitViewer = false;
@@ -97,5 +138,6 @@ ViewerStateIO ApplyViewerControls(const ViewerControls& c, const ViewerStateIO& 
     out.didExitViewer = c.exitViewer;
 
     return out;
+#endif
 }
 } // namespace Poseidon

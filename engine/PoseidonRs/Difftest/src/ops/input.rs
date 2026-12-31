@@ -11,7 +11,9 @@ use crate::mutate::Rng;
 
 mod actions;
 mod devices;
+mod menus;
 mod pad;
+mod viewer;
 
 pub const OPS: &[Op] = &[
     op("input_keyboard", devices::keyboard),
@@ -20,6 +22,8 @@ pub const OPS: &[Op] = &[
     op("input_pad", pad::pad),
     op("input_actions", actions::actions),
     op("input_bindings", actions::bindings),
+    op("input_menus", menus::menus),
+    op("input_viewer", viewer::viewer),
 ];
 
 const fn op(name: &'static str, run: fn(&Path, &[u8], &mut Dump)) -> Op {
