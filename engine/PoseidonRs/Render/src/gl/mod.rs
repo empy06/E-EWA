@@ -2,6 +2,7 @@
 
 mod bind;
 pub mod names;
+pub mod shader;
 
 #[cfg(test)]
 pub(crate) mod fake;
@@ -14,11 +15,12 @@ pub use bind::{BindCounts, Bindings};
 /// Everything the backend keeps. There is one, which C++ makes with the first call and never frees.
 pub struct Backend {
     pub device: Device,
+    pub shaders: shader::Shaders,
 }
 
 impl Backend {
     pub fn new(device: Device) -> Self {
-        Self { device }
+        Self { device, shaders: Default::default() }
     }
 }
 
@@ -282,7 +284,7 @@ pub trait Gl {
     /// Rows are aligned to 4 bytes.
     fn read_pixels(&self, at: [i32; 2], size: [i32; 2], format: u32, kind: u32, pixels: &mut [u8]);
 
-    fn shader_source(&self, shader: u32, text: &str);
+    fn shader_source(&self, shader: u32, text: &[u8]);
     fn get_shader_iv(&self, shader: u32, what: u32) -> i32;
     /// At most `size` bytes, counting a 0 at the end.
     fn get_shader_info_log(&self, shader: u32, size: usize) -> String;

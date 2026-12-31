@@ -1,5 +1,6 @@
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
 #include <Poseidon/Graphics/Core/FanDecompose.hpp>
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
@@ -294,6 +295,9 @@ void EngineGL33::PrepareTriangleTL(const MipInfo& mip, const Poseidon::render::L
     TextureGL33* tex = reinterpret_cast<TextureGL33*>(mip._texture);
     int level = mip._level;
     PassId passId = SpecToPassId(spec);
+#if POSEIDON_USE_RUST
+    const uint8_t _vertexShaderSel = prs_gl33_vertex_shader(RustGL33());
+#endif
     LOG_DEBUG(Graphics, "GL33: PrepareTriangleTL spec=0x{:x} tex={} level={} passId={} vs={} in3D={}",
               Poseidon::render::MergeLegacy(spec), tex ? tex->GetHandle() : 0, level, static_cast<int>(passId),
               static_cast<int>(_vertexShaderSel), IsIn3DPass());

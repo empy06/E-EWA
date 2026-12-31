@@ -20,6 +20,7 @@ pub use light::*;
 pub use matrix::*;
 pub use mesh::*;
 pub use pass::*;
+pub(crate) use shadow::elements;
 pub use shadow::*;
 pub use text::*;
 pub use texture::*;

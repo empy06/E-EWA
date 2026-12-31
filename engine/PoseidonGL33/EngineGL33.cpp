@@ -1,4 +1,5 @@
 #include <PoseidonGL33/EngineGL33.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Shared/WindowPlacement.hpp>
@@ -225,12 +226,16 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
     _bias = 0;
     _gamma = 1.0f;
     _frameOpen = false;
+#if POSEIDON_USE_RUST
+    prs_gl33_new_engine(RustGL33());
+#else
     _nightEye = 0;
 
     _grassParam[0] = 0;
     _grassParam[1] = 0;
     _grassParam[2] = 0;
     _grassParam[3] = 0;
+#endif
 
     _clipANearEnabled = false;
     _clipAFarEnabled = false;
@@ -253,12 +258,14 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
 
     _texLoc = TexLocalVidMem;
 
+#if !POSEIDON_USE_RUST
     _pixelShaderSel = PSNone;
     _pixelShaderModeSel = PSMDay;
     _pixelShaderSpecularSel = PSSNormal;
     memset(_shaderProgram, 0, sizeof(_shaderProgram));
 
     _vertexShaderSel = VSNone;
+#endif
     _formatSet = SingleTex;
 
     _textColor = Color(1, 1, 1, 1);

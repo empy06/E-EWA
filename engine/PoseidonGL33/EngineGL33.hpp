@@ -227,6 +227,7 @@ class EngineGL33 : public Engine
     RenderMode _renderMode = RMTris;
 
     bool _sunEnabled = false;
+#if !POSEIDON_USE_RUST // else in RustGL33()
     Poseidon::TLMaterial _materialSet;
     int _materialSetSpec = 0;
     // Signature of the LightList last uploaded by DoSetMaterial. SetMaterial's
@@ -240,6 +241,7 @@ class EngineGL33 : public Engine
     // that they are unchanged — catches a cache that outlived its frame (a future
     // omitted-input bug like the black-road one, in the cross-frame direction).
     uint64_t _materialFrameInputsSig = 0;
+#endif
 #endif
 
     RString _pendingScreenshotPath;
@@ -319,7 +321,9 @@ class EngineGL33 : public Engine
     SDLEventWindow _eventWindow;
 
     int _bias;
+#if !POSEIDON_USE_RUST // else in RustGL33()
     float _grassParam[4];
+#endif
     bool _clipANearEnabled, _clipAFarEnabled;
     Plane _clipANear, _clipAFar;
 
@@ -445,6 +449,7 @@ class EngineGL33 : public Engine
     // Composite the gamma curve onto the finished frame.
     void ApplyGammaPass();
     void DestroyGammaTarget();
+#if !POSEIDON_USE_RUST // else in RustGL33()
     unsigned int _gammaTex = 0;
     unsigned int _gammaVao = 0;
     unsigned int _gammaProgram = 0;
@@ -453,16 +458,21 @@ class EngineGL33 : public Engine
     int _gammaTexH = 0;
     // Latches so an unusable target is not rebuilt every frame.
     bool _gammaUnavailable = false;
+#endif
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     // GL shader programs.  GL33 always uses shaders — there is no
     // fixed-function path to gate against.
     unsigned int _shaderProgram[NVertexShaders][NPixelShaderSpecular][NPixelShaderModes][NPixelShaders];
     PixelShaderID _pixelShaderSel;
     PixelShaderMode _pixelShaderModeSel;
     PixelShaderSpecular _pixelShaderSpecularSel;
+#endif
     PSConstants _psConstants;
 
+#if !POSEIDON_USE_RUST
     VertexShaderID _vertexShaderSel = VSNone;
+#endif
     // _frameState.fogParams[] is the single source of truth for the shader fog
     // uniform; SetShaderFogEnabled mutates it in place so subsequent
     // UploadFrameConstants re-uploads (e.g. from EnableSunLight) preserve
@@ -471,7 +481,9 @@ class EngineGL33 : public Engine
     std::vector<DrawItem> _drawItems;
     DrawItem _currentDrawItem;
 
+#if !POSEIDON_USE_RUST // else in RustGL33()
     float _nightEye;
+#endif
     int _dbgMeshDrawCalls = 0;
     int _dbgMeshTotalIndices = 0;
     int _dbgAddVerticesCalls = 0;
@@ -706,7 +718,9 @@ class EngineGL33 : public Engine
     void ReportGRAM(const char* name);
 
   protected:
+#if !POSEIDON_USE_RUST
     void DoSetGrassParamsPS();
+#endif
     void UploadPSConstant(int reg, const float* data);
     void UploadPSFogColor(const Color& fogColor);
     void FlushVSConstants();
@@ -899,6 +913,9 @@ class EngineGL33 : public Engine
     void InitPixelShaders();
     void DeinitPixelShaders();
 
+#if POSEIDON_USE_RUST
+    void SelectPixelShader(PixelShaderID ps);
+#else
     void SelectPixelShaderMode(PixelShaderMode mode)
     {
         if (_pixelShaderModeSel == mode)
@@ -919,6 +936,7 @@ class EngineGL33 : public Engine
         DoSelectPixelShader(ps, _pixelShaderModeSel, _pixelShaderSpecularSel);
     }
     void DoSelectPixelShader(PixelShaderID ps, PixelShaderMode mode, PixelShaderSpecular spec);
+#endif
 
     void InitVertexShaders();
     void DeinitVertexShaders();

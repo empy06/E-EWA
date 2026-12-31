@@ -3,6 +3,7 @@
 /* C interface of poseidon-render's gl module. Keep in step with engine/PoseidonRs/Ffi/src/gl33. */
 
 #include <PoseidonRs/PoseidonRs.h>
+#include <PoseidonRs/Render.h>
 
 #ifdef __cplusplus
 extern "C"
@@ -150,6 +151,102 @@ extern "C"
     void prs_gl33_invalidate_bindings(prs_gl33* gl);
     bool prs_gl33_is_texture_bound(const prs_gl33* gl, int32_t unit, uint32_t texture);
     prs_gl33_bind_counts_t prs_gl33_bind_counts(const prs_gl33* gl);
+
+    /* --- Shaders and their constants: EngineGL33_Shaders.cpp, EngineGL33_Material.cpp ---
+     *
+     * "sun" is where the sun is, for water; null if there is no scene. Setting constants uploads them. */
+
+    /* A Poseidon::FrameState. */
+    typedef struct
+    {
+        float view[4][4], projection[4][4], view_projection[4][4];
+        float camera[3];
+        float viewport[4];
+        float fog[4];
+        float fog_color[4];
+        float sun_direction[4];
+        bool sun_enabled;
+    } prs_gl33_frame;
+
+    typedef struct
+    {
+        prs_transform inverse, projection; /* of the camera */
+        prs_vec3 camera;
+        int32_t width, height;
+        float fog_start, fog_end;
+        prs_color fog_color;
+        prs_vec3 sun_direction;
+        bool sun_enabled;
+    } prs_gl33_view;
+
+    typedef struct
+    {
+        uint32_t texture;
+        int32_t resolution, cascades, spheres;
+        float matrices[4][16];
+        float distances[4];
+        float camera_direction[3];
+        float sun, darkness, fade_range, bias;
+    } prs_gl33_shadow_map;
+
+    typedef struct
+    {
+        prs_color diffuse, ambient; /* of the sun */
+        float night;
+        float camera[3];
+    } prs_gl33_material_light;
+
+    /* What belonged to the last EngineGL33 is forgotten. */
+    void prs_gl33_new_engine(prs_gl33* gl);
+
+    void prs_gl33_set_shader_overrides(prs_gl33* gl, const char* folder, size_t size);
+    void prs_gl33_init_vertex_shaders(prs_gl33* gl);
+    /* The file with the linked programs is in cache_folder, which ends with a separator. */
+    void prs_gl33_init_pixel_shaders(prs_gl33* gl, const char* cache_folder, size_t size, prs_color fog);
+    void prs_gl33_deinit_vertex_shaders(prs_gl33* gl);
+    void prs_gl33_deinit_pixel_shaders(prs_gl33* gl);
+
+    /* A VertexShaderID, which reads this vertex array. */
+    void prs_gl33_select_vertex_shader(prs_gl33* gl, uint8_t shader, uint32_t array, const prs_vec3* sun);
+    /* A PixelShaderID. */
+    void prs_gl33_select_pixel_shader(prs_gl33* gl, uint8_t shader, const prs_vec3* sun);
+    uint8_t prs_gl33_vertex_shader(const prs_gl33* gl);
+
+    void prs_gl33_frame_state(const prs_gl33_view* view, prs_gl33_frame* result);
+
+    void prs_gl33_flush_vertex_constants(prs_gl33* gl);
+    void prs_gl33_flush_pixel_constants(prs_gl33* gl);
+    /* A PSConstants::Slot and four numbers. */
+    void prs_gl33_set_pixel_constant(prs_gl33* gl, size_t slot, const float* values);
+    void prs_gl33_set_fog_color(prs_gl33* gl, prs_color color);
+    void prs_gl33_set_screen_size(prs_gl33* gl, int32_t width, int32_t height);
+    void prs_gl33_set_frame(prs_gl33* gl, const prs_gl33_frame* frame);
+    /* Matrices are 16 numbers. */
+    void prs_gl33_set_projection(prs_gl33* gl, const float* projection);
+    void prs_gl33_set_fog(prs_gl33* gl, const float* fog); /* that of a frame */
+    void prs_gl33_set_world(prs_gl33* gl, const float* matrix);
+    void prs_gl33_set_instances(prs_gl33* gl, const float* matrices, int32_t count);
+    /* EngineGL33::TexGenMode, and the time in seconds. */
+    void prs_gl33_set_tex_gen(prs_gl33* gl, uint8_t mode, float time);
+    void prs_gl33_set_shadow_map(prs_gl33* gl, const prs_gl33_shadow_map* map); /* null: no shadows */
+    void prs_gl33_set_grass(prs_gl33* gl, const float* parameters);             /* four */
+
+    /* What is queued has to be drawn between the two. */
+    bool prs_gl33_night_eye_changes(const prs_gl33* gl, float night);
+    void prs_gl33_set_night_eye(prs_gl33* gl, float night, const prs_vec3* sun);
+
+    /* lamps_key is a number that is the same for the same lamps. */
+    bool prs_gl33_is_material_set(const prs_gl33* gl, const prs_material* material, bool without_sun,
+                                  uint64_t lamps_key);
+    void prs_gl33_set_material(prs_gl33* gl, const prs_material* material, bool without_sun, uint64_t lamps_key,
+                               const prs_lamp* lamps, int32_t count, const prs_gl33_material_light* light,
+                               const prs_vec3* sun);
+    void prs_gl33_forget_material(prs_gl33* gl); /* so that the next one is set in any case */
+    void prs_gl33_start_material(prs_gl33* gl);  /* as if a black one was set */
+
+    /* sampler is that of unit 0. False if nothing was drawn. */
+    bool prs_gl33_apply_gamma(prs_gl33* gl, float gamma, int32_t width, int32_t height, uint32_t sampler);
+    void prs_gl33_destroy_gamma(prs_gl33* gl);
 
 #ifdef __cplusplus
 }

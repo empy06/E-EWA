@@ -1,4 +1,5 @@
 #include <PoseidonGL33/EngineGL33.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <Poseidon/Graphics/Core/GLIndexBuffer.hpp>
 #include <Poseidon/Graphics/Core/ZBiasMath.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -79,6 +80,16 @@ bool EngineGL33::CanZBias() const
     return false;
 }
 
+#if POSEIDON_USE_RUST
+
+void EngineGL33::SetGrassParams(float a1, float a2, float a3, float a4)
+{
+    const float parameters[] = {a1, a2, a3, a4};
+    prs_gl33_set_grass(RustGL33(), parameters);
+}
+
+#else
+
 void EngineGL33::SetGrassParams(float a1, float a2, float a3, float a4)
 {
     if (fabs(_grassParam[0] - a1) < 0.001 && fabs(_grassParam[1] - a2) < 0.001 && fabs(_grassParam[2] - a3) < 0.001 &&
@@ -109,3 +120,5 @@ void EngineGL33::DoSetGrassParamsPS()
     UploadPSConstant(PSConstants::SlotGrassCoef1, _psConstants.grassCoef1);
     UploadPSConstant(PSConstants::SlotGrassCoef2, _psConstants.grassCoef2);
 }
+
+#endif // POSEIDON_USE_RUST
