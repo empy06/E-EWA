@@ -92,6 +92,275 @@ extern "C"
     size_t prs_pcm_cache_evict(const prs_pcm_cache* cache, size_t size);
     prs_pcm_cache_stats_t prs_pcm_cache_stats(const prs_pcm_cache* cache);
 
+    /* --- OpenAL, as OpenALRuntime.hpp has loaded it. Devices and contexts are void*. --- */
+
+    typedef struct prs_openal
+    {
+        void (*effect_slot_i)(unsigned id, int what, int value);
+        void (*buffer_data)(unsigned id, int format, const void* data, int size, int frequency);
+        void (*delete_effect_slots)(int count, const unsigned* ids);
+        void (*delete_buffers)(int count, const unsigned* ids);
+        void (*delete_effects)(int count, const unsigned* ids);
+        void (*delete_sources)(int count, const unsigned* ids);
+        void (*distance_model)(int model);
+        void (*doppler_factor)(float factor);
+        void (*effect_f)(unsigned id, int what, float value);
+        void (*effect_fv)(unsigned id, int what, const float* values);
+        void (*effect_i)(unsigned id, int what, int value);
+        void (*gen_effect_slots)(int count, unsigned* ids);
+        void (*gen_buffers)(int count, unsigned* ids);
+        void (*gen_effects)(int count, unsigned* ids);
+        void (*gen_sources)(int count, unsigned* ids);
+        int (*get_error)(void);
+        void (*get_source_f)(unsigned id, int what, float* value);
+        void (*get_source_3f)(unsigned id, int what, float* x, float* y, float* z);
+        void (*get_source_i)(unsigned id, int what, int* value);
+        void (*listener_3f)(int what, float x, float y, float z);
+        void (*listener_f)(int what, float value);
+        void (*listener_fv)(int what, const float* values);
+        void (*source_3f)(unsigned id, int what, float x, float y, float z);
+        void (*source_3i)(unsigned id, int what, int x, int y, int z);
+        void (*source_pause)(unsigned id);
+        void (*source_play)(unsigned id);
+        void (*source_queue_buffers)(unsigned id, int count, const unsigned* buffers);
+        void (*source_rewind)(unsigned id);
+        void (*source_stop)(unsigned id);
+        void (*source_unqueue_buffers)(unsigned id, int count, unsigned* buffers);
+        void (*source_f)(unsigned id, int what, float value);
+        void (*source_i)(unsigned id, int what, int value);
+        char (*capture_close_device)(void* device);
+        void* (*capture_open_device)(const char* name, unsigned frequency, int format, int samples);
+        void (*capture_samples)(void* device, void* samples, int count);
+        void (*capture_start)(void* device);
+        void (*capture_stop)(void* device);
+        char (*close_device)(void* device);
+        void* (*create_context)(void* device, const int* attributes);
+        void (*destroy_context)(void* context);
+        void (*get_integers)(void* device, int what, int count, int* values);
+        const char* (*get_string)(void* device, int what);
+        char (*is_extension_present)(void* device, const char* name);
+        char (*make_context_current)(void* context);
+        void* (*open_device)(const char* name);
+        void (*process_context)(void* context);
+        void (*suspend_context)(void* context);
+    } prs_openal;
+
+    /* --- SoundSystemOAL.cpp: devices, listener, volume controls and reverb. Main thread only. --- */
+
+    typedef struct prs_sound prs_sound;
+
+    typedef struct prs_sound_info
+    {
+        float volumes[3]; /* by WaveKind, as is the next */
+        float volume_adjusts[3];
+        float listener_gain;
+        float listener_position[3];
+        float listener_velocity[3];
+        float listener_direction[3];
+        int32_t alloc_failures;
+        bool suspended;
+        bool has_reverb;
+        bool reverb_on;
+    } prs_sound_info;
+
+    enum
+    {
+        PRS_OPENED,
+        PRS_OPENED_ALREADY,
+        PRS_NO_DEVICE,
+        PRS_NO_CONTEXT
+    };
+
+    enum
+    {
+        PRS_REVERB_ON,
+        PRS_REVERB_ALREADY,
+        PRS_REVERB_NOT_AVAILABLE,
+        PRS_REVERB_NO_SLOT,
+        PRS_REVERB_NO_EFFECT,
+        PRS_REVERB_NOT_SUPPORTED
+    };
+
+    prs_sound* prs_sound_new(void);
+    void prs_sound_free(prs_sound* sound);
+    prs_sound_info prs_sound_get_info(const prs_sound* sound);
+    /* Opens the default device. Returns PRS_OPENED or why not. */
+    uint8_t prs_sound_init(prs_sound* sound, const prs_openal* al);
+    void prs_sound_close(prs_sound* sound, const prs_openal* al);
+    /* Opens another device; an empty name is the default one. After PRS_OPENED, unload all waves and call
+       prs_sound_use_next, which returns false if it does not work. */
+    uint8_t prs_sound_open_next(prs_sound* sound, const prs_openal* al, const uint8_t* name, size_t size);
+    bool prs_sound_use_next(prs_sound* sound, const prs_openal* al);
+    /* write gets one name at a time. */
+    void prs_sound_output_devices(const prs_openal* al, prs_write_fn write, void* context);
+    void prs_sound_output_device(const prs_sound* sound, const prs_openal* al, prs_write_fn write, void* context);
+    /* Empty for the default device. */
+    void prs_sound_selected_device(const prs_sound* sound, prs_write_fn write, void* context);
+    void prs_sound_activate(prs_sound* sound, const prs_openal* al, bool active);
+    void prs_sound_set_simulation_running(prs_sound* sound, const prs_openal* al, bool running);
+    void prs_sound_update_context(prs_sound* sound, const prs_openal* al);
+    void prs_sound_set_listener(prs_sound* sound, const prs_openal* al, const float (*position)[3],
+                                const float (*velocity)[3], const float (*direction)[3], const float (*up)[3]);
+    /* Call prs_wave_update_volume_adjust for all waves then. */
+    void prs_sound_set_volume(prs_sound* sound, const prs_openal* al, int32_t kind, float volume);
+    /* Returns PRS_REVERB_ON or _ALREADY, or why not. */
+    uint8_t prs_sound_enable_reverb(prs_sound* sound, const prs_openal* al);
+    /* Call prs_wave_detach_reverb for all waves first. */
+    void prs_sound_disable_reverb(prs_sound* sound, const prs_openal* al);
+    void prs_sound_set_environment(prs_sound* sound, const prs_openal* al, int32_t type, float size, float density);
+    bool prs_sound_apply_reverb(const prs_sound* sound, const prs_openal* al, const uint8_t* name, size_t name_size,
+                                float size);
+
+    /* --- WaveOAL.cpp --- */
+
+    /* For the main thread only. */
+    typedef struct prs_wave prs_wave;
+    /* The part of a wave that may be used from any thread, while the wave exists. */
+    typedef struct prs_wave_stream prs_wave_stream;
+
+    typedef struct prs_sound_file
+    {
+        void* context;
+        /* Returns how many bytes were read. May be called from any thread, but only by one at a time. */
+        int32_t (*read)(void* context, uint8_t* to, int32_t offset, int32_t size);
+        uint8_t format[18]; /* a WAVEFORMATEX */
+        int32_t size;       /* of all samples */
+    } prs_sound_file;
+
+    typedef struct prs_wave_info
+    {
+        float position[3];
+        float volume;
+        float volume_adjust;
+        float gain;
+        float accommodation;
+        float file_max_volume;
+        float stop_threshold;
+        float length;
+        uint32_t size;
+        int32_t frequency;
+        int32_t channels;
+        int32_t kind;
+        int32_t error; /* from OpenAL, see PRS_STEP_BUFFER_FAILED */
+        bool is_3d;
+        bool accommodation_enabled;
+        bool playing;
+        bool loaded;
+        bool looping;
+    } prs_wave_info;
+
+    /* The file may be null: a wave that cannot be played. */
+    prs_wave* prs_wave_new(const uint8_t* name, size_t size, bool streamed, bool is_3d, const prs_sound_file* file,
+                           const prs_pcm_cache* cache, const prs_sound* sound);
+    prs_wave* prs_wave_from_memory(bool is_3d, const prs_sound_file* file, const prs_pcm_cache* cache,
+                                   const prs_sound* sound);
+    /* Silence of so many seconds. */
+    prs_wave* prs_wave_pause(float delay, const prs_pcm_cache* cache, const prs_sound* sound);
+    void prs_wave_free(prs_wave* wave);
+    prs_wave_info prs_wave_get_info(const prs_wave* wave);
+
+    const prs_wave_stream* prs_wave_shared(const prs_wave* wave);
+    /* A WaveOAL::LoadState. */
+    uint8_t prs_wave_load_state(const prs_wave_stream* wave);
+    /* Returns 0 if there was nothing to do, 1 if the samples came from the cache, 2 if from the file. */
+    uint8_t prs_wave_decode_pcm(const prs_wave_stream* wave);
+    void prs_wave_decode_chunk(const prs_wave_stream* wave);
+    /* After PRS_PUMP_DECODE. */
+    void prs_wave_decode_queued_chunk(const prs_wave_stream* wave);
+    enum
+    {
+        PRS_PUMP_NOTHING,
+        PRS_PUMP_DECODE, /* call prs_wave_decode_queued_chunk without the lock; the wave has to wait for it */
+        PRS_PUMP_UPLOAD_FAILED
+    };
+    /* Moves chunks to the source. Needs the lock. */
+    uint8_t prs_wave_pump(const prs_wave_stream* wave, const prs_openal* al);
+    /* Waits until no other thread decodes, and prevents that. Not with the lock. */
+    void prs_wave_abort(const prs_wave_stream* wave);
+
+    /* For tests. */
+    typedef struct prs_wave_progress
+    {
+        int64_t decode_offset;
+        int32_t chunk_bytes;
+        int32_t in_flight;
+        size_t queued;
+        bool eof;
+    } prs_wave_progress;
+    prs_wave_progress prs_wave_stream_info(const prs_wave_stream* wave);
+    bool prs_wave_next_chunk(const prs_wave_stream* wave, int64_t* offset, bool* is_last, prs_write_fn write,
+                             void* context);
+    float prs_wave_applied_pitch(const prs_wave* wave, const prs_openal* al);
+
+    enum
+    {
+        PRS_STEP_NOTHING,
+        PRS_STEP_STARTED,      /* call OnPlayOnce */
+        PRS_STEP_ENDED,        /* call OnTerminateOnce */
+        PRS_STEP_DECODE,       /* call prs_wave_decode_pcm on any thread, and prs_wave_start again */
+        PRS_STEP_DECODE_CHUNK, /* call prs_wave_decode_chunk without the lock, and prs_wave_start_stream */
+        /* OpenAL refused something. */
+        PRS_STEP_BUFFER_FAILED,
+        PRS_STEP_SOURCE_FAILED,
+        PRS_STEP_STREAM_BUFFERS_FAILED,
+        PRS_STEP_STREAM_SOURCE_FAILED,
+        PRS_STEP_STREAM_UPLOAD_FAILED
+    };
+    /* DoPlay. The first three return a PRS_STEP. */
+    uint8_t prs_wave_start(prs_wave* wave, const prs_openal* al, prs_sound* sound);
+    uint8_t prs_wave_start_stream(prs_wave* wave, const prs_openal* al);
+    uint8_t prs_wave_open_streaming(prs_wave* wave, const prs_openal* al);
+    /* UpdateStreamingPlayback */
+    void prs_wave_keep_streaming(prs_wave* wave, const prs_openal* al);
+    /* DoStop */
+    void prs_wave_stop(prs_wave* wave, const prs_openal* al);
+    /* Whether prs_wave_abort is needed before prs_wave_unload. */
+    bool prs_wave_unload_waits(const prs_wave* wave);
+    void prs_wave_unload(prs_wave* wave, const prs_openal* al);
+    /* Deletes everything in OpenAL, before prs_wave_free. */
+    void prs_wave_release(prs_wave* wave, const prs_openal* al);
+    /* Pause */
+    void prs_wave_pause_playing(prs_wave* wave, const prs_openal* al);
+    void prs_wave_play(prs_wave* wave);
+    void prs_wave_resume(prs_wave* wave);
+    bool prs_wave_wants_playing(const prs_wave* wave);
+    void prs_wave_clear_want_playing(prs_wave* wave);
+    /* The rest of Restart, after Stop. */
+    void prs_wave_restart(prs_wave* wave);
+    /* If this returns true, stop and start the wave. Then call prs_wave_apply_looping in any case. */
+    bool prs_wave_repeat(prs_wave* wave, int32_t times);
+    void prs_wave_apply_looping(const prs_wave* wave, const prs_openal* al);
+    void prs_wave_last_loop(prs_wave* wave, const prs_openal* al);
+    void prs_wave_play_until(prs_wave* wave, const prs_openal* al, float threshold);
+    /* If this returns true, call Stop. */
+    bool prs_wave_stop_value_reached(prs_wave* wave, float time);
+    /* If these return true, call Stop and prs_wave_finish. */
+    bool prs_wave_skip(prs_wave* wave, float delta_t);
+    bool prs_wave_advance(prs_wave* wave, float delta_t);
+    void prs_wave_finish(prs_wave* wave);
+    /* If these return true, call OnTerminateOnce. Then playing in prs_wave_info, or prs_wave_is_terminated, is the
+       answer. Not while prs_wave_wants_playing: it is neither stopped nor terminated. */
+    bool prs_wave_poll_stopped(prs_wave* wave, const prs_openal* al);
+    bool prs_wave_poll_terminated(prs_wave* wave, const prs_openal* al);
+    bool prs_wave_is_terminated(prs_wave* wave);
+    bool prs_wave_is_waiting(const prs_wave* wave);
+    /* A WaveState. */
+    uint8_t prs_wave_state(const prs_wave* wave);
+    float prs_wave_offset_seconds(const prs_wave* wave, const prs_openal* al);
+    void prs_wave_detach_reverb(const prs_wave* wave, const prs_openal* al);
+    void prs_wave_set_volume(prs_wave* wave, const prs_openal* al, float volume, float frequency);
+    void prs_wave_update_volume_adjust(prs_wave* wave, const prs_openal* al, const prs_sound* sound);
+    void prs_wave_set_kind(prs_wave* wave, const prs_openal* al, const prs_sound* sound, int32_t kind);
+    void prs_wave_set_position(prs_wave* wave, const prs_openal* al, const float (*position)[3],
+                               const float (*velocity)[3]);
+    void prs_wave_set_3d(prs_wave* wave, const prs_openal* al, bool is_3d);
+    void prs_wave_set_accommodation(prs_wave* wave, const prs_openal* al, float accommodation);
+    void prs_wave_enable_accommodation(prs_wave* wave, bool enable);
+    void prs_wave_set_preview_mute(prs_wave* wave, const prs_openal* al, bool mute);
+    void prs_wave_set_seek(prs_wave* wave, float seconds);
+    /* What happened since the last call. 1: another volume, 2: a 3D wave is louder because it is played as 2D. */
+    uint32_t prs_wave_take_volume_log(prs_wave* wave);
+
 #ifdef __cplusplus
 }
 #endif

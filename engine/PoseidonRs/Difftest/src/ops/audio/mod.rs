@@ -4,5 +4,7 @@ use super::Op;
 
 mod scene;
 mod script;
+mod wave;
 
-pub const OPS: &[Op] = &[scene::BUDGET, scene::SCENE, scene::MATH, scene::SORT, scene::CACHE];
+pub const OPS: &[Op] =
+    &[scene::BUDGET, scene::SCENE, scene::MATH, scene::SORT, scene::CACHE, wave::WAVE, wave::EFX];

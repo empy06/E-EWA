@@ -83,7 +83,32 @@ bool ResolvePreviewSoundArray(const char* entryName, SoundPars& pars)
 }
 } // namespace
 
+#if POSEIDON_USE_RUST
+static const prs_openal* AL()
+{
+    return OpenALRuntime::RustApi();
+}
+
+static const uint8_t* Bytes(const char* text)
+{
+    return reinterpret_cast<const uint8_t*>(text);
+}
+
+static void WriteString(void* string, const uint8_t* data, size_t size)
+{
+    static_cast<std::string*>(string)->assign(reinterpret_cast<const char*>(data), size);
+}
+
+static Vector3 ToVector(const float (&v)[3])
+{
+    return Vector3(v[0], v[1], v[2]);
+}
+#endif
+
 SoundSystemOAL::SoundSystemOAL()
+#if POSEIDON_USE_RUST
+    : _rust(prs_sound_new())
+#endif
 {
     // Surface the decoded-PCM cache (64 MB LRU) in the memory-budget panel and
     // let the global pressure path evict it. Priority is low — PCM re-decodes
@@ -103,9 +128,15 @@ SoundSystemOAL::~SoundSystemOAL()
 
     _soundReady = false;
     TerminatePreview();
+#if POSEIDON_USE_RUST
+    prs_sound_disable_reverb(_rust, AL());
+
+    // Stop all waves before destroying context
+#else
     DeinitEFX();
 
     // Stop all waves before destroying context
+#endif
     for (auto* wave : _waves)
     {
         if (wave)
@@ -113,6 +144,10 @@ SoundSystemOAL::~SoundSystemOAL()
     }
     _waves.clear();
 
+#if POSEIDON_USE_RUST
+    prs_sound_close(_rust, AL());
+    prs_sound_free(_rust);
+#else
     if (_context)
     {
         alcMakeContextCurrent(nullptr);
@@ -124,11 +159,26 @@ SoundSystemOAL::~SoundSystemOAL()
         alcCloseDevice(static_cast<ALCdevice*>(_device));
         _device = nullptr;
     }
+#endif
     LOG_INFO(Audio, "System shutdown");
 }
 
 bool SoundSystemOAL::Init()
 {
+#if POSEIDON_USE_RUST
+    switch (prs_sound_init(_rust, AL()))
+    {
+        case PRS_NO_DEVICE:
+            LOG_ERROR(Audio, "alcOpenDevice failed");
+            return false;
+        case PRS_NO_CONTEXT:
+            LOG_ERROR(Audio, "alcCreateContext failed");
+            return false;
+        default:
+            break;
+    }
+    LOG_INFO(Audio, "EFX extension: {}", Info().has_reverb ? "available" : "not available");
+#else
     _device = alcOpenDevice(nullptr);
     if (!_device)
     {
@@ -158,6 +208,7 @@ bool SoundSystemOAL::Init()
     alListener3f(AL_POSITION, 0.f, 0.f, 0.f);
     alListener3f(AL_VELOCITY, 0.f, 0.f, 0.f);
     alListenerfv(AL_ORIENTATION, orientation);
+#endif
 
     // Default volumes matching DX8 reference (soundDX8.cpp:2000-2002)
     SetSpeechVolume(5.f);
@@ -166,8 +217,12 @@ bool SoundSystemOAL::Init()
 
     LoadConfig();
 
+#if POSEIDON_USE_RUST
+    LOG_INFO(Audio, "Init OK: {}", GetCurrentOutputDevice());
+#else
     const char* deviceName = alcGetString(static_cast<ALCdevice*>(_device), ALC_DEVICE_SPECIFIER);
     LOG_INFO(Audio, "Init OK: {}", deviceName ? deviceName : "unknown");
+#endif
 
     _soundReady = true;
     _doPreview = false;
@@ -286,6 +341,9 @@ IWave* SoundSystemOAL::CreateWaveFromMemory(const void* data, size_t size, const
     Ref<WaveStream> stream = SoundLoadMemory(data, size, ext);
     if (!stream)
         return nullptr;
+#if POSEIDON_USE_RUST
+    return new WaveOAL(this, stream, is3D);
+#else
     // Use empty constructor, then manually set stream
     auto* wave = new WaveOAL(this, 0.f);
     wave->_is3D = is3D;
@@ -293,10 +351,18 @@ IWave* SoundSystemOAL::CreateWaveFromMemory(const void* data, size_t size, const
     wave->_stream = stream;
     wave->LoadHeader();
     return wave;
+#endif
 }
 
 void SoundSystemOAL::SetListener(Vector3Par pos, Vector3Par vel, Vector3Par dir, Vector3Par up)
 {
+#if POSEIDON_USE_RUST
+    const float position[3] = {pos[0], pos[1], pos[2]};
+    const float velocity[3] = {vel[0], vel[1], vel[2]};
+    const float direction[3] = {dir[0], dir[1], dir[2]};
+    const float upwards[3] = {up[0], up[1], up[2]};
+    prs_sound_set_listener(_rust, AL(), &position, &velocity, &direction, &upwards);
+#else
     _listenerPos = pos;
     _listenerVel = vel;
     _listenerDir = dir;
@@ -309,6 +375,7 @@ void SoundSystemOAL::SetListener(Vector3Par pos, Vector3Par vel, Vector3Par dir,
 
     float orientation[6] = {-dir[0], dir[1], dir[2], -up[0], up[1], up[2]};
     alListenerfv(AL_ORIENTATION, orientation);
+#endif
 }
 
 void SoundSystemOAL::Commit()
@@ -320,11 +387,19 @@ void SoundSystemOAL::Commit()
 
     for (auto* wave : _waves)
     {
+#if POSEIDON_USE_RUST
+        if (wave && prs_wave_wants_playing(wave->_rust))
+        {
+            wave->DoPlay();
+            prs_wave_clear_want_playing(wave->_rust);
+        }
+#else
         if (wave && wave->_wantPlaying)
         {
             wave->DoPlay();
             wave->_wantPlaying = false;
         }
+#endif
     }
 
     // Per-frame streaming start/restart (deferred first start, underrun recovery)
@@ -344,6 +419,10 @@ void SoundSystemOAL::Commit()
 
 void SoundSystemOAL::Activate(bool active)
 {
+#if POSEIDON_USE_RUST
+    std::lock_guard<std::recursive_mutex> lk(_audioMutex);
+    prs_sound_activate(_rust, AL(), active);
+#else
     if (!_context)
         return;
 
@@ -357,18 +436,25 @@ void SoundSystemOAL::Activate(bool active)
     UpdateContextState();
     if (active)
         ApplyListenerGain();
+#endif
 }
 
 void SoundSystemOAL::SetSimulationRunning(bool running)
 {
+#if POSEIDON_USE_RUST
+    std::lock_guard<std::recursive_mutex> lk(_audioMutex);
+    prs_sound_set_simulation_running(_rust, AL(), running);
+#else
     std::lock_guard<std::recursive_mutex> lk(_audioMutex);
     if (_simulationRunning == running)
         return;
 
     _simulationRunning = running;
     UpdateContextState();
+#endif
 }
 
+#if !POSEIDON_USE_RUST
 void SoundSystemOAL::UpdateContextState()
 {
     if (!_context)
@@ -549,9 +635,13 @@ void SoundSystemOAL::DoSetEAXEnvironment()
 
     LOG_DEBUG(Audio, "EFX: environment type={} size={}", static_cast<int>(_eaxEnv.type), size);
 }
+#endif
 
 void SoundSystemOAL::SetEnvironment(const SoundEnvironment& env)
 {
+#if POSEIDON_USE_RUST
+    prs_sound_set_environment(_rust, AL(), env.type, env.size, env.density);
+#else
     // Change detection — 1:1 with DX8 (soundDX8.cpp:2596-2614)
     if (env.type == _eaxEnv.type && fabs(env.size - _eaxEnv.size) < 1 && fabs(env.density - _eaxEnv.density) < 0.05)
     {
@@ -563,10 +653,49 @@ void SoundSystemOAL::SetEnvironment(const SoundEnvironment& env)
         return;
 
     DoSetEAXEnvironment();
+#endif
 }
 
 bool SoundSystemOAL::EnableEAX(bool val)
 {
+#if POSEIDON_USE_RUST
+    std::lock_guard<std::recursive_mutex> lk(_audioMutex);
+    if (!val)
+    {
+        if (!Info().reverb_on)
+            return false;
+        for (auto* wave : _waves)
+        {
+            if (wave)
+                prs_wave_detach_reverb(wave->_rust, AL());
+        }
+        prs_sound_disable_reverb(_rust, AL());
+        LOG_INFO(Audio, "EAX disabled");
+        return false;
+    }
+    switch (prs_sound_enable_reverb(_rust, AL()))
+    {
+        case PRS_REVERB_NOT_AVAILABLE:
+            LOG_DEBUG(Audio, "EnableEAX(true): rejected — EFX not available");
+            return false;
+        case PRS_REVERB_ALREADY:
+            return true;
+        case PRS_REVERB_NO_SLOT:
+            LOG_ERROR(Audio, "EFX: failed to create auxiliary effect slot");
+            break;
+        case PRS_REVERB_NO_EFFECT:
+            LOG_ERROR(Audio, "EFX: failed to create effect");
+            break;
+        case PRS_REVERB_NOT_SUPPORTED:
+            LOG_ERROR(Audio, "EFX: AL_EFFECT_EAXREVERB not supported");
+            break;
+        default:
+            break;
+    }
+    const bool enabled = Info().reverb_on;
+    LOG_INFO(Audio, "EAX {}", enabled ? "enabled" : "disabled");
+    return enabled;
+#else
     std::lock_guard<std::recursive_mutex> lk(_audioMutex);
     if (!val)
     {
@@ -598,18 +727,28 @@ bool SoundSystemOAL::EnableEAX(bool val)
 
     LOG_INFO(Audio, "EAX {}", _eaxEnabled ? "enabled" : "disabled");
     return _eaxEnabled;
+#endif
 }
 
 bool SoundSystemOAL::EnableHWAccel(bool val)
 {
     std::lock_guard<std::recursive_mutex> lk(_audioMutex);
+#if POSEIDON_USE_RUST
+#else
     if (!val)
         _hwAccel = false;
+#endif
     return false;
 }
 
 bool SoundSystemOAL::ApplyEFXByName(const char* presetName, float size)
 {
+#if POSEIDON_USE_RUST
+    if (!prs_sound_apply_reverb(_rust, AL(), Bytes(presetName), strlen(presetName), size))
+        return false;
+    LOG_DEBUG(Audio, "EFX: applied preset '{}' size={}", presetName, size);
+    return true;
+#else
     if (!_eaxEnabled || !_efxSlot || !_efxEffect)
         return false;
 
@@ -641,6 +780,7 @@ bool SoundSystemOAL::ApplyEFXByName(const char* presetName, float size)
     ApplyEFXProperties(_efxEffect, _efxSlot, preset);
     LOG_DEBUG(Audio, "EFX: applied preset '{}' size={}", presetName, size);
     return true;
+#endif
 }
 
 namespace
@@ -700,7 +840,11 @@ void SoundSystemOAL::LoadConfig()
     SetCDVolume(cfg.musicVolume / 10.0f);
     SetWaveVolume(cfg.effectsVolume / 10.0f);
     SetSpeechVolume(cfg.speechVolume / 10.0f);
+#if POSEIDON_USE_RUST
+    if (cfg.eaxEnabled && Info().has_reverb)
+#else
     if (cfg.eaxEnabled && _canEAX)
+#endif
         EnableEAX(true);
 
     if (!cfg.outputDevice.empty())
@@ -710,6 +854,9 @@ void SoundSystemOAL::LoadConfig()
     // when it mounts.
     _selectedInputDevice = cfg.inputDevice;
 
+#if POSEIDON_USE_RUST
+    const bool _eaxEnabled = GetEAX();
+#endif
     LOG_DEBUG(Audio, "LoadConfig: music={}% fx={}% speech={}% eax={} out='{}' in='{}'", cfg.musicVolume,
               cfg.effectsVolume, cfg.speechVolume, _eaxEnabled, cfg.outputDevice, cfg.inputDevice);
 }
@@ -723,8 +870,14 @@ void SoundSystemOAL::SaveConfig()
     cfg.musicVolume = (int)(GetCDVolume() * 10.0f + 0.5f);
     cfg.effectsVolume = (int)(GetWaveVolume() * 10.0f + 0.5f);
     cfg.speechVolume = (int)(GetSpeechVolume() * 10.0f + 0.5f);
+#if POSEIDON_USE_RUST
+    const bool _eaxEnabled = GetEAX();
+    cfg.eaxEnabled = _eaxEnabled;
+    prs_sound_selected_device(_rust, WriteString, &cfg.outputDevice);
+#else
     cfg.eaxEnabled = _eaxEnabled;
     cfg.outputDevice = _selectedDevice;
+#endif
     cfg.inputDevice = _selectedInputDevice;
 
     const std::string path = AudioConfigPath();
@@ -737,6 +890,13 @@ void SoundSystemOAL::SaveConfig()
 
 std::vector<std::string> SoundSystemOAL::ListOutputDevices() const
 {
+#if POSEIDON_USE_RUST
+    std::vector<std::string> result;
+    const auto add = [](void* names, const uint8_t* data, size_t size)
+    { static_cast<std::vector<std::string>*>(names)->emplace_back(reinterpret_cast<const char*>(data), size); };
+    prs_sound_output_devices(AL(), add, &result);
+    return result;
+#else
     // OpenAL hands back a single buffer of null-terminated strings,
     // double-null at the end.  Prefer ALC_ALL_DEVICES_SPECIFIER (every
     // hardware endpoint) over ALC_DEVICE_SPECIFIER (vendor-classified
@@ -753,10 +913,16 @@ std::vector<std::string> SoundSystemOAL::ListOutputDevices() const
         list += result.back().size() + 1;
     }
     return result;
+#endif
 }
 
 std::string SoundSystemOAL::GetCurrentOutputDevice() const
 {
+#if POSEIDON_USE_RUST
+    std::string name;
+    prs_sound_output_device(_rust, AL(), WriteString, &name);
+    return name;
+#else
     if (!_selectedDevice.empty())
         return _selectedDevice;
     if (_device)
@@ -766,6 +932,7 @@ std::string SoundSystemOAL::GetCurrentOutputDevice() const
             return name;
     }
     return {};
+#endif
 }
 
 bool SoundSystemOAL::SwitchOutputDevice(const char* name)
@@ -776,6 +943,22 @@ bool SoundSystemOAL::SwitchOutputDevice(const char* name)
     // rebind completes, then resumes against the new context.
     std::lock_guard<std::recursive_mutex> lk(_audioMutex);
     std::string requested = (name && *name) ? std::string(name) : std::string();
+#if POSEIDON_USE_RUST
+    switch (prs_sound_open_next(_rust, AL(), Bytes(requested.data()), requested.size()))
+    {
+        case PRS_OPENED_ALREADY:
+            return true;
+        case PRS_NO_DEVICE:
+            LOG_ERROR(Audio, "SwitchOutputDevice: alcOpenDevice failed for '{}'",
+                      requested.empty() ? "<default>" : requested.c_str());
+            return false;
+        case PRS_NO_CONTEXT:
+            LOG_ERROR(Audio, "SwitchOutputDevice: alcCreateContext failed");
+            return false;
+        default:
+            break;
+    }
+#else
     if (requested == _selectedDevice && _device)
         return true;
 
@@ -794,16 +977,24 @@ bool SoundSystemOAL::SwitchOutputDevice(const char* name)
         alcCloseDevice(newDevice);
         return false;
     }
+#endif
 
     // Snapshot volumes — backends typically initialise to 5.f on
     // construction and we don't want a device-switch to silently
     // jolt levels.
+#if POSEIDON_USE_RUST
+    float cd = GetCDVolume();
+    float wave = GetWaveVolume();
+    float speech = GetSpeechVolume();
+    bool wantEAX = GetEAX();
+#else
     ALCdevice* oldDevice = static_cast<ALCdevice*>(_device);
     ALCcontext* oldContext = static_cast<ALCcontext*>(_context);
     float cd = _cdVolume;
     float wave = _waveVolume;
     float speech = _speechVolume;
     bool wantEAX = _eaxEnabled;
+#endif
 
     // Note whether the device preview is currently in flight so we can
     // resume after the context swap.  StartDevicePreview computes the
@@ -833,6 +1024,13 @@ bool SoundSystemOAL::SwitchOutputDevice(const char* name)
         if (w)
             w->Unload();
 
+#if POSEIDON_USE_RUST
+    if (!prs_sound_use_next(_rust, AL()))
+    {
+        LOG_ERROR(Audio, "SwitchOutputDevice: alcMakeContextCurrent failed");
+        return false;
+    }
+#else
     if (oldContext)
     {
         alcMakeContextCurrent(nullptr);
@@ -869,10 +1067,17 @@ bool SoundSystemOAL::SwitchOutputDevice(const char* name)
     // Without this, alListener defaults to origin/identity until the
     // next world.cpp::SetListener tick.
     SetListener(_listenerPos, _listenerVel, _listenerDir, _listenerUp);
+#endif
 
     SetCDVolume(cd);
     SetWaveVolume(wave);
     SetSpeechVolume(speech);
+#if POSEIDON_USE_RUST
+    prs_sound_update_context(_rust, AL());
+    if (wantEAX && Info().has_reverb)
+        EnableEAX(true);
+    LOG_INFO(Audio, "SwitchOutputDevice: switched to '{}'", requested.empty() ? "<default>" : requested.c_str());
+#else
     UpdateContextState();
     if (wantEAX && _canEAX)
         EnableEAX(true);
@@ -880,6 +1085,7 @@ bool SoundSystemOAL::SwitchOutputDevice(const char* name)
     _selectedDevice = std::move(requested);
     LOG_INFO(Audio, "SwitchOutputDevice: switched to '{}'",
              _selectedDevice.empty() ? "<default>" : _selectedDevice.c_str());
+#endif
 
     // Resume the device-picker preview on the new context; the sample
     // continues from where the old context stopped.
@@ -888,6 +1094,25 @@ bool SoundSystemOAL::SwitchOutputDevice(const char* name)
     return true;
 }
 
+#if POSEIDON_USE_RUST
+void SoundSystemOAL::SetVolume(WaveKind kind, float v)
+{
+    std::lock_guard<std::recursive_mutex> lk(_audioMutex);
+    prs_sound_set_volume(_rust, AL(), kind, v);
+    const prs_sound_info info = Info();
+    LOG_DEBUG(Audio, "UpdateMixer: wave={} speech={} music={} gain={} (vols {}/{}/{})",
+              info.volume_adjusts[WaveEffect], info.volume_adjusts[WaveSpeech], info.volume_adjusts[WaveMusic],
+              info.listener_gain, info.volumes[WaveEffect], info.volumes[WaveSpeech], info.volumes[WaveMusic]);
+    for (auto* wave : _waves)
+    {
+        if (wave)
+        {
+            prs_wave_update_volume_adjust(wave->_rust, AL(), _rust);
+            wave->LogVolume();
+        }
+    }
+}
+#else
 void SoundSystemOAL::SetCDVolume(float v)
 {
     if (v < 0.f)
@@ -917,6 +1142,7 @@ void SoundSystemOAL::SetSpeechVolume(float v)
     _speechVolume = v;
     UpdateMixer();
 }
+#endif
 
 void SoundSystemOAL::SetVoiceBudgetCounters(int evictedThisFrame, int pausedThisFrame)
 {
@@ -929,7 +1155,11 @@ AudioCounters SoundSystemOAL::GetCounters() const
     std::lock_guard<std::recursive_mutex> lk(_audioMutex);
     AudioCounters c;
     c.suppressedMusic = static_cast<int>(_suppressedMusic.size());
+#if POSEIDON_USE_RUST
+    c.allocFailures = Info().alloc_failures;
+#else
     c.allocFailures = _allocFailures;
+#endif
     c.evictedThisFrame = _evictedThisFrame;
     c.pausedThisFrame = _pausedThisFrame;
     for (auto* w : _waves)
@@ -963,6 +1193,7 @@ AudioCounters SoundSystemOAL::GetCounters() const
     return c;
 }
 
+#if !POSEIDON_USE_RUST
 void SoundSystemOAL::UpdateMixer()
 {
     std::lock_guard<std::recursive_mutex> lk(_audioMutex);
@@ -994,6 +1225,7 @@ void SoundSystemOAL::ApplyListenerGain()
     _listenerGain = _outputActive ? DX8::listenerGain(maxRawVol) : 0.f;
     alListenerf(AL_GAIN, _listenerGain);
 }
+#endif
 
 static bool PreviewAdvance(IWave* wave, float deltaT)
 {
@@ -1073,7 +1305,11 @@ void SoundSystemOAL::StartEAXPreview()
     // from the default outdoor SEPlain so the on/off diff is obvious;
     // toggling EAX off plays the sample dry, which is exactly the
     // contrast we want the user to hear.
+#if POSEIDON_USE_RUST
+    if (Info().has_reverb && GetEAX())
+#else
     if (_canEAX && _eaxEnabled)
+#endif
         SetEnvironment(SoundEnvironment{SERoom, 1.9f, 0.5f});
 
     const ParamEntry& cfg = Pars >> "CfgSFX" >> "Preview" >> "effect";
@@ -1092,9 +1328,18 @@ void SoundSystemOAL::StartEAXPreview()
     // 3D position close to the listener so the effect's reverb tail
     // is fully audible (the EFX send is per-source distance-attenuated;
     // a sample played from 200 m would barely register).
+#if POSEIDON_USE_RUST
+    const prs_sound_info info = Info();
+    wave->SetPosition(ToVector(info.listener_position) + ToVector(info.listener_direction) * 8,
+                      ToVector(info.listener_velocity), true);
+#else
     wave->SetPosition(_listenerPos + _listenerDir * 8, _listenerVel, true);
+#endif
     wave->Repeat(1);
     wave->Play();
+#if POSEIDON_USE_RUST
+    const bool _eaxEnabled = GetEAX();
+#endif
     LOG_DEBUG(Audio, "StartEAXPreview: playing '{}' (eax={})", static_cast<const char*>(name),
               _eaxEnabled ? "on" : "off");
 }
@@ -1115,6 +1360,12 @@ void SoundSystemOAL::SuppressMusicForPreview()
             continue;
         if (w->GetKind() != WaveMusic)
             continue;
+#if POSEIDON_USE_RUST
+        if (!w->Info().playing)
+            continue;
+        _suppressedMusic.push_back(w);
+        prs_wave_set_preview_mute(w->_rust, AL(), true);
+#else
         if (!w->_playing)
             continue;
         _suppressedMusic.push_back(w);
@@ -1122,6 +1373,7 @@ void SoundSystemOAL::SuppressMusicForPreview()
         // Force AL_GAIN=0 immediately so we don't wait one mixer tick
         // for SoundScene::Simulate to call SetVolume → ApplyVolume.
         w->ApplyVolume();
+#endif
     }
     LOG_DEBUG(Audio, "SuppressMusicForPreview: ducked {} music wave(s)", _suppressedMusic.size());
 }
@@ -1139,8 +1391,13 @@ void SoundSystemOAL::ResumeMusicForPreview()
         // still valid.
         if (std::find(_waves.begin(), _waves.end(), wave) == _waves.end())
             continue;
+#if POSEIDON_USE_RUST
+        prs_wave_set_preview_mute(wave->_rust, AL(), false);
+        wave->LogVolume();
+#else
         wave->_previewMute = false;
         wave->ApplyVolume();
+#endif
     }
     LOG_DEBUG(Audio, "ResumeMusicForPreview: restored {} music wave(s)", _suppressedMusic.size());
     _suppressedMusic.clear();
@@ -1246,8 +1503,15 @@ void SoundSystemOAL::StartCategoryPreview(WaveKind kind)
     wave->SetSticky(true);
     float baseVol = (kind == WaveMusic) ? 0.5f : 1.0f; // legacy halves music
     wave->SetVolume(vol * baseVol, freq, true);
+#if POSEIDON_USE_RUST
+    const prs_sound_info info = Info();
+    if (is3D)
+        wave->SetPosition(ToVector(info.listener_position) + ToVector(info.listener_direction) * 50,
+                          ToVector(info.listener_velocity), true);
+#else
     if (is3D)
         wave->SetPosition(_listenerPos + _listenerDir * 50, _listenerVel, true);
+#endif
     // Music preview loops while focused so volume tweaks are
     // immediately audible against a continuous track; speech/effect
     // remain one-shot (their TickPreviewLoop replays them every 5 s).
@@ -1295,12 +1559,20 @@ void SoundSystemOAL::StartDevicePreview()
         _devicePreviewLengthSec = wave->GetLength();
     }
     // Pure-math helper — audio-invariants A-17.
+#if POSEIDON_USE_RUST
+    const float seekTo = prs_device_preview_offset(now, _devicePreviewAnchorMs, _devicePreviewLengthSec);
+#else
     const float seekTo = audio::DevicePreviewOffsetSeconds(now, _devicePreviewAnchorMs, _devicePreviewLengthSec);
+#endif
     // Stash the seek on the wave so DoPlay applies it once the AL
     // source actually exists (Play() defers to next Commit, so
     // alSourcef here would no-op against a 0 source).
     if (auto* w = dynamic_cast<WaveOAL*>(wave))
+#if POSEIDON_USE_RUST
+        prs_wave_set_seek(w->_rust, seekTo);
+#else
         w->_pendingSeekSeconds = seekTo;
+#endif
     wave->Play();
 
     LOG_DEBUG(Audio, "StartDevicePreview: playing '{}' from offset {:.2f}s (anchor={}ms)",
@@ -1354,7 +1626,13 @@ void SoundSystemOAL::ProcessPreview()
             wave->EnableAccommodation(false);
             wave->SetSticky(true);
             wave->SetVolume(pars.vol, pars.freq, true);
+#if POSEIDON_USE_RUST
+            const prs_sound_info info = Info();
+            wave->SetPosition(ToVector(info.listener_position) + ToVector(info.listener_direction) * 50,
+                              ToVector(info.listener_velocity), true);
+#else
             wave->SetPosition(_listenerPos + _listenerDir * 50, _listenerVel, true);
+#endif
             wave->Repeat(1);
             wave->Play();
         }

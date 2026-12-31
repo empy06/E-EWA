@@ -25,6 +25,467 @@ static ALenum OALFormat(const WAVEFORMATEX& fmt)
     return fmt.wBitsPerSample == 8 ? AL_FORMAT_STEREO8 : AL_FORMAT_STEREO16;
 }
 
+#if POSEIDON_USE_RUST
+static const prs_openal* AL()
+{
+    return OpenALRuntime::RustApi();
+}
+
+static bool IsOgg(const char* name)
+{
+    const size_t len = std::strlen(name);
+    return len >= 4 && stricmp(name + len - 4, ".ogg") == 0;
+}
+
+static prs_sound_file SoundFile(const WaveStream& stream)
+{
+    prs_sound_file file;
+    file.context = const_cast<WaveStream*>(&stream);
+    file.read = [](void* context, uint8_t* to, int32_t offset, int32_t size) -> int32_t
+    { return static_cast<const WaveStream*>(context)->GetData(to, offset, size); };
+    WAVEFORMATEX fmt;
+    static_assert(sizeof(fmt) == sizeof(file.format));
+    stream.GetFormat(fmt);
+    std::memcpy(file.format, &fmt, sizeof(fmt));
+    file.size = stream.GetUncompressedSize();
+    return file;
+}
+
+void WaveOAL::SetRust(prs_wave* wave)
+{
+    _rust = wave;
+    _shared = prs_wave_shared(wave);
+}
+
+WaveOAL::WaveOAL(SoundSystemOAL* sys, RString name, bool is3D) : IWave(name), _sys(sys)
+{
+    const auto _perfOpenStart = ::Poseidon::Dev::Perf::Now();
+    const char* nameStr = static_cast<const char*>(name);
+    // An empty name is a slot in the configuration without a sound, not an error.
+    const bool hasName = nameStr && nameStr[0];
+    if (hasName)
+    {
+        _stream = SoundLoadFile(nameStr);
+    }
+    prs_sound_file file;
+    if (_stream)
+    {
+        file = SoundFile(*_stream);
+        _isStreamed = IsOgg(nameStr);
+    }
+    SetRust(prs_wave_new(reinterpret_cast<const uint8_t*>(nameStr), hasName ? std::strlen(nameStr) : 0, _isStreamed,
+                         is3D, _stream ? &file : nullptr, _sys->_pcmCache.Handle(), _sys->_rust));
+    if (!_stream)
+    {
+        if (hasName)
+        {
+            LOG_ERROR(Audio, "Load failed: '{}' (file not found or unsupported format)", nameStr);
+        }
+        return;
+    }
+    LogHeaderError();
+    _sys->RegisterWave(this);
+
+    const double _perfOpenMs = ::Poseidon::Dev::Perf::ElapsedMs(_perfOpenStart);
+    if (_perfOpenMs >= 1.0)
+    {
+        LOG_DEBUG(Audio, "PERF: WaveOAL::Open {} took {:.2f}ms", nameStr, _perfOpenMs);
+    }
+    ::Poseidon::Dev::Perf::EmitTraceEventAsset(Poseidon::Foundation::LogCategory::Audio, "WaveOAL::Open", _perfOpenStart,
+                                               nameStr);
+}
+
+WaveOAL::WaveOAL(SoundSystemOAL* sys, float delay) : IWave(GetPauseName()), _sys(sys)
+{
+    SetRust(prs_wave_pause(delay, _sys->_pcmCache.Handle(), _sys->_rust));
+    _sys->RegisterWave(this);
+}
+
+WaveOAL::WaveOAL(SoundSystemOAL* sys, const Ref<WaveStream>& stream, bool is3D)
+    : IWave(GetPauseName()), _sys(sys), _stream(stream)
+{
+    const prs_sound_file file = SoundFile(*_stream);
+    SetRust(prs_wave_from_memory(is3D, &file, _sys->_pcmCache.Handle(), _sys->_rust));
+    LogHeaderError();
+    _sys->RegisterWave(this);
+}
+
+void WaveOAL::LogHeaderError() const
+{
+    if (Info().size == 0)
+    {
+        LOG_ERROR(Audio, "Header FAIL: {} (size={})", NameCStr(), _stream->GetUncompressedSize());
+    }
+}
+
+WaveOAL::~WaveOAL()
+{
+    // The streaming thread decodes without the lock and without a reference to this wave.
+    prs_wave_abort(_shared);
+    std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    _sys->UnregisterWave(this);
+    prs_wave_release(_rust, AL());
+    prs_wave_free(_rust);
+}
+
+// On any thread, so it must not touch _rust.
+void WaveOAL::DecodePcm(unsigned int size)
+{
+    const auto _perfDecodeStart = ::Poseidon::Dev::Perf::Now();
+    if (const uint8_t from = prs_wave_decode_pcm(_shared))
+    {
+        ::Poseidon::Dev::Perf::EmitTraceEventAssetNum(Poseidon::Foundation::LogCategory::Audio,
+                                                      from == 1 ? "WaveOAL::DecodeCacheHit" : "WaveOAL::Decode",
+                                                      _perfDecodeStart, NameCStr(), "bytes",
+                                                      static_cast<long long>(size));
+    }
+}
+
+// After PRS_STEP_DECODE.
+void WaveOAL::Decode()
+{
+    // Music takes too long for the main thread. Shorter sounds would only start later.
+    constexpr unsigned int kAsyncThresholdBytes = 1u * 1024u * 1024u;
+    const unsigned int size = Info().size;
+    auto* pool = ::Poseidon::GetGlobalTaskPool();
+    if (size < kAsyncThresholdBytes || !pool)
+    {
+        LOG_DEBUG(Audio, "WaveOAL::KickAsyncLoad sync-fallback: {} ({} bytes, pool={})", NameCStr(), size,
+                  pool ? "live" : "null");
+        DecodePcm(size);
+        return;
+    }
+    LOG_DEBUG(Audio, "WaveOAL::KickAsyncLoad async-dispatch: {} ({} bytes)", NameCStr(), size);
+    AddRef();
+    pool->Submit(
+        [this, size]()
+        {
+            DecodePcm(size);
+            Release();
+        });
+}
+
+void WaveOAL::Unload()
+{
+    if (!Info().loaded)
+        return;
+    if (prs_wave_unload_waits(_rust))
+        prs_wave_abort(_shared);
+    std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    prs_wave_unload(_rust, AL());
+}
+
+bool WaveOAL::PumpDrainUpload()
+{
+    const uint8_t pumped = prs_wave_pump(_shared, AL());
+    if (pumped == PRS_PUMP_UPLOAD_FAILED)
+    {
+        LogStep(PRS_STEP_STREAM_UPLOAD_FAILED);
+    }
+    return pumped == PRS_PUMP_DECODE;
+}
+
+void WaveOAL::DecodeQueuedChunk()
+{
+    // The wave may be gone as soon as the chunk is there.
+    const std::string name = NameCStr();
+    const auto _perfDecodeStart = ::Poseidon::Dev::Perf::Now();
+    prs_wave_decode_queued_chunk(_shared);
+    ::Poseidon::Dev::Perf::EmitTraceEventAsset(Poseidon::Foundation::LogCategory::Audio, "WaveOAL::StreamChunk",
+                                               _perfDecodeStart, name.c_str());
+}
+
+void WaveOAL::UpdateStreamingPlayback()
+{
+    std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    prs_wave_keep_streaming(_rust, AL());
+}
+
+WaveOAL::StreamingView WaveOAL::StreamingState() const
+{
+    const prs_wave_progress info = prs_wave_stream_info(_shared);
+    return {info.in_flight, info.chunk_bytes, {info.decode_offset}, {info.eof}, {_shared}};
+}
+
+bool WaveOAL::StreamingView::Queue::TryPop(::Poseidon::Audio::DecodedChunk& out) const
+{
+    const auto write = [](void* pcm, const uint8_t* data, size_t size)
+    { static_cast<std::vector<uint8_t>*>(pcm)->assign(data, data + size); };
+    return prs_wave_next_chunk(shared, &out.streamOffset, &out.isLastChunk, write, &out.pcm);
+}
+
+void WaveOAL::OpenStreamingForTest()
+{
+    std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    LogStep(prs_wave_open_streaming(_rust, AL()));
+}
+
+void WaveOAL::LogStep(uint8_t step) const
+{
+    switch (step)
+    {
+        case PRS_STEP_BUFFER_FAILED:
+        {
+            WAVEFORMATEX fmt;
+            _stream->GetFormat(fmt);
+            const prs_wave_info info = Info();
+            LOG_ERROR(Audio, "Buffer error: {} (al=0x{:x} fmt={} ch={} bps={} size={} rate={})", NameCStr(), info.error,
+                      OALFormat(fmt), fmt.nChannels, fmt.wBitsPerSample, info.size, fmt.nSamplesPerSec);
+            break;
+        }
+        case PRS_STEP_SOURCE_FAILED:
+            LOG_WARN(Audio, "alGenSources failed for wave={} (al=0x{:x})", NameCStr(), Info().error);
+            break;
+        case PRS_STEP_STREAM_BUFFERS_FAILED:
+            LOG_ERROR(Audio, "Stream alGenBuffers failed: {}", NameCStr());
+            break;
+        case PRS_STEP_STREAM_SOURCE_FAILED:
+            LOG_ERROR(Audio, "Stream alGenSources failed: {}", NameCStr());
+            break;
+        case PRS_STEP_STREAM_UPLOAD_FAILED:
+            LOG_ERROR(Audio, "Stream alBufferData failed: {}", NameCStr());
+            break;
+        default:
+            break;
+    }
+}
+
+void WaveOAL::LogVolume()
+{
+    const uint32_t log = prs_wave_take_volume_log(_rust);
+    if (log == 0)
+    {
+        return;
+    }
+    const prs_wave_info info = Info();
+    if (log & 2)
+    {
+        LOG_DEBUG(Audio, "3DOff boost: {} vol={} accom={} adj={}", NameCStr(), info.volume,
+                  info.accommodation_enabled ? info.accommodation : 1.f, info.volume_adjust);
+    }
+    if (log & 1)
+    {
+        LOG_DEBUG(Audio, "audio gain sound={} gain={:.4f} db={:.0f} 3d={} kind={} vol={:.3f} adj={:.3f}", NameCStr(),
+                  info.gain, info.gain > 0.f ? 2000.f * std::log10(info.gain) : -10000.f, info.is_3d ? 1 : 0, info.kind,
+                  info.volume, info.volume_adjust);
+    }
+}
+
+void WaveOAL::DoPlay()
+{
+    std::unique_lock<std::recursive_mutex> lk(_sys->_audioMutex);
+    const bool wasLoaded = Info().loaded;
+    auto _perfUploadStart = ::Poseidon::Dev::Perf::Now();
+    uint8_t step = prs_wave_start(_rust, AL(), _sys->_rust);
+    if (step == PRS_STEP_DECODE)
+    {
+        Decode();
+        _perfUploadStart = ::Poseidon::Dev::Perf::Now();
+        step = prs_wave_start(_rust, AL(), _sys->_rust);
+    }
+    if (step == PRS_STEP_DECODE_CHUNK)
+    {
+        // Speech starts at once. The streaming thread leaves the wave alone meanwhile.
+        lk.unlock();
+        prs_wave_decode_chunk(_shared);
+        lk.lock();
+        step = prs_wave_start_stream(_rust, AL());
+    }
+    LogStep(step);
+    LogVolume();
+
+    const prs_wave_info info = Info();
+    if (info.loaded && !wasLoaded && !_isStreamed)
+    {
+        LOG_DEBUG(Audio, "Loaded: {} ({}Hz {}ch {}s)", NameCStr(), info.frequency, info.channels, info.length);
+        ::Poseidon::Dev::Perf::EmitTraceEventAssetNum(Poseidon::Foundation::LogCategory::Audio, "WaveOAL::Upload",
+                                                      _perfUploadStart, NameCStr(), "bytes",
+                                                      static_cast<long long>(info.size));
+    }
+    if (step == PRS_STEP_ENDED)
+    {
+        OnTerminateOnce();
+    }
+    else if (step == PRS_STEP_STARTED)
+    {
+        LOG_DEBUG(Audio, "Play: {} (vol={} adj={} {})", NameCStr(), info.volume, info.volume_adjust,
+                  info.looping ? "loop" : "once");
+        OnPlayOnce();
+    }
+}
+
+void WaveOAL::DoStop()
+{
+    std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    prs_wave_stop(_rust, AL());
+}
+
+void WaveOAL::Play()
+{
+    if (!_queued)
+        prs_wave_play(_rust);
+}
+
+// Chain a follow-up wave to play after `predecessor` terminates: at the end of what already waits for it. A wave that
+// is in the chain already stays where it is, so that there are no circles.
+void WaveOAL::Queue(IWave* predecessorBase, int /*repeat*/)
+{
+    WaveOAL* predecessor = dynamic_cast<WaveOAL*>(predecessorBase);
+    if (!predecessor || predecessor == this)
+        return;
+    WaveOAL* last = predecessor;
+    while (last != this && last->_queueNext)
+    {
+        last = last->_queueNext;
+    }
+    if (last != this)
+    {
+        last->_queueNext = this;
+    }
+    _queued = true;
+}
+
+void WaveOAL::Stop()
+{
+    DoStop();
+    Unload();
+}
+
+void WaveOAL::Pause()
+{
+    std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    prs_wave_pause_playing(_rust, AL());
+}
+
+float WaveOAL::GetCurrentOffsetSeconds() const
+{
+    std::lock_guard<std::recursive_mutex> lk(_sys->_audioMutex);
+    return prs_wave_offset_seconds(_rust, AL());
+}
+
+void WaveOAL::Repeat(int repeat)
+{
+    if (prs_wave_repeat(_rust, repeat))
+    {
+        DoStop();
+        DoPlay();
+    }
+    prs_wave_apply_looping(_rust, AL());
+}
+
+void WaveOAL::LastLoop()
+{
+    prs_wave_last_loop(_rust, AL());
+}
+
+void WaveOAL::PlayUntilStopValue(float time)
+{
+    prs_wave_play_until(_rust, AL(), time);
+}
+
+void WaveOAL::SetStopValue(float time)
+{
+    if (prs_wave_stop_value_reached(_rust, time))
+    {
+        LOG_WARN(Audio, "SetStopValue terminate: {} (time={} > threshold={})", NameCStr(), time, Info().stop_threshold);
+        Stop();
+    }
+}
+
+void WaveOAL::Skip(float deltaT)
+{
+    if (!_queued && prs_wave_skip(_rust, deltaT))
+    {
+        Stop();
+        prs_wave_finish(_rust);
+    }
+}
+
+void WaveOAL::Advance(float deltaT)
+{
+    if (!_queued && prs_wave_advance(_rust, deltaT))
+    {
+        Stop();
+        prs_wave_finish(_rust);
+    }
+}
+
+bool WaveOAL::IsStopped()
+{
+    if (prs_wave_wants_playing(_rust))
+        return false;
+    if (prs_wave_poll_stopped(_rust, AL()))
+    {
+        OnTerminateOnce();
+    }
+    return !Info().playing;
+}
+
+bool WaveOAL::IsTerminated()
+{
+    if (prs_wave_wants_playing(_rust))
+        return false;
+    if (prs_wave_poll_terminated(_rust, AL()))
+    {
+        OnTerminateOnce();
+    }
+    if (!prs_wave_is_terminated(_rust))
+        return false;
+
+    // The next one in the chain plays now. The chain is not over until its last wave is.
+    if (!_queueNext)
+        return true;
+    if (_queueNext->_queued)
+    {
+        _queueNext->_queued = false;
+        _queueNext->Play();
+    }
+    return _queueNext->IsTerminated();
+}
+
+void WaveOAL::Restart()
+{
+    Stop();
+    prs_wave_restart(_rust);
+}
+
+float WaveOAL::AppliedPitchForTest() const
+{
+    return prs_wave_applied_pitch(_rust, AL());
+}
+
+void WaveOAL::SetVolume(float v, float freq, bool /*immediate*/)
+{
+    prs_wave_set_volume(_rust, AL(), v, freq);
+    LogVolume();
+}
+
+void WaveOAL::SetAccommodation(float a)
+{
+    prs_wave_set_accommodation(_rust, AL(), a);
+    LogVolume();
+}
+
+void WaveOAL::SetKind(WaveKind k)
+{
+    prs_wave_set_kind(_rust, AL(), _sys->_rust, k);
+    LogVolume();
+}
+
+void WaveOAL::SetPosition(Vector3Par pos, Vector3Par vel, bool /*immediate*/)
+{
+    const float position[3] = {pos[0], pos[1], pos[2]};
+    const float velocity[3] = {vel[0], vel[1], vel[2]};
+    prs_wave_set_position(_rust, AL(), &position, &velocity);
+}
+
+void WaveOAL::Set3D(bool v)
+{
+    prs_wave_set_3d(_rust, AL(), v);
+    LogVolume();
+}
+#else
+
 WaveOAL::WaveOAL(SoundSystemOAL* sys, RString name, bool is3D) : IWave(name), _sys(sys), _is3D(is3D), _createdAs3D(is3D)
 {
     // Match DX8 WaveBuffers8::Reset() — initialize _volumeAdjust from current mixer state
@@ -1645,5 +2106,6 @@ void WaveOAL::SetPosition(Vector3Par pos, Vector3Par vel, bool /*immediate*/)
     _state.posValid = true;
     Apply3D();
 }
+#endif
 
 } // namespace Poseidon

@@ -1,5 +1,7 @@
 //! Reading an input as a script; the counterpart of `oracle/ops/audio_script.hpp`.
 
+pub use poseidon_audio::fake::hex;
+
 use crate::mutate::Rng;
 
 /// Reads steps and their numbers from the bytes of an input. Gives zeros when they run out.
@@ -54,12 +56,6 @@ impl<'a> Script<'a> {
             _ => (kind - 24) as f32 / 64.0,
         }
     }
-}
-
-/// The bits of a number. Which NaN comes out of a calculation is up to the compiler.
-pub fn hex(value: f32) -> String {
-    let bits = if value.is_nan() { 0x7fc0_0000 } else { value.to_bits() };
-    format!("{bits:08x}")
 }
 
 /// Random scripts of these lengths. The bytes of some come from a small range, so that what
