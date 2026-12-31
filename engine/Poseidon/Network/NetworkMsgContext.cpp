@@ -35,6 +35,633 @@ using Poseidon::Foundation::Time;
 #define CHECK_TYPE(a) (a->GetVal())
 #endif
 
+#if POSEIDON_USE_RUST
+
+#include <PoseidonRs/NetMessage.h>
+
+#include <map>
+#include <vector>
+
+// A whole message goes to Rust in one call: for writing as a list of its values (Values), for reading as a
+// list of what its format has (Formats).
+
+static_assert(sizeof(Vector3) == 3 * sizeof(float) && sizeof(Matrix3) == 9 * sizeof(float));
+static_assert(sizeof(NetworkId) == 2 * sizeof(int) && sizeof(EncodedMatrix3) == 10);
+static_assert(sizeof(NetworkUpdEntityPos) == 48 && offsetof(NetworkUpdEntityPos, position) == 12 &&
+              sizeof(NetworkUpdManPos) == 4);
+
+namespace
+{
+// A growing list whose first elements are on the stack.
+template <class Type, int Few>
+class List
+{
+    Type _few[Few];
+    std::vector<Type> _many;
+    Type* _data = _few;
+    size_t _size = 0;
+    size_t _capacity = Few;
+
+  public:
+    Type& Add()
+    {
+        if (_size == _capacity)
+        {
+            std::vector<Type> more(2 * _capacity);
+            std::copy_n(_data, _size, more.data());
+            _many.swap(more);
+            _data = _many.data();
+            _capacity = _many.size();
+        }
+        return _data[_size++];
+    }
+    const Type* Data() const { return _data; }
+    size_t Size() const { return _size; }
+};
+
+// Numbers of enums. Those that a received format can have but the enum has not stay unknown.
+uint8_t Code(int number)
+{
+    return static_cast<uint8_t>(number < 0 || number > UINT8_MAX ? UINT8_MAX : number);
+}
+
+// Protected members of NetworkMessageRaw.
+struct RawMembers : public NetworkMessageRaw
+{
+    static constexpr auto WriteBytes = &RawMembers::Write;
+    static constexpr auto Position = &RawMembers::_pos;
+    static constexpr auto External = &RawMembers::_externalBuffer;
+    static constexpr auto NoStringEndFrom = &RawMembers::_noStringEndFrom;
+};
+
+// Where Rust reads from a message. The message goes on from there when this is destroyed.
+class ReadPosition
+{
+    NetworkMessageRaw& _raw;
+
+  public:
+    size_t pos;
+    size_t noStringEndFrom;
+
+    explicit ReadPosition(NetworkMessageRaw& raw) : _raw(raw), pos(raw.GetPos())
+    {
+        const int from = raw.*RawMembers::NoStringEndFrom;
+        noStringEndFrom = from == INT_MAX ? SIZE_MAX : static_cast<size_t>(from);
+    }
+    ReadPosition(const ReadPosition&) = delete;
+    ~ReadPosition()
+    {
+        _raw.*RawMembers::Position = static_cast<int>(pos);
+        // The other buffer can still change.
+        if (_raw.*RawMembers::External && noStringEndFrom != SIZE_MAX)
+        {
+            _raw.*RawMembers::NoStringEndFrom = static_cast<int>(noStringEndFrom);
+        }
+    }
+};
+
+// The log of a NET_ERROR.
+void OnFailedCheck(const char* check)
+{
+    LOG_ERROR(Network, "{}({}): check failed: {}", __FILE__, __LINE__, check);
+}
+
+void OnProblem(int32_t problem, int32_t compression)
+{
+    switch (problem)
+    {
+        case PRS_PROBLEM_COMPRESSION:
+            LOG_ERROR(Network, "Unsupported compression method {}", compression);
+            break;
+        case PRS_PROBLEM_NOT_FINITE:
+            OnFailedCheck("std::isfinite(x)");
+            break;
+        case PRS_PROBLEM_TOO_SMALL:
+            OnFailedCheck("x >= -1.0f - networkOrientationTolerance");
+            break;
+        case PRS_PROBLEM_TOO_LARGE:
+            OnFailedCheck("x <= +1.0f + networkOrientationTolerance");
+            break;
+    }
+}
+
+template <class Type>
+Type& Get(const RefNetworkData& val)
+{
+    return static_cast<const RefNetworkDataTyped<Type>&>(val).GetVal();
+}
+
+NetworkMessageType NestedType(const NetworkMessageFormatItem& item)
+{
+    return static_cast<NetworkMessageType>(Get<int>(item.defValue));
+}
+
+// Has room for Few values before it allocates.
+template <int Few = 128>
+class Values
+{
+    List<prs_message_value, Few> _list;
+
+    prs_message_value& Add(int type, NetworkCompressionType compression)
+    {
+        prs_message_value& value = _list.Add();
+        value.type = static_cast<uint8_t>(type);
+        value.compression = Code(compression);
+        return value;
+    }
+    void AddData(int type, NetworkCompressionType compression, const void* data, int size = 0)
+    {
+        prs_message_value& value = Add(type, compression);
+        value.size = size;
+        value.data = data;
+    }
+    template <class Type>
+    void AddArray(int type, NetworkCompressionType compression, const AutoArray<Type>& array)
+    {
+        AddData(type, compression, array.Data(), array.Size());
+    }
+
+  public:
+    void AddNumber(int type, int number, NetworkCompressionType compression) { Add(type, compression).number = number; }
+    void AddFloat(float real, NetworkCompressionType compression) { Add(PRS_VALUE_FLOAT, compression).real = real; }
+    void AddText(const char* text, NetworkCompressionType compression) { AddData(PRS_VALUE_TEXT, compression, text); }
+    void AddVector(Vector3Par value, NetworkCompressionType compression)
+    {
+        AddData(PRS_VALUE_VECTOR, compression, &value);
+    }
+    void AddMatrix(Matrix3Par value, NetworkCompressionType compression)
+    {
+        AddData(PRS_VALUE_MATRIX, compression, &value);
+    }
+    void AddId(const NetworkId& value, NetworkCompressionType compression)
+    {
+        AddData(PRS_VALUE_ID, compression, &value);
+    }
+    void AddCount(int count) { Add(PRS_VALUE_COUNT, NCTNone).size = count; }
+
+    // Adds an item that is not a message.
+    void AddItem(const RefNetworkData& val, NetworkDataType type, NetworkCompressionType compression)
+    {
+        switch (type)
+        {
+            case NDTBool:
+                AddNumber(PRS_VALUE_BOOL, Get<bool>(val), compression);
+                break;
+            case NDTInteger:
+                AddNumber(PRS_VALUE_INT, Get<int>(val), compression);
+                break;
+            case NDTFloat:
+                AddFloat(Get<float>(val), compression);
+                break;
+            case NDTString:
+                AddText(Get<RString>(val), compression);
+                break;
+            case NDTRawData:
+                AddArray(PRS_VALUE_BYTES, compression, Get<AutoArray<char>>(val));
+                break;
+            case NDTTime:
+                AddNumber(PRS_VALUE_TIME, Get<Time>(val).toInt(), compression);
+                break;
+            case NDTVector:
+                AddVector(Get<Vector3>(val), compression);
+                break;
+            case NDTMatrix:
+                AddMatrix(Get<Matrix3>(val), compression);
+                break;
+            case NDTIntArray:
+                AddArray(PRS_VALUE_INTS, compression, Get<AutoArray<int>>(val));
+                break;
+            case NDTFloatArray:
+                AddArray(PRS_VALUE_FLOATS, compression, Get<AutoArray<float>>(val));
+                break;
+            case NDTStringArray:
+            {
+                const AutoArray<RString>& array = Get<AutoArray<RString>>(val);
+                AddCount(array.Size());
+                for (int i = 0; i < array.Size(); i++)
+                {
+                    AddText(array[i], compression);
+                }
+            }
+            break;
+            case NDTSentence:
+            {
+                const RadioSentence& array = Get<RadioSentence>(val);
+                AddCount(array.Size());
+                for (int i = 0; i < array.Size(); i++)
+                {
+                    AddText(array[i].id, compression);
+                    AddFloat(array[i].pauseAfter, compression);
+                }
+            }
+            break;
+            case NDTRef:
+                AddId(Get<NetworkId>(val), compression);
+                break;
+            case NDTRefArray:
+                AddArray(PRS_VALUE_IDS, compression, Get<AutoArray<NetworkId>>(val));
+                break;
+            case NDTData:
+            {
+                const NetworkMessageFormatItem& data = static_cast<const RefNetworkDataWithFormat&>(val)->format;
+                prs_message_value& value = Add(PRS_VALUE_DATA, NCTNone);
+                value.size = data.type;
+                value.number = data.compression;
+                if (data.type == NDTObject || data.type == NDTObjectArray)
+                {
+                    AddItem(data.defValue, NDTInteger, NCTSmallUnsigned);
+                }
+                else
+                {
+                    AddItem(data.defValue, data.type, data.compression);
+                }
+            }
+            break;
+            default:
+                break; // Bad data type
+        }
+    }
+
+    // time becomes the time of messages in this one.
+    void AddMessage(NetworkComponent& component, NetworkMessage* msg, NetworkMessageFormatBase* format,
+                    const Time& time)
+    {
+        NET_ERROR(format);
+        auto addNested = [&](NetworkMessage& nested, NetworkMessageFormatBase* nestedFormat)
+        {
+            nested.time = time;
+            AddMessage(component, &nested, nestedFormat, time);
+        };
+        for (int i = 0; i < format->NItems(); i++)
+        {
+            const NetworkMessageFormatItem& item = format->GetItem(i);
+            const RefNetworkData& val = msg->values[i];
+            switch (item.type)
+            {
+                case NDTObject:
+                    addNested(Get<NetworkMessage>(val), component.GetFormat(NestedType(item)));
+                    break;
+                case NDTObjectArray:
+                {
+                    AutoArray<NetworkMessage>& array = Get<AutoArray<NetworkMessage>>(val);
+                    NetworkMessageFormatBase* itemFormat = component.GetFormat(NestedType(item));
+                    AddCount(array.Size());
+                    for (int j = 0; j < array.Size(); j++)
+                    {
+                        addNested(array[j], itemFormat);
+                    }
+                }
+                break;
+                default:
+                    AddItem(val, item.type, item.compression);
+                    break;
+            }
+        }
+    }
+
+    void Write(NetworkMessageRaw& to) const
+    {
+        prs_message_write(
+            _list.Data(), _list.Size(), [](void* raw, const uint8_t* data, size_t size)
+            { (static_cast<NetworkMessageRaw*>(raw)->*RawMembers::WriteBytes)(data, static_cast<int>(size)); }, &to,
+            OnProblem);
+    }
+    int CalculateSize() const { return prs_message_size(_list.Data(), _list.Size(), OnProblem); }
+};
+
+// A format, and those of the messages in it.
+class Formats
+{
+    std::vector<prs_message_item> _items;
+    std::vector<uint32_t> _ends;
+    int _fixedSize = 0;
+    std::vector<int> _varying;
+
+    Formats(NetworkComponent& component, NetworkMessageFormatBase* first)
+    {
+        std::vector<NetworkMessageFormatBase*> formats = {first};
+        for (size_t i = 0; i < formats.size(); i++)
+        {
+            NetworkMessageFormatBase* format = formats[i];
+            for (int j = 0; j < format->NItems(); j++)
+            {
+                const NetworkMessageFormatItem& from = format->GetItem(j);
+                prs_message_item item = {Code(from.type), Code(from.compression), 0};
+                if (from.type == NDTObject || from.type == NDTObjectArray)
+                {
+                    NetworkMessageFormatBase* nested = component.GetFormat(NestedType(from));
+                    const auto found = std::find(formats.begin(), formats.end(), nested);
+                    item.format = nested ? static_cast<uint16_t>(found - formats.begin()) : UINT16_MAX;
+                    if (nested && found == formats.end())
+                    {
+                        formats.push_back(nested);
+                    }
+                }
+                _items.push_back(item);
+                if (i == 0)
+                {
+                    const int size = prs_message_item_size(item);
+                    if (size < 0)
+                    {
+                        _varying.push_back(j);
+                    }
+                    else
+                    {
+                        _fixedSize += size;
+                    }
+                }
+            }
+            _ends.push_back(static_cast<uint32_t>(_items.size()));
+        }
+    }
+
+  public:
+    // They are made once and kept until any format changes.
+    static const Formats& Of(NetworkComponent& component, NetworkMessageFormatBase* first)
+    {
+        static std::map<std::pair<NetworkComponent*, NetworkMessageFormatBase*>, Formats> known;
+        static unsigned revision = 0;
+        if (revision != NetworkMessageFormatRevision::Current)
+        {
+            known.clear();
+            revision = NetworkMessageFormatRevision::Current;
+        }
+        const std::pair key(&component, first);
+        const auto found = known.find(key);
+        return found != known.end() ? found->second : known.emplace(key, Formats(component, first)).first->second;
+    }
+
+    void Read(NetworkMessageRaw& from, prs_write_fn read, void* context) const
+    {
+        ReadPosition position(from);
+        prs_message_read(reinterpret_cast<const uint8_t*>(from.GetData()), from.GetSize(), &position.pos,
+                         &position.noStringEndFrom, _items.data(), _ends.data(), _ends.size(), read, context,
+                         OnProblem);
+    }
+
+    // Of the items of the first format that have the same size in every message, and which are the others.
+    int FixedSize() const { return _fixedSize; }
+    const std::vector<int>& Varying() const { return _varying; }
+};
+
+const RStringB& NameOf(uint32_t table, uint32_t index)
+{
+    static const auto load = [](uint32_t table)
+    {
+        std::vector<RStringB> names;
+        while (const char* name = prs_message_name(table, names.size()))
+        {
+            names.push_back(name);
+        }
+        return names;
+    };
+    static const std::vector<RStringB> names[] = {load(0), load(1)};
+    static const RStringB empty;
+    return index < names[table].size() ? names[table][index] : empty;
+}
+
+// The text that two words of prs_message_read stand for.
+RString TextOf(const uint32_t* words, const char* data)
+{
+    return words[0] == 1 ? RString(data + words[1]) : RString(NameOf(words[0] - 2, words[1]));
+}
+
+// Makes the values of a message from what prs_message_read says is in it.
+class Builder
+{
+    NetworkComponent& _component;
+    const char* _data; // the bytes of the message
+    const uint32_t* _words;
+
+    uint32_t Word() { return *_words++; }
+    int Int() { return static_cast<int>(Word()); }
+
+    template <class Type>
+    void Copy(Type& to)
+    {
+        static_assert(sizeof(Type) % sizeof(uint32_t) == 0);
+        memcpy(static_cast<void*>(&to), _words, sizeof(Type));
+        _words += sizeof(Type) / sizeof(uint32_t);
+    }
+    template <class Type>
+    RefNetworkDataTyped<Type> Plain()
+    {
+        Type value;
+        Copy(value);
+        return value;
+    }
+    template <class Type>
+    RefNetworkDataTyped<AutoArray<Type>> Array()
+    {
+        RefNetworkDataTyped<AutoArray<Type>> value;
+        AutoArray<Type>& array = value.GetVal();
+        const int n = Int();
+        array.Resize(n);
+        if (n > 0)
+        {
+            memcpy(static_cast<void*>(array.Data()), _words, n * sizeof(Type));
+            _words += n * (sizeof(Type) / sizeof(uint32_t));
+        }
+        return value;
+    }
+    // Leaves to alone and returns false if there is no text.
+    bool Text(RString& to)
+    {
+        if (*_words == 0)
+        {
+            _words++;
+            return false;
+        }
+        to = TextOf(_words, _data);
+        _words += 2;
+        return true;
+    }
+
+    void Item(NetworkDataType type, RefNetworkData& to)
+    {
+        switch (type)
+        {
+            case NDTBool:
+                to = RefNetworkDataTyped<bool>(Word() != 0);
+                break;
+            case NDTInteger:
+                to = RefNetworkDataTyped<int>(Int());
+                break;
+            case NDTFloat:
+                to = Plain<float>();
+                break;
+            case NDTString:
+            {
+                RString text;
+                Text(text);
+                to = RefNetworkDataTyped<RString>(text);
+            }
+            break;
+            case NDTRawData:
+            {
+                RefNetworkDataTyped<AutoArray<char>> value;
+                AutoArray<char>& array = value.GetVal();
+                const uint32_t size = Word();
+                const uint32_t from = Word();
+                array.Resize(static_cast<int>(size));
+                if (size > 0 && from != UINT32_MAX)
+                {
+                    memcpy(array.Data(), _data + from, size);
+                }
+                to = value;
+            }
+            break;
+            case NDTTime:
+                to = RefNetworkDataTyped<Time>(Time(Int()));
+                break;
+            case NDTVector:
+                to = Plain<Vector3>();
+                break;
+            case NDTMatrix:
+                to = Plain<Matrix3>();
+                break;
+            case NDTIntArray:
+                to = Array<int>();
+                break;
+            case NDTFloatArray:
+                to = Array<float>();
+                break;
+            case NDTStringArray:
+            {
+                RefNetworkDataTyped<AutoArray<RString>> value;
+                AutoArray<RString>& array = value.GetVal();
+                const int n = Int();
+                array.Resize(n);
+                for (int i = 0; i < n; i++)
+                {
+                    if (!Text(array[i]))
+                    {
+                        array.Resize(i);
+                        break;
+                    }
+                }
+                to = value;
+            }
+            break;
+            case NDTSentence:
+            {
+                RefNetworkDataTyped<RadioSentence> value;
+                RadioSentence& array = value.GetVal();
+                const int n = Int();
+                array.Resize(n);
+                for (int i = 0; i < n; i++)
+                {
+                    if (!Text(array[i].id))
+                    {
+                        array.Resize(i);
+                        break;
+                    }
+                    Copy(array[i].pauseAfter);
+                }
+                to = value;
+            }
+            break;
+            case NDTRef:
+                to = Plain<NetworkId>();
+                break;
+            case NDTRefArray:
+                to = Array<NetworkId>();
+                break;
+            case NDTData:
+            {
+                if (Word() == 0)
+                {
+                    to = RefNetworkDataNull(); // Bad data type/compression
+                    break;
+                }
+                const auto dataType = static_cast<NetworkDataType>(Word());
+                const auto compression = static_cast<NetworkCompressionType>(Word());
+                RefNetworkDataWithFormat value(dataType, compression, ND_NULL);
+                const bool nested = dataType == NDTObject || dataType == NDTObjectArray;
+                Item(nested ? NDTInteger : dataType, value->format.defValue);
+                to = value;
+            }
+            break;
+            default:
+                _words++; // Bad data type
+                to = RefNetworkDataNull();
+                break;
+        }
+    }
+
+    void Nested(NetworkMessage& to, NetworkMessageFormatBase* format, const Time& time)
+    {
+        to.time = time;
+        NET_ERROR(format);
+        if (Word() != 0)
+        {
+            Message(&to, format);
+        }
+    }
+
+  public:
+    Builder(NetworkComponent& component, const char* data, const uint32_t* words)
+        : _component(component), _data(data), _words(words)
+    {
+    }
+
+    void Message(NetworkMessage* msg, NetworkMessageFormatBase* format)
+    {
+        const int n = format->NItems();
+        msg->values.Resize(n);
+        for (int i = 0; i < n; i++)
+        {
+            const NetworkMessageFormatItem& item = format->GetItem(i);
+            if (item.type == NDTObject)
+            {
+                RefNetworkDataTyped<NetworkMessage> value;
+                Nested(value.GetVal(), _component.GetFormat(NestedType(item)), msg->time);
+                msg->values[i] = value;
+            }
+            else if (item.type == NDTObjectArray)
+            {
+                RefNetworkDataTyped<AutoArray<NetworkMessage>> value;
+                AutoArray<NetworkMessage>& array = value.GetVal();
+                NetworkMessageFormatBase* itemFormat = _component.GetFormat(NestedType(item));
+                array.Resize(Int());
+                for (int j = 0; j < array.Size(); j++)
+                {
+                    Nested(array[j], itemFormat, msg->time);
+                }
+                msg->values[i] = value;
+            }
+            else
+            {
+                Item(item.type, msg->values[i]);
+            }
+        }
+    }
+};
+
+} // namespace
+
+// CalculateSize of single values, EncodeMsgItem, DecodeMsgItem and CalculateMsgItemSize only exist without Rust.
+// CalculateError is always the one in NetworkMsg.cpp: it is called for single items, too often to go to Rust each time.
+
+void EncodedMatrix3::Encode(const Matrix3& m)
+{
+    prs_rotation_encode(reinterpret_cast<const float*>(&m), this, OnProblem);
+}
+
+void EncodedMatrix3::Decode(Matrix3& m) const
+{
+    prs_rotation_decode(this, reinterpret_cast<float*>(&m));
+}
+
+void EncodedMatrix3::Decode(Matrix4& m) const
+{
+    Matrix3 orientation;
+    Decode(orientation);
+    m.SetOrientation(orientation);
+}
+
+#else // POSEIDON_USE_RUST
+
 static RStringB* GetNetStrings(int& count)
 {
     static RStringB NetStrings[] = {
@@ -256,6 +883,8 @@ template <>
 int CalculateValueSize(const RString& value, NetworkCompressionType compression);
 template <>
 int CalculateValueSize(const NetworkId& value, NetworkCompressionType compression);
+
+#endif // POSEIDON_USE_RUST
 
 // Message context
 
@@ -609,6 +1238,151 @@ TMError NetworkMessageContext::IdxTransfer(int index, NetworkDataType& type, Net
 }
 
 // Raw message
+
+#if POSEIDON_USE_RUST
+
+// The kinds of prs_message_get, as many words as they need, and the result.
+#define RAW_GET(kind, words)                                                                                 \
+    ReadPosition position(*this);                                                                            \
+    const bool done = prs_message_get(reinterpret_cast<const uint8_t*>(GetData()), GetSize(), &position.pos, \
+                                      &position.noStringEndFrom, kind, Code(compression), words, OnProblem);
+
+void NetworkMessageRaw::Put(bool value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddNumber(PRS_VALUE_BOOL, value, compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(char value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddNumber(PRS_VALUE_BYTE, value, compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(int value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddNumber(PRS_VALUE_INT, value, compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(float value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddFloat(value, compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(RString value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddText(value, compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(Time value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddNumber(PRS_VALUE_TIME, value.toInt(), compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(Vector3Par value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddVector(value, compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(Matrix3Par value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddMatrix(value, compression);
+    values.Write(*this);
+}
+
+void NetworkMessageRaw::Put(NetworkId& value, NetworkCompressionType compression)
+{
+    Values<1> values;
+    values.AddId(value, compression);
+    values.Write(*this);
+}
+
+bool NetworkMessageRaw::Get(bool& value, NetworkCompressionType compression)
+{
+    uint32_t word = value;
+    RAW_GET(NDTBool, &word)
+    value = word != 0;
+    return done;
+}
+
+bool NetworkMessageRaw::Get(char& value, NetworkCompressionType compression)
+{
+    uint32_t word = static_cast<uint8_t>(value);
+    RAW_GET(PRS_KIND_BYTE, &word)
+    value = static_cast<char>(word);
+    return done;
+}
+
+bool NetworkMessageRaw::Get(int& value, NetworkCompressionType compression)
+{
+    RAW_GET(NDTInteger, reinterpret_cast<uint32_t*>(&value))
+    return done;
+}
+
+bool NetworkMessageRaw::Get(float& value, NetworkCompressionType compression)
+{
+    RAW_GET(NDTFloat, reinterpret_cast<uint32_t*>(&value))
+    return done;
+}
+
+bool NetworkMessageRaw::GetNoCompression(RString& value)
+{
+    return Get(value, NCTNone);
+}
+
+bool NetworkMessageRaw::Get(RString& value, NetworkCompressionType compression)
+{
+    uint32_t words[2] = {};
+    RAW_GET(NDTString, words)
+    if (done)
+    {
+        value = TextOf(words, GetData());
+    }
+    return done;
+}
+
+bool NetworkMessageRaw::Get(Time& value, NetworkCompressionType compression)
+{
+    uint32_t word = value.toInt();
+    RAW_GET(NDTTime, &word)
+    value = Time(static_cast<int>(word));
+    return done;
+}
+
+bool NetworkMessageRaw::Get(Vector3& value, NetworkCompressionType compression)
+{
+    RAW_GET(NDTVector, reinterpret_cast<uint32_t*>(&value))
+    return done;
+}
+
+bool NetworkMessageRaw::Get(Matrix3& value, NetworkCompressionType compression)
+{
+    RAW_GET(NDTMatrix, reinterpret_cast<uint32_t*>(&value))
+    return done;
+}
+
+bool NetworkMessageRaw::Get(NetworkId& value, NetworkCompressionType compression)
+{
+    RAW_GET(NDTRef, reinterpret_cast<uint32_t*>(&value))
+    return done;
+}
+
+#undef RAW_GET
+
+#else // POSEIDON_USE_RUST
 
 void NetworkMessageRaw::Put(bool value, NetworkCompressionType compression)
 {
@@ -1238,6 +2012,8 @@ bool NetworkMessageRaw::Get(NetworkId& value, NetworkCompressionType compression
     }
 }
 
+#endif // POSEIDON_USE_RUST
+
 // Network Components
 
 // low level transfer functions
@@ -1272,11 +2048,18 @@ int NetworkComponent::CalculateMessageSize(NetworkMessage* msg, NetworkMessageTy
 
     NetworkMessageFormatBase* format = GetFormat(type);
 
+#if POSEIDON_USE_RUST
+    Values<2> values;
+    values.AddNumber(PRS_VALUE_INT, type, NCTSmallUnsigned);
+    values.AddNumber(PRS_VALUE_TIME, msg->time.toInt(), NCTNone);
+    return values.CalculateSize() + CalculateMsgSize(msg, format);
+#else
     int size = 0;
     size += CalculateValueSize((int)type, NCTSmallUnsigned);
     size += CalculateValueSize(msg->time, NCTNone);
     size += CalculateMsgSize(msg, format);
     return size;
+#endif
 }
 
 DWORD NetworkComponent::SendMsg(int to, NetworkMessage* msg, NetworkMessageType type, NetMsgFlags dwFlags)
@@ -1402,12 +2185,23 @@ DWORD NetworkComponent::SendMsgRemote(int to, NetworkMessage* msg, NetworkMessag
 
     NetworkMessageRaw rawMsg;
 
+#if POSEIDON_USE_RUST
+    // Message header
+    Values<> values;
+    values.AddNumber(PRS_VALUE_INT, type, NCTSmallUnsigned);
+    values.AddNumber(PRS_VALUE_TIME, msg->time.toInt(), NCTNone);
+
+    // Message body
+    values.AddMessage(*this, msg, format, msg->time);
+    values.Write(rawMsg);
+#else
     // Message header
     rawMsg.Put(type, NCTSmallUnsigned);
     rawMsg.Put(msg->time, NCTNone);
 
     // Message body
     EncodeMsg(rawMsg, msg, format);
+#endif
 
     msg->size = rawMsg.GetSize();
 
@@ -1477,6 +2271,20 @@ DWORD NetworkComponent::SendMsgQueue(int to, NetworkMessageQueue& queue, int beg
 
     NetworkMessageRaw rawMsg;
 
+#if POSEIDON_USE_RUST
+    // Message header
+    Values<> values;
+    values.AddNumber(PRS_VALUE_INT, type, NCTSmallUnsigned);
+    values.AddNumber(PRS_VALUE_TIME, time.toInt(), NCTNone);
+
+    values.AddCount(n);
+    for (int i = begin; i < end; i++)
+    {
+        values.AddNumber(PRS_VALUE_INT, queue[i].type, NCTSmallUnsigned);
+        values.AddMessage(*this, queue[i].msg, GetFormat(queue[i].type), queue[i].msg->time);
+    }
+    values.Write(rawMsg);
+#else
     // Message header
     rawMsg.Put(type, NCTSmallUnsigned);
     rawMsg.Put(time, NCTNone);
@@ -1487,6 +2295,7 @@ DWORD NetworkComponent::SendMsgQueue(int to, NetworkMessageQueue& queue, int beg
         rawMsg.Put(queue[i].type, NCTSmallUnsigned);
         EncodeMsg(rawMsg, queue[i].msg, GetFormat(queue[i].type));
     }
+#endif
 
     return SendMsgRaw(to, rawMsg, dwFlags, level);
 }
@@ -1495,8 +2304,12 @@ DWORD NetworkComponent::SendMsgRaw(int to, NetworkMessageRaw& rawMsg, NetMsgFlag
 {
     StatRawMsgSent(to, rawMsg.GetSize());
 
+#if POSEIDON_USE_RUST
+    int crc = prs_message_crc(reinterpret_cast<const uint8_t*>(rawMsg.GetData()), rawMsg.GetSize());
+#else
     static Poseidon::Foundation::CRCCalculator calculator;
     int crc = calculator.CRC(rawMsg.GetData(), rawMsg.GetSize());
+#endif
     rawMsg.Put(crc, NCTNone);
 
     GDebugger.PauseCheckingAlive();
@@ -1521,6 +2334,76 @@ DWORD NetworkComponent::SendMsgRaw(int to, NetworkMessageRaw& rawMsg, NetMsgFlag
     }
     return msgID;
 }
+
+#if POSEIDON_USE_RUST
+
+void NetworkComponent::EncodeMsg(NetworkMessageRaw& dst, NetworkMessage* msg, NetworkMessageFormatBase* format)
+{
+    Values<> values;
+    values.AddMessage(*this, msg, format, msg->time);
+    values.Write(dst);
+}
+
+void NetworkComponent::DecodeMsg(NetworkMessage* msg, NetworkMessageRaw& src, NetworkMessageFormatBase* format)
+{
+    NET_ERROR(format);
+    if (!format)
+    {
+        return;
+    }
+    struct Target
+    {
+        NetworkComponent& component;
+        NetworkMessage* msg;
+        const char* data;
+        NetworkMessageFormatBase* format;
+    } target = {*this, msg, src.GetData(), format};
+    Formats::Of(*this, format)
+        .Read(
+            src,
+            [](void* context, const uint8_t* words, size_t)
+            {
+                const Target& to = *static_cast<Target*>(context);
+                Builder(to.component, to.data, reinterpret_cast<const uint32_t*>(words)).Message(to.msg, to.format);
+            },
+            &target);
+}
+
+int NetworkComponent::CalculateMsgSize(NetworkMessage* msg, NetworkMessageFormatBase* format)
+{
+    NET_ERROR(format);
+    const Formats& formats = Formats::Of(*this, format);
+    int size = formats.FixedSize();
+    for (int i : formats.Varying())
+    {
+        const NetworkMessageFormatItem& item = format->GetItem(i);
+        const RefNetworkData& val = msg->values[i];
+        Values<4> values;
+        if (item.type == NDTObject)
+        {
+            size += CalculateMsgSize(&Get<NetworkMessage>(val), GetFormat(NestedType(item)));
+        }
+        else if (item.type == NDTObjectArray)
+        {
+            AutoArray<NetworkMessage>& array = Get<AutoArray<NetworkMessage>>(val);
+            NetworkMessageFormatBase* itemFormat = GetFormat(NestedType(item));
+            values.AddCount(array.Size());
+            size += values.CalculateSize();
+            for (int j = 0; j < array.Size(); j++)
+            {
+                size += CalculateMsgSize(&array[j], itemFormat);
+            }
+        }
+        else
+        {
+            values.AddItem(val, item.type, item.compression);
+            size += values.CalculateSize();
+        }
+    }
+    return size;
+}
+
+#else // POSEIDON_USE_RUST
 
 void NetworkComponent::EncodeMsgItem(NetworkMessageRaw& dst, NetworkMessage* msg, const RefNetworkData& val,
                                      const NetworkMessageFormatItem& formatItem)
@@ -2062,6 +2945,8 @@ int NetworkComponent::CalculateMsgSize(NetworkMessage* msg, NetworkMessageFormat
     }
     return size;
 }
+
+#endif // POSEIDON_USE_RUST
 
 #define NDT_DEFINE_ALLOC(type, name, description) \
     template <>                                   \

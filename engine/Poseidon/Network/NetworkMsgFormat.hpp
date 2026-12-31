@@ -420,6 +420,16 @@ struct NameToIndex
 // Map items names to indices in items array
 typedef MapStringToClass< NameToIndex, AutoArray<NameToIndex> > MapNameToIndex;
 
+#if POSEIDON_USE_RUST
+// Changes with every change of the items of any format, so that what is made of them can be kept until then
+struct NetworkMessageFormatRevision
+{
+	inline static unsigned Current = 0;
+
+	~NetworkMessageFormatRevision() {Current++;}
+};
+#endif
+
 // Basic network message format class (dynamic - sent from server to clients)
 class NetworkMessageFormatBase : public NetworkSimpleObject
 {
@@ -430,6 +440,9 @@ protected:
 	MapNameToIndex _map;
 	// preloaded indices (to increase transfer speed)
 	SRef<NetworkMessageIndices> _indices;
+#if POSEIDON_USE_RUST
+	NetworkMessageFormatRevision _revision;
+#endif
 
 public:
 	NetworkMessageFormatBase();

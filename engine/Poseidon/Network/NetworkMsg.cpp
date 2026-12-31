@@ -37,6 +37,7 @@ using Poseidon::Foundation::Time;
 // note: due to compression used most used string should be listed first
 
 using namespace Poseidon;
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 static RStringB* GetNetStrings(int& count)
 {
     static RStringB NetStrings[] = {
@@ -231,6 +232,8 @@ static IdStringTable& GetNetIdMoves()
     return NetIdMoves;
 }
 
+#endif // !POSEIDON_USE_RUST
+
 // Message format
 
 namespace Poseidon::Foundation
@@ -265,6 +268,9 @@ void NetworkMessageFormatBase::Init(NetworkMessageIndices* indices)
 
 void NetworkMessageFormatBase::Clear()
 {
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     _items.Clear();
     _map.Clear();
 }
@@ -420,6 +426,9 @@ NetworkMessageFormat& NetworkMessageFormatBase::CreateFormat(NetworkMessageClass
 
 TMError NetworkMessageFormatBase::TransferMsg(NetworkMessageContext& ctx)
 {
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     NET_ERROR(dynamic_cast<const IndicesMsgFormat*>(ctx.GetIndices()))
     const IndicesMsgFormat* indices = static_cast<const IndicesMsgFormat*>(ctx.GetIndices());
 
@@ -431,6 +440,9 @@ int NetworkMessageFormat::Add(const char* name, NetworkDataType type, NetworkCom
                               const RefNetworkData& defValue, const char* description, NetworkMessageErrorType errType,
                               float errCoef)
 {
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     // add to items
     int index = _items.Add();
     NetworkMessageFormatItem& item = _items[index];
@@ -458,6 +470,9 @@ int NetworkMessageFormat::Add(const char* name, NetworkDataType type, NetworkCom
                               const char* description, NetworkMessageErrorType errType, float errCoef)
 {
     NET_ERROR(defValue == 0);
+#if POSEIDON_USE_RUST
+    NetworkMessageFormatRevision::Current++;
+#endif
     // add to items
     int index = _items.Add();
     NetworkMessageFormatItem& item = _items[index];
@@ -614,6 +629,8 @@ const int MaxAbsInt16 = 0x4000;
 // we want to have 0.5 represented exactly
 // we also want to keep some reserve range in case small overflow will occur
 
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
+
 inline int EncodeFloat16(float x)
 {
     constexpr float networkOrientationTolerance = 1e-3f;
@@ -629,11 +646,15 @@ inline int EncodeFloat16(float x)
     return r;
 }
 
+#endif // !POSEIDON_USE_RUST
+
 __forceinline float DecodeFloat16(short x)
 {
     const float coef = 1.0 / MaxAbsInt16;
     return x * coef;
 }
+
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
 
 void EncodedMatrix3::Encode(const Matrix3& m)
 {
@@ -701,6 +722,8 @@ void EncodedMatrix3::Decode(Matrix4& m) const
 
     m.SetDirectionAndUp(dir, up);
 }
+
+#endif // !POSEIDON_USE_RUST
 
 Vector3 EncodedMatrix3::DirectionUp() const
 {
@@ -1192,6 +1215,8 @@ int RefNetworkDataWithFormat::CalculateSize(NetworkCompressionType compression,
     return 0;
 }
 
+#if !POSEIDON_USE_RUST // otherwise in NetworkMsgContext.cpp
+
 // size calculation - simple types
 // Calculate size of serialized and compressed value
 template <class Type>
@@ -1543,3 +1568,5 @@ int RefNetworkData::CalculateSize(NetworkCompressionType compression, const Netw
             return 0;
     }
 }
+
+#endif // !POSEIDON_USE_RUST
