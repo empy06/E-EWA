@@ -5,6 +5,7 @@
 //! See `engine/PoseidonRs/PORTING.md`.
 
 pub mod lzss;
+pub mod math;
 pub mod out_stream;
 pub mod path;
 pub mod reader;
