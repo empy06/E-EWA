@@ -36,6 +36,7 @@ pub struct DrawItem {
 }
 
 impl DrawItem {
+    #[inline]
     pub(super) fn new(world: GfxMatrix, spec: LegacySpec) -> Self {
         let LegacySpec { routing, material, backend } = spec;
         let flags = [routing.bits(), material.bits(), backend.bits()];

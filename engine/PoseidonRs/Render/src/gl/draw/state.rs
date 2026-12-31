@@ -30,7 +30,8 @@ pub(super) enum Input {
 /// What `ApplyPipeline` depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Applied {
-    descriptor: RenderPassDescriptor,
+    /// As bytes, which compare faster than fields. Each part of a mesh does this.
+    descriptor: [u8; RenderPassDescriptor::SIZE],
     is_in_3d: bool,
     can_cover: bool,
     input: Input,
@@ -45,6 +46,8 @@ pub struct State {
     white: u32,
     /// `None` if someone else has changed something.
     applied: Option<Applied>,
+    /// The last one without contradictions, which need not be looked for again.
+    valid: [u8; RenderPassDescriptor::SIZE],
     /// Holes get smooth edges if pixels have several samples.
     pub wants_coverage: bool,
     has_coverage: bool,
@@ -63,6 +66,7 @@ impl Default for State {
             samplers: [0; 8],
             white: 0,
             applied: None,
+            valid: RenderPassDescriptor::default().to_bytes(),
             wants_coverage: true,
             has_coverage: false,
             is_flat: false,
@@ -86,7 +90,7 @@ impl State {
     /// As if something had been drawn, for tests.
     pub(super) fn pretend_applied(&mut self) {
         self.applied = Some(Applied {
-            descriptor: RenderPassDescriptor::default(),
+            descriptor: RenderPassDescriptor::default().to_bytes(),
             is_in_3d: true,
             can_cover: false,
             input: Input::Mesh,
@@ -359,12 +363,19 @@ fn apply_pipeline(
     if !draw.state.is_ready {
         return;
     }
-    let applied = Applied { descriptor, is_in_3d: draw.pass.is_in_3d(), can_cover, input };
+    let bytes = descriptor.to_bytes();
+    let applied = Applied { descriptor: bytes, is_in_3d: draw.pass.is_in_3d(), can_cover, input };
     if draw.state.applied == Some(applied) {
         return;
     }
-    if let Err(error) = validate_render_pass_descriptor(&descriptor) {
-        device.log(Level::Debug, format_args!("GL33: descriptor invariant violated: {error}"));
+    if draw.state.valid != bytes {
+        match validate_render_pass_descriptor(&descriptor) {
+            Ok(()) => draw.state.valid = bytes,
+            Err(error) => {
+                let text = format_args!("GL33: descriptor invariant violated: {error}");
+                device.log(Level::Debug, text);
+            }
+        }
     }
     let gl = &*device.gl;
     draw.state.apply_sampler(gl, descriptor.sampler);

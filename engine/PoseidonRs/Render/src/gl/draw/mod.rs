@@ -38,7 +38,8 @@ pub use pass::{
 };
 pub use pattern::draw_test_pattern;
 pub use queue::{
-    add_vertices, close_queues, flush_queues, prepare_triangles, queue_fan, set_reorder, Picture,
+    add_vertices, close_queues, flush_queues, prepare_triangles, queue_faces, queue_fan,
+    set_reorder, Picture,
 };
 pub use record::{draw_section, emit, Counts, DrawItem};
 pub use state::{prepare_section, SecondTexture};

@@ -14,7 +14,7 @@ use poseidon_render::gl::Backend;
 use poseidon_render::matrix::{GfxMatrix, Transform};
 use poseidon_render::mesh::{ScreenVertex, Uv};
 use poseidon_render::pass::{self, LegacySpec, Material, PassKindHint, Routing};
-use poseidon_render::shape::faces::{Faces, Layout};
+use poseidon_render::shape::faces::Layout;
 
 use super::Size;
 use crate::bytes;
@@ -446,10 +446,8 @@ pub unsafe extern "C" fn prs_gl33_queue_faces(
     let words = |bytes: i32| usize::try_from(bytes).unwrap_or(0) / 2;
     // SAFETY: promised by the caller.
     let faces = unsafe { elements(faces, size / 2) };
-    let faces = Faces::new(faces, Layout { corners: words(corners), size: words(face_size) });
-    for face in faces.range(words(begin)..words(end)) {
-        queue_fan(&mut Engine(host), face.corners);
-    }
+    let layout = Layout { corners: words(corners), size: words(face_size) };
+    queue_faces(&mut Engine(host), faces, layout, words(begin)..words(end));
 }
 
 // Pictures and lines.

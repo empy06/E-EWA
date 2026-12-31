@@ -9,6 +9,8 @@ use crate::gl::texture::TextureId;
 use crate::gl::{names, Backend, Gl, Level};
 use crate::mesh::ScreenVertex;
 use crate::pass::LegacySpec;
+use crate::shape::faces::Layout;
+use std::ops::Range;
 
 const VERTEX_COUNT: usize = 32 * 1024;
 const INDEX_COUNT: usize = 4 * 1024;
@@ -17,6 +19,10 @@ const QUEUE_COUNT: usize = 32;
 const QUEUE_SIZE: usize = 2048;
 /// For what has to be drawn in order, because one can see through it.
 const LAST: usize = QUEUE_COUNT - 1;
+
+/// A bit for each of some queues.
+type QueueSet = u32;
+const ONLY_LAST: QueueSet = 1 << LAST;
 
 /// What to draw triangles with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,7 +53,7 @@ struct Queue {
 pub struct Queues {
     queues: [Queue; QUEUE_COUNT],
     /// A bit for each queue that has a texture and flags.
-    used: u32,
+    used: QueueSet,
     /// Gets the next triangles, even if it is not used any more.
     current: Option<usize>,
     /// Counts how often a queue was chosen in this frame.
@@ -93,22 +99,36 @@ impl Queues {
         self.used & 1 << index != 0
     }
 
-    /// `QueueGL33::Allocate`: finds a queue in `range`, preferably the current one. `None` if all of
+    /// The first used queue from `start` on. Drawing one can change which are used, so ask again.
+    fn next_used(&self, start: usize) -> Option<usize> {
+        let rest = self.used & u32::MAX.checked_shl(start as u32).unwrap_or(0);
+        (rest != 0).then(|| rest.trailing_zeros() as usize)
+    }
+
+    /// `QueueGL33::Allocate`: finds one of `queues`, preferably the current one. `None` if all of
     /// them have something else.
-    fn allocate(&mut self, picture: &Picture, range: std::ops::Range<usize>) -> Option<usize> {
+    fn allocate(&mut self, picture: &Picture, queues: QueueSet) -> Option<usize> {
         let fits = |i: usize| {
             let queue = &self.queues[i];
-            self.is_used(i) && queue.texture == picture.texture && queue.spec == picture.spec
+            queue.texture == picture.texture && queue.spec == picture.spec
         };
-        let current = self.current.filter(|&i| range.contains(&i) && fits(i));
-        let found = current.or_else(|| range.clone().rev().find(|&i| fits(i)));
-        let index = found.or_else(|| range.clone().find(|&i| !self.is_used(i)));
+        let mut used = self.used & queues;
+        let current = self.current.filter(|&i| used & 1 << i != 0 && fits(i));
+        let mut found = current;
+        while found.is_none() && used != 0 {
+            let last = used.ilog2() as usize;
+            found = Some(last).filter(|&i| fits(i));
+            used &= !(1 << last);
+        }
+        let free = !self.used & queues;
+        let index = found.or((free != 0).then(|| free.trailing_zeros() as usize));
         self.clock += 1;
         let index = index?;
         let queue = &mut self.queues[index];
         queue.last_used = self.clock;
         if found.is_none() {
             queue.indices.clear();
+            queue.indices.reserve(QUEUE_SIZE);
             (queue.texture, queue.spec) = (picture.texture, picture.spec);
             self.used |= 1 << index;
         }
@@ -204,24 +224,24 @@ fn flush(host: &mut impl Host, index: usize) {
 
 /// `FlushAllQueues`: draws what is in all except one, and keeps them.
 fn flush_all(host: &mut impl Host, skip: usize) {
-    for i in 0..QUEUE_COUNT {
-        if i != skip && host.backend().draw.queues.is_used(i) {
+    let mut start = 0;
+    while let Some(i) = host.backend().draw.queues.next_used(start) {
+        if i != skip {
             flush(host, i);
         }
+        start = i + 1;
     }
 }
 
 /// `FlushAndFreeAllQueues`: draws everything that is queued. Queues without triangles may keep their
 /// texture.
 pub fn flush_queues(host: &mut impl Host, keep_empty: bool) {
-    for i in 0..QUEUE_COUNT {
-        let queues = &host.backend().draw.queues;
-        if queues.used == 0 {
-            return;
-        }
-        if queues.is_used(i) && !(keep_empty && queues.queues[i].indices.is_empty()) {
+    let mut start = 0;
+    while let Some(i) = host.backend().draw.queues.next_used(start) {
+        if !(keep_empty && host.backend().draw.queues.queues[i].indices.is_empty()) {
             flush_and_free(host, i);
         }
+        start = i + 1;
     }
 }
 
@@ -256,19 +276,20 @@ pub(super) fn set_mode(host: &mut impl Host, mode: Mode) {
 
 /// `QueuePrepareTriangle`: chooses the queue for the next triangles.
 pub(super) fn select(host: &mut impl Host, picture: &Picture) {
-    let range = if picture.is_alpha || !host.backend().draw.queues.may_reorder {
+    let set = if picture.is_alpha || !host.backend().draw.queues.may_reorder {
         flush_all(host, LAST);
-        LAST..QUEUE_COUNT
+        ONLY_LAST
     } else {
-        0..LAST
+        !ONLY_LAST
     };
     let queues = &mut host.backend().draw.queues;
-    let mut index = queues.allocate(picture, range.clone());
+    let mut index = queues.allocate(picture, set);
     if index.is_none() {
         // The one that was not needed for the longest time.
-        let oldest = range.clone().min_by_key(|&i| queues.queues[i].last_used).unwrap_or(LAST);
+        let others = if set == ONLY_LAST { 0..0 } else { 0..LAST };
+        let oldest = others.min_by_key(|&i| queues.queues[i].last_used).unwrap_or(LAST);
         flush_and_free(host, oldest);
-        index = host.backend().draw.queues.allocate(picture, range);
+        index = host.backend().draw.queues.allocate(picture, set);
     }
     host.backend().draw.queues.current = index;
 }
@@ -320,8 +341,9 @@ pub fn add_vertices(host: &mut impl Host, vertices: &[ScreenVertex]) {
     add_with(host, vertices.len(), |to| to.copy_from_slice(vertices));
 }
 
-/// `QueueAdd`: the queue for `count` more indices, and the first vertex. `None` if none was chosen.
-fn room_for(host: &mut impl Host, count: usize) -> Option<(&mut Vec<u16>, u16)> {
+/// `QueueAdd`: the queue for `count` more indices, which has room for them now. `None` if none was
+/// chosen.
+fn make_room(host: &mut impl Host, count: usize) -> Option<usize> {
     let Drawing { queues, instances, .. } = &mut host.backend().draw;
     // DIVERGENCE: C++ writes to a queue before the first one if none was chosen.
     let index = queues.current?;
@@ -332,55 +354,74 @@ fn room_for(host: &mut impl Host, count: usize) -> Option<(&mut Vec<u16>, u16)> 
     if queues.queues[index].indices.len() + count > QUEUE_SIZE {
         flush(host, index);
     }
-    let queues = &mut host.backend().draw.queues;
-    let indices = &mut queues.queues[index].indices;
-    if indices.capacity() == 0 {
-        indices.reserve_exact(QUEUE_SIZE);
+    Some(index)
+}
+
+/// Adds the triangles of a polygon, where `index` gives the vertex of a corner.
+fn push_fan(indices: &mut Vec<u16>, count: usize, index: impl Fn(usize) -> u16) {
+    // Nearly all are triangles and squares.
+    match count {
+        3 => indices.extend_from_slice(&[0, 1, 2].map(index)),
+        4 => indices.extend_from_slice(&[0, 1, 2, 0, 2, 3].map(index)),
+        _ => (2..count).for_each(|i| indices.extend_from_slice(&[0, i - 1, i].map(&index))),
     }
-    Some((indices, queues.base as u16))
 }
 
 /// `QueueFan`: the triangles of a polygon, whose corners are numbers of vertices that were added
 /// last.
+#[inline]
 pub fn queue_fan(host: &mut impl Host, corners: &[i16]) {
-    let &[first, ref rest @ ..] = corners else {
-        return;
-    };
     let count = fan_index_count(corners.len() as i32);
     if count == 0 {
         return;
     }
-    let Some((indices, base)) = room_for(host, count as usize) else {
+    let Some(index) = make_room(host, count as usize) else {
         return;
     };
-    let index = |corner: i16| base.wrapping_add(corner as u16);
-    match *rest {
-        // Nearly all are triangles and squares.
-        [b, c] => indices.extend_from_slice(&[index(first), index(b), index(c)]),
-        [b, c, d] => {
-            let [a, b, c, d] = [first, b, c, d].map(index);
-            indices.extend_from_slice(&[a, b, c, a, c, d]);
-        }
-        _ => {
-            for edge in rest.windows(2) {
-                indices.extend_from_slice(&[index(first), index(edge[0]), index(edge[1])]);
-            }
-        }
+    let Drawing { queues, record, .. } = &mut host.backend().draw;
+    record.counts.fans += 1;
+    record.counts.fan_indices += count;
+    let base = queues.base as u16;
+    let indices = &mut queues.queues[index].indices;
+    push_fan(indices, corners.len(), |i| base.wrapping_add(corners[i] as u16));
+}
+
+/// The faces of a shape from `range.start` to before `range.end`. Like [`Faces::range`], but it only
+/// reads the corners.
+///
+/// [`Faces::range`]: crate::shape::faces::Faces::range
+pub fn queue_faces(host: &mut impl Host, words: &[i16], layout: Layout, range: Range<usize>) {
+    let Some(count_at) = layout.corners.checked_sub(1) else {
+        return;
+    };
+    let mut start = range.start;
+    while start < range.end {
+        let Some(&count) = words.get(start + count_at) else {
+            return;
+        };
+        let count = usize::try_from(count).unwrap_or(0);
+        let first = start + layout.corners;
+        // DIVERGENCE: C++ reads past the end of faces that are cut off.
+        let Some(corners) = words.get(first..first + count) else {
+            return;
+        };
+        queue_fan(host, corners);
+        start += layout.size.max(layout.corners) + count;
     }
-    let counts = &mut host.backend().draw.record.counts;
-    counts.fans += 1;
-    counts.fan_indices += count;
 }
 
 /// `Queue2DPoly`: the triangles of a polygon that is all of the vertices that were added last.
 pub(super) fn queue_polygon(host: &mut impl Host, count: usize) {
-    let Some((indices, base)) = room_for(host, count.saturating_sub(2) * 3) else {
+    let Some(index) = make_room(host, count.saturating_sub(2) * 3) else {
         return;
     };
+    let queues = &mut host.backend().draw.queues;
+    let base = queues.base as u16;
+    let indices = &mut queues.queues[index].indices;
     if count < 2 {
         // C++ makes the queue shorter. DIVERGENCE: if it is empty, C++ gives it a negative length.
         let len = indices.len().saturating_sub(3 * (2 - count));
         indices.truncate(len);
     }
-    crate::frame::append_fan_indices(indices, count as i32, base);
+    push_fan(indices, count, |i| base.wrapping_add(i as u16));
 }
