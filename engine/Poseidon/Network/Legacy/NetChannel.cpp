@@ -224,6 +224,7 @@ NetChannelBasic::NetChannelBasic(bool _control) : revisited(80, 0.75f), deferred
     peer = nullptr;
     // input:
     inputMax = inputMin = ackMaskMin = ackPtr = serial = MSG_SERIAL_NULL + 1;
+    deferredSize = 0;
     lastSerialSent = MSG_SERIAL_NULL - 1;
     oldAckFirst = oldAckLast = 0;
     aveLatency = par.initLatency;
@@ -440,6 +441,15 @@ void NetChannelBasic::processData(MsgHeader* hdr, const struct sockaddr_in& dist
 
     if (!control && !(flags & MSG_FROM_BCAST_FLAG))
     { // non-broadcast channel, non-control message
+        // the serial number of a predecessor that this message may have to wait for:
+        const MsgSerial pred = (MsgSerial)hdr->c.control2;
+        const bool ordered = (flags & MSG_VIM_FLAG) && (flags & MSG_ORDERED_FLAG);
+        const unsigned size = msg->getLength() + DEFERRED_COST;
+        if (ordered && deferredSize + size > MAX_DEFERRED && isMissing(pred))
+        { // too many are waiting: not received, so it will be sent again
+            leave();
+            return;
+        }
         // common incoming-message statistics:
         if (!inputStatistics(msg))
         { // impossible serial number
@@ -460,22 +470,19 @@ void NetChannelBasic::processData(MsgHeader* hdr, const struct sockaddr_in& dist
         // process message attributes: 3. VIM flags
         if (flags & MSG_VIM_FLAG)
         {
-            if (flags & MSG_ORDERED_FLAG)
+            if (ordered && isMissing(pred))
             { // this message depends on specific predecessor
-                MsgSerial pred = (MsgSerial)hdr->c.control2;
-                if (pred >= ackMaskMin && !procMask.get(pred))
-                {
-                    // put this message into deferred list, don't process it now:
+              // put this message into deferred list, don't process it now:
 #ifdef NET_LOG_PROCESS_DATA
-                    NetLog("Channel(%u)::processData: message (%u) depends on another one (%u) - deferring",
-                           getChannelId(), msg->getSerial(), pred);
+                NetLog("Channel(%u)::processData: message (%u) depends on another one (%u) - deferring", getChannelId(),
+                       msg->getSerial(), pred);
 #endif
-                    RefD<NetMessage> old;
-                    deferred.put(msg, &old);
-                    msg->next = old; // simple but not too fair solution..
-                    leave();
-                    return;
-                }
+                RefD<NetMessage> old;
+                deferred.put(msg, &old);
+                msg->next = old; // simple but not too fair solution..
+                deferredSize += size;
+                leave();
+                return;
             }
             processVIM(msg);
             return;
@@ -492,43 +499,57 @@ void NetChannelBasic::processData(MsgHeader* hdr, const struct sockaddr_in& dist
 void NetChannelBasic::processVIM(NetMessage* msg)
 {
     NET_ERROR(msg);
-    MsgSerial ser = msg->getSerial(); // dependency serial number
-#ifdef NET_LOG_PROCESS_DATA
-    if (msg->header->flags & MSG_ORDERED_FLAG)
+    RefD<NetMessage> current = msg;
+    RefD<NetMessage> waiting; // linked-list of messages to process after 'current'
+    while (current)
     {
-        if (!received(msg->header->c.control2))
-            NetLog("Channel(%u)::processVIM before my predecessor is received: serial=%u,%u", getChannelId(), ser,
-                   msg->header->c.control2);
-        if (!procMask.get(msg->header->c.control2))
-            NetLog("Channel(%u)::processVIM before my predecessor is processed: serial=%u,%u", getChannelId(), ser,
-                   msg->header->c.control2);
-    }
-#endif
-    if (ser >= ackMaskMin)
-    { // the message isn't too old..
-        NET_ERROR(!procMask.get(ser));
-        if (processRoutine)
-        {
-            leave();
-            msg->nextEvent = (*processRoutine)(msg, nsInputReceived, data);
-            enter();
-        }
-        procMask.on(ser);
-    }
-    // check whether some deferred messages depend on me:
-    RefD<NetMessage> def;
-    deferred.remove(ser, &def); // pending message[s]
-    while (def)
-    { // process one pending message
+        const MsgSerial ser = current->getSerial(); // dependency serial number
 #ifdef NET_LOG_PROCESS_DATA
-        NetLog("Channel(%u)::processVIM: pending message (%u) processed after (%u)", getChannelId(), def->getSerial(),
-               ser);
+        if (current->header->flags & MSG_ORDERED_FLAG)
+        {
+            if (!received(current->header->c.control2))
+                NetLog("Channel(%u)::processVIM before my predecessor is received: serial=%u,%u", getChannelId(), ser,
+                       current->header->c.control2);
+            if (!procMask.get(current->header->c.control2))
+                NetLog("Channel(%u)::processVIM before my predecessor is processed: serial=%u,%u", getChannelId(), ser,
+                       current->header->c.control2);
+        }
 #endif
-        RefD<NetMessage> next = def->next;
-        def->next = nullptr;
-        processVIM(def); // calls "leave()" at the end
-        def = next;
-        enter();
+        if (ser >= ackMaskMin)
+        { // the message isn't too old..
+            NET_ERROR(!procMask.get(ser));
+            if (processRoutine)
+            {
+                leave();
+                current->nextEvent = (*processRoutine)(current, nsInputReceived, data);
+                enter();
+            }
+            procMask.on(ser);
+        }
+        // check whether some deferred messages depend on me:
+        RefD<NetMessage> def;
+        deferred.remove(ser, &def); // pending message[s]
+        if (def)
+        { // they go before all others that are waiting
+            NetMessage* last = def;
+            deferredSize -= last->getLength() + DEFERRED_COST;
+            while (last->next)
+            {
+                last = last->next;
+                deferredSize -= last->getLength() + DEFERRED_COST;
+            }
+            last->next = waiting;
+            waiting = def;
+        }
+        current = waiting;
+        if (current)
+        {
+#ifdef NET_LOG_PROCESS_DATA
+            NetLog("Channel(%u)::processVIM: pending message (%u) processed", getChannelId(), current->getSerial());
+#endif
+            waiting = current->next.GetRef();
+            current->next = nullptr;
+        }
     }
     leave();
 }
@@ -604,6 +625,10 @@ bool NetChannelBasic::inputStatistics(NetMessage* msg)
     NET_ERROR(msg);
     // update acknowledgements first:
     const MsgSerial ser = msg->getSerial();
+    if (ser > MAX_SERIAL)
+    {
+        return false;
+    }
     // ser is wire-controlled; ackMask.on(ser) grows the bit-mask and the inputMax
     // catch-up loop below iterates in proportion to ser's distance from the current
     // window, so a far-out serial would drive a large allocation / long spin. Legit
@@ -1290,9 +1315,15 @@ void NetChannelBasic::setDelayMessage(NetMessage* request)
 {
     NET_ERROR(request);
     Ref<NetMessage> msg = urgentToSend; // try urgent messages first..
+    unsigned waiting = 0;
     while (msg && SHORT_ACK(msg->header->flags))
     {
         msg = msg->next;
+        waiting++;
+    }
+    if (!msg && waiting >= MAX_ANSWERS)
+    { // too many are waiting: this request gets no answer
+        return;
     }
     if (!msg)
     { // then take the oldest common message (VIM non-urgent messages cannot be used here!)
@@ -2496,6 +2527,7 @@ void NetChannelBasic::close()
     enter();
     processRoutine = nullptr;
     deferred.reset();
+    deferredSize = 0;
     revisited.reset();
 #ifdef NET_LOG_CHANNEL
 #ifdef NET_LOG_BRIEF

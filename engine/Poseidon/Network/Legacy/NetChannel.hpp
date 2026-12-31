@@ -124,6 +124,19 @@ class NetChannelBasic : public NetChannel
 
     static NetworkParams par; // actual network params.
 
+    // Limits for incoming messages. A normal connection stays far below them.
+
+    // Messages with higher serial numbers are refused. BitMask counts with int, and its end can be
+    // above the highest number in it by twice maxChannelBitMask.
+    static constexpr MsgSerial MAX_SERIAL = 0x7f000000;
+
+    // Bytes that may wait in 'deferred', with DEFERRED_COST added for each message.
+    static constexpr unsigned MAX_DEFERRED = 8 << 20;
+    static constexpr unsigned DEFERRED_COST = 256;
+
+    // Urgent messages that may wait before "ping" requests are no longer answered.
+    static constexpr unsigned MAX_ANSWERS = 4096;
+
     // MT-safe new/delete.
     static void* operator new(size_t size);
 
@@ -223,6 +236,11 @@ class NetChannelBasic : public NetChannel
     // a linked list of its successors.
     ImplicitMap<MsgSerial, RefD<NetMessage>, netMessageDepend, true, Poseidon::Foundation::MemAllocSafe> deferred;
 
+    unsigned deferredSize; // of all messages in 'deferred', see MAX_DEFERRED.
+
+    // Must the VIM message 'ser' still be processed? Works in the middle of "enter()" mode.
+    inline bool isMissing(MsgSerial ser) { return ser >= ackMaskMin && !procMask.get(ser); }
+
     // Update input statistics for a newly received message.
     bool inputStatistics(NetMessage* msg);
 
@@ -230,7 +248,8 @@ class NetChannelBasic : public NetChannel
     void inputResent(NetMessage* msg);
 
     // Process an incoming VIM message. Handles everything but message ordering, and
-    // processes pending messages too. Called in the "enter()" state; calls "leave()".
+    // processes pending messages too: all that depend on a message (directly or not) before the
+    // next one that depends on the same predecessor. Called in the "enter()" state; calls "leave()".
     void processVIM(NetMessage* msg);
 
     // Set/create an instant-message (heart-beat) response to 'request'. Works in the

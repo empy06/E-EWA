@@ -618,7 +618,7 @@ NetPeerUDP::NetPeerUDP(Poseidon::Foundation::SOCKET _sock, unsigned16 _port, Net
         }
         else
         {
-            listen = false;
+            sending = false;
         }
     }
     else
