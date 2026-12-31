@@ -16,6 +16,8 @@ pub const OPS: &[Op] = &[
     op("net_channel", || {
         Ok(random(0xc4a7, &[60, 100, 200, 300, 300, 600, 600, 1000, 1000, 2000, 2000, 4000]))
     }),
+    // The same, with more messages than a channel takes.
+    op("net_limits", || Ok(random(0x11a1, &[400, 400, 400, 500, 500, 600, 600, 800]))),
 ];
 
 const fn op(name: &'static str, seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>) -> Op {

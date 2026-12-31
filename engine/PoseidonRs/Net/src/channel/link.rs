@@ -50,6 +50,8 @@ const NOT_RECEIVED: u8 = 0xff;
 /// One slot of `MAX_OLD_ACKS` always stays empty.
 const MAX_OLD_ACKS: usize = 7;
 
+/// Higher numbers of incoming messages are refused.
+const MAX_SERIAL: u32 = 0x7f00_0000;
 /// How much may wait for messages that come before it, in bytes with [`DEFERRED_COST`] for each.
 /// A connection at full speed with a lost message stays far below this.
 const MAX_DEFERRED: usize = if cfg!(test) { 1 << 20 } else { 8 << 20 };
@@ -346,7 +348,7 @@ impl Link {
         }
         let before = (has(flags::VIM) && has(flags::ORDERED)).then_some(header.control[1]);
         let size = message.data.len() + DEFERRED_COST;
-        // DIVERGENCE: there is a limit here. This one counts as lost, and will be sent again.
+        // Too much is waiting already: this one counts as lost, and will be sent again.
         if self.deferred_size + size > MAX_DEFERRED && before.is_some_and(|it| self.is_missing(it))
         {
             return Arrival::Nothing;
@@ -427,6 +429,9 @@ impl Link {
         let span = i64::from(at.par.max_channel_bit_mask);
         let ahead = i64::from(serial.wrapping_sub(self.input_max) as i32);
         let behind = i64::from(self.mask_min.wrapping_sub(serial) as i32);
+        if serial > MAX_SERIAL {
+            return false;
+        }
         if ahead > span || behind > span || i64::from(serial) - i64::from(self.input_max) > span {
             return false;
         }
@@ -657,7 +662,6 @@ impl Link {
     /// `setDelayMessage`: has a message answer this request for the latency.
     fn answer(&mut self, serial: u32, at: &Moment) {
         let free = self.urgent.iter().position(|message| !short_ack(message.flags));
-        // DIVERGENCE: there is a limit here.
         if free.is_none() && self.urgent.len() >= MAX_ANSWERS {
             return;
         }

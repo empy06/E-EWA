@@ -287,17 +287,17 @@ fn memory_has_a_limit() {
 }
 
 #[test]
-fn numbers_at_the_end_are_like_any_others() {
+fn high_numbers_are_refused() {
     let mut end = Computer::new();
     let channel = end.peer.create_channel(address(1)).unwrap();
     let mut serial = 1;
     let mut count = 0;
-    while serial < u32::MAX {
+    while serial <= 0x7f00_0000 {
         end.give(address(1), packet(flags::VIM | flags::BUNCH, serial, 1, [0; 2], b""));
-        serial = serial.saturating_add(65_536);
+        serial += 65_536;
         count += 1;
     }
-    for serial in [u32::MAX, 0, 1, 2, u32::MAX] {
+    for serial in [serial, 0x7f00_0001, 0x7fff_ffff, 0x8000_0000, u32::MAX, 0, 1, 0x7f00_0000] {
         end.give(address(1), packet(flags::VIM | flags::INSTANT, serial, u32::MAX, [!0; 2], b""));
     }
     end.step();

@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-/// DIVERGENCE: numbers from 2^31 on are like any others. In C++ they are negative.
+/// In C++ the numbers are signed. They stay below 2^31, see `MAX_SERIAL` in `link.rs`.
 #[derive(Default)]
 pub(super) struct BitMask {
     /// Of the first bit. Always a multiple of 32.

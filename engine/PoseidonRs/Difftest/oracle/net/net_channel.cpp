@@ -490,6 +490,7 @@ struct Stage
     int inRust; // a bit for each computer
     uint32_t contents = 0;
     uint64_t tag = 0;
+    uint32_t crowdSerial = 100, crowdCount = 0;
     NetworkParams params = defaultNetworkParams;
 
     explicit Stage(Script& s) : script(s), ends(2 + s.Below(3)), inRust(s.Byte())
@@ -727,6 +728,63 @@ struct Stage
         }
     }
 
+    // More messages from b to a than usual, up to the limits of what a channel takes.
+    void Crowd()
+    {
+        static const int flags[] = {MSG_VIM_FLAG, MSG_VIM_FLAG | MSG_BUNCH_FLAG, MSG_VIM_FLAG | MSG_ORDERED_FLAG, 0};
+        const Place from = Of(1), to = Of(0);
+        const uint32_t first = crowdSerial;
+        const int kind = script.Below(4), more = script.Byte();
+        const auto give = [&](int how, uint32_t serial, uint32_t before, size_t size)
+        {
+            MsgHeader header{};
+            header.flags = static_cast<unsigned16>(how);
+            header.serial = serial;
+            header.ackOrigin = 1;
+            header.c.control1 = 0x5555ff0f;
+            header.c.control2 = before;
+            std::string packet(reinterpret_cast<const char*>(&header), sizeof(header));
+            packet.append(size, 0);
+            FakeNet::Inject(from.ip, from.port, to.ip, to.port, FakeNet::Sign(packet));
+            if (++crowdCount % 20 == 0)
+                FakeNet::Wait(1000);
+        };
+        const int ordered = MSG_VIM_FLAG | MSG_ORDERED_FLAG;
+        Note(Text("crowd %d %d from %u", kind, more, first));
+        uint32_t last = first;
+        if (kind == 0)
+        {
+            const uint32_t step = std::min(params.maxChannelBitMask, 65536u) - more % 2;
+            const uint32_t steps = step > 60000 ? UINT32_MAX : 1000; // to the end
+            for (uint32_t i = 0; i < steps && last < 0x80000000u + 3 * step; i++, last += step)
+                give(flags[more >> 1 & 3], last, last - step, 0);
+            for (int i = 0; i < 20; i++)
+                give(MSG_VIM_FLAG, 0x7f000000u - 10 + i, 0, 1);
+        }
+        else if (kind == 1)
+        {
+            // All wait for the first one, or for some that came before them.
+            const size_t size = 1000 + more;
+            for (int i = 1; i < 6000 + 10 * more; i++)
+                give(ordered, ++last, more % 2 ? first : first + i / 3, size);
+            give(MSG_VIM_FLAG, first, 0, 1);
+            for (uint32_t serial = last - 200; serial <= last; serial++)
+                give(ordered, serial, serial - 1, size);
+        }
+        else if (kind == 2)
+        {
+            for (int i = 1; i < 100 * more; i++, last++)
+                give(ordered, last + 1, last - i % 3, more % 5);
+            give(MSG_VIM_FLAG, first, 0, 1);
+        }
+        else
+        {
+            for (int i = 0; i < 4000 + 5 * more; i++)
+                give(MSG_INSTANT_FLAG | (i % 50 ? 0 : MSG_VIM_FLAG), last++, 0, more % 2);
+        }
+        crowdSerial = last + 1;
+    }
+
     void Manages(End& end, int computer)
     {
         FakeNet::On on(computer);
@@ -885,6 +943,44 @@ ORACLE_OP(net_channel)
         stage.Step(rough, hostile);
     FakeNet::Wait(Second);
     for (int i = 0; i < count; i++)
+    {
+        if (!stage.ends[i])
+            continue;
+        for (const int channel : stage.ends[i]->channels)
+            Note(Text("%c %d ", 'a' + i, channel) + stage.ends[i]->State(channel));
+        stage.Close(i);
+    }
+}
+
+// What happens to a channel that gets more than it takes.
+ORACLE_OP(net_limits)
+{
+    setenv("POSEIDON_TEST", "1", 1);
+    static LoggingSystem logging;
+    logging.Initialize();
+
+    Script script(in.data);
+    FakeNet::Start(out, 1790000000ull * Second);
+    FakeNet::Now().seed = script.Bits();
+    Stage stage(script);
+    stage.ends.resize(2);
+    stage.inRust = 1;
+    stage.Weather(false, false);
+    stage.Open(0);
+    stage.Open(1);
+    for (int i = 0; i < 2 && stage.ends[0] && stage.ends[1]; i++)
+    {
+        FakeNet::On on(i);
+        stage.ends[i]->Open(stage.Of(1 - i));
+    }
+    for (int i = 1 + script.Below(3); i > 0; i--)
+    {
+        stage.Crowd();
+        for (int j = 0; j < 30 && !script.Done(); j++)
+            stage.Step(false, false);
+    }
+    FakeNet::Wait(Second);
+    for (int i = 0; i < 2; i++)
     {
         if (!stage.ends[i])
             continue;
