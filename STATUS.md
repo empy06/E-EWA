@@ -15,7 +15,7 @@ next to it.
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
 | 3. Sound, input and graphics | 65,000 | Ported and connected; the test with the real game is due. The window, the start-up and a few parts that belong to later steps stay C++, see [STEP3.md](engine/PoseidonRs/STEP3.md) |
-| 4. Networking | 58,000 | Started, see [STEP4.md](engine/PoseidonRs/STEP4.md). 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
+| 4. Networking | 58,000 | Started, see [STEP4.md](engine/PoseidonRs/STEP4.md): services are merged, messages and packets are ported. 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
 

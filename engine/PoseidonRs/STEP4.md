@@ -4,8 +4,8 @@ How the fourth step of the port is divided, and how each piece is checked. [PORT
 for every step, and [STEP3.md](STEP3.md) how modules with state meet C++. This file adds what is different here:
 threads, time, loss, and input from strangers.
 
-**State:** N0 is done: the checks of voice packets, the fake network, and the faults it found in the C++. N1, N2 and
-N4 are next.
+**State:** N0 is done: the checks of voice packets, the fake network, and the faults it found in the C++. N4 is ported,
+reviewed and merged. N1 and N2 are ported; their review found work to do first (N1: speed, N2: limits in the C++).
 
 ## What the 58,000 lines are
 
