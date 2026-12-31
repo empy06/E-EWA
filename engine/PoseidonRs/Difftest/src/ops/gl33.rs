@@ -19,6 +19,11 @@ pub const OPS: &[Op] = &[
     }),
     op("gl33_buffer_second", || Ok(random(0x77, &[500, 900, 1500, 2500, 4000]))),
     op("gl33_buffer_none", || Ok(random(0x90e, &[100, 100]))),
+    // State, queues, 2D and drawing.
+    op("gl33_draw", || Ok(random(0xd3a, &[100, 500, 1500, 3000, 3000, 5000, 5000, 9000, 9000]))),
+    op("gl33_draw_queue", || Ok(random(0x90e0e, &[500, 3000, 6000, 12000, 12000]))),
+    op("gl33_draw_second", || Ok(random(0xd22, &[100, 400, 800, 1200]))),
+    op("gl33_draw_none", || Ok(random(0xd0, &[40, 40]))),
 ];
 
 const fn op(name: &'static str, seeds: fn() -> anyhow::Result<Vec<Vec<u8>>>) -> Op {

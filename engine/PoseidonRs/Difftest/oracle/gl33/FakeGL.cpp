@@ -604,6 +604,7 @@ void FakeGetIntegerv(GLenum what, GLint* value)
             break;
         case GL_NUM_EXTENSIONS:
             *value = static_cast<GLint>(std::size(Extensions) + !Fake().vendorExtension.empty());
+            *value -= static_cast<GLint>(Fake().missingExtensions);
             if (Fake().hideExtensions)
                 *value = 0;
             break;
@@ -657,6 +658,7 @@ const GLubyte* FakeGetString(GLenum what)
 
 const GLubyte* FakeGetStringi(GLenum, GLuint index)
 {
+    index += Fake().missingExtensions;
     const char* text = index < std::size(Extensions) ? Extensions[index] : Fake().vendorExtension.c_str();
     return reinterpret_cast<const GLubyte*>(text);
 }

@@ -38,6 +38,9 @@ struct FakeGL
     // For buffers, render targets and shadow maps.
     bool context = true; // whether there is an OpenGL at all
 
+    // For drawing.
+    unsigned missingExtensions = 0; // so many of the first ones are not there: clip control, debug groups
+
     // Writes something that is not an OpenGL call.
     void Note(const char* what, int64_t value) { out->Int(what, value); }
 
