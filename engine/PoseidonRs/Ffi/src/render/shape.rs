@@ -650,13 +650,13 @@ pub struct RawRange {
 
 /// Takes new faces, all at once, and new vertices.
 #[repr(C)]
-pub struct RawTarget<V> {
+pub struct RawShapeTarget<V> {
     context: *mut c_void,
     add_vertex: unsafe extern "C" fn(context: *mut c_void, vertex: &V),
     set_faces: unsafe extern "C" fn(context: *mut c_void, faces: *const i16, size: i32, count: i32),
 }
 
-impl<V> RawTarget<V> {
+impl<V> RawShapeTarget<V> {
     /// # Safety
     /// Both functions must accept `context`.
     unsafe fn take(&self, faces: &NewFaces, vertices: &[V]) {
@@ -684,7 +684,7 @@ unsafe fn cut_sections(
     frustum: &Frustum,
     sections: *mut RawRange,
     section_count: i32,
-    target: &RawTarget<NewVertex>,
+    target: &RawShapeTarget<NewVertex>,
     mut cut: impl FnMut(&mut Clipper, Faces, std::ops::Range<usize>),
 ) {
     let (clipped, new) = {
@@ -721,7 +721,7 @@ pub unsafe extern "C" fn prs_faces_clip(
     section_count: i32,
     planes: u32,
     cull: bool,
-    target: &RawTarget<NewVertex>,
+    target: &RawShapeTarget<NewVertex>,
 ) {
     let cut = |clipper: &mut Clipper, faces: Faces, section| {
         clipper.clip(faces, section, planes, cull);
@@ -763,7 +763,7 @@ pub unsafe extern "C" fn prs_faces_clip_to_ground(
     ground: &RawGround,
     to_view: &Matrix4,
     normals: &Matrix3,
-    target: &RawTarget<NewVertex>,
+    target: &RawShapeTarget<NewVertex>,
 ) {
     let &RawGround { grid, y, to_world: &to_world, .. } = ground;
     // SAFETY: promised by the caller.
@@ -787,7 +787,7 @@ pub unsafe extern "C" fn prs_faces_lay_on_ground(
     vertices: &RawVertexArrays,
     ground: &RawGround,
     keep_height: f32,
-    target: &RawTarget<Vertex>,
+    target: &RawShapeTarget<Vertex>,
 ) {
     let count = vertices.count;
     let (new_faces, new) = {
