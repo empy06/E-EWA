@@ -4,7 +4,7 @@ use poseidon_core::math::Vector3;
 use poseidon_render::color::Color;
 use poseidon_render::light::{kind, Lamp, Material, Sun, TextureMaterial};
 
-use super::math::{dump_orientation, dump_vector, transform, vector};
+use super::math::{dump_orientation, dump_vector, position, transform, vector};
 use super::{computed, no_setup, play, record, Op, Script};
 use crate::dump::Dump;
 
@@ -126,7 +126,7 @@ fn texture_material(script: &mut Script) -> TextureMaterial {
 }
 
 pub(super) fn lamp(script: &mut Script) -> Lamp {
-    let position = vector(script, 20.0);
+    let position = position(script);
     let direction = vector(script, 1.0).normalized();
     let (diffuse, ambient) = (color(script), color(script));
     let brightness = script.float(0.001, 0.5);
@@ -146,7 +146,7 @@ fn in_light(script: &mut Script, lamp: &Lamp) -> Vector3 {
 fn lamps(script: &mut Script, out: &mut Dump) {
     let (lamp, other) = (self::lamp(script), self::lamp(script));
     computed(out, "start", &[lamp.start, lamp.brightness(), lamp.sort_brightness()]);
-    out.int("compare", lamp.compare(&other, vector(script, 20.0)));
+    out.int("compare", lamp.compare(&other, position(script)));
     for _ in 0..3 {
         out.int("reaches", lamp.reaches(in_light(script, &lamp)));
         let point = in_light(script, &lamp);

@@ -9,7 +9,7 @@ use poseidon_render::mesh::{flags, ScreenVertex, Uv};
 use poseidon_render::transform::*;
 
 use super::light::{color, lamp, material, new_sun};
-use super::math::{dump_vector, transform, vector};
+use super::math::{dump_vector, position, transform, vector};
 use super::scene::{camera, FogTable};
 use super::{computed, no_setup, play, record, Op, Script};
 use crate::dump::Dump;
@@ -77,7 +77,7 @@ impl Mesh {
             vertices: Vec::new(),
         };
         for _ in 0..script.choice(8) {
-            mesh.positions.push(vector(script, 20.0));
+            mesh.positions.push(position(script));
             mesh.normals.push(vector(script, 1.0));
             mesh.points.push(vector(script, 40.0));
             let [u, v] = script.floats(-2.0, 2.0);

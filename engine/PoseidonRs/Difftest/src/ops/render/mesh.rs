@@ -4,7 +4,7 @@ use poseidon_core::math::{Plane, Vector3};
 use poseidon_render::color::PackedColor;
 use poseidon_render::mesh::*;
 
-use super::math::{dump_vector, transform, vector};
+use super::math::{dump_vector, position, transform, vector};
 use super::scene::{camera, Landscape};
 use super::{computed, no_setup, play, record, Op, Script};
 use crate::dump::Dump;
@@ -46,7 +46,7 @@ impl Table {
             // Some are almost like another one.
             let like = script.choice(4) == 0 && i > 0;
             let like = like.then(|| table.get(script.choice(i as u32)));
-            let (position, normal) = (vector(script, 20.0), vector(script, 1.0));
+            let (position, normal) = (position(script), vector(script, 1.0));
             let [u, v] = script.floats(-2.0, 2.0);
             let flags = script.bits();
             table.push(match like {
@@ -117,7 +117,7 @@ fn vertices(script: &mut Script, out: &mut Dump) {
     dump_vector(out, "max", max);
     dump_vector(out, "center", middle);
     computed(out, "radius", &[radius(&table.positions, middle)]);
-    let before = vector(script, 20.0);
+    let before = position(script);
     dump_vector(out, "center", middle);
     computed(out, "radius", &[radius(&table.positions, before)]);
     dump_vector(out, "min", min);
@@ -171,7 +171,7 @@ fn polygon(script: &mut Script, out: &mut Dump) {
     out.int("material", material(corners.iter().map(|&corner| table.flags[corner as usize])));
     let normal = vector(script, 1.0);
     for _ in 0..4 {
-        let position = vector(script, 20.0);
+        let position = position(script);
         out.int("inside", polygon.is_inside_from_top(position));
         let height = polygon.height_at(normal, position);
         out.int("inside", height.is_some());

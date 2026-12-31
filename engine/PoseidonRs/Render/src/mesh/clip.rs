@@ -2,7 +2,7 @@
 
 use poseidon_core::math::{larger, smaller, Matrix4, Plane, Vector3};
 
-use super::{add, at, at_least_3, cut_polygon, flags, ScreenVertex, Side, Uv};
+use super::{add, at, at_least_3, cut_polygon, flags, ScreenVertex, Side, Uv, MAX_CORNERS};
 use crate::color::{Color, PackedColor};
 
 /// What a camera sees, scaled so that the planes at the sides have an angle of 45 degrees.
@@ -110,7 +110,7 @@ impl<'a> Cutter<'a> {
         for (flag, plane) in frustum.planes() {
             if planes & any & flag != 0 {
                 polygon =
-                    self.cut(&polygon, &plane, Some(frustum), |_, corner| corner.flags & flag != 0);
+                    self.cut(polygon, &plane, Some(frustum), |_, corner| corner.flags & flag != 0);
             }
         }
         Some(polygon)
@@ -127,7 +127,7 @@ impl<'a> Cutter<'a> {
         let mut polygon = corners.to_vec();
         for (flag, plane) in frustum.planes() {
             if planes & flags::VIEW & flag != 0 {
-                polygon = self.cut(&polygon, &plane, None, |cutter, corner| {
+                polygon = self.cut(polygon, &plane, None, |cutter, corner| {
                     plane.distance(cutter.point(corner)) < 0.0
                 });
             }
@@ -138,13 +138,17 @@ impl<'a> Cutter<'a> {
     /// `Clip` at one plane.
     fn cut(
         &mut self,
-        corners: &[Corner],
+        corners: Vec<Corner>,
         plane: &Plane,
         frustum: Option<&Frustum>,
         is_outside: impl Fn(&Self, Corner) -> bool,
     ) -> Vec<Corner> {
-        let outside: Vec<_> = corners.iter().map(|&corner| is_outside(self, corner)).collect();
-        let corners: Vec<_> = corners.iter().copied().zip(outside).collect();
+        // This runs for every plane and polygon of a frame, and most are inside.
+        if corners.len() <= MAX_CORNERS && !corners.iter().any(|&corner| is_outside(self, corner)) {
+            return at_least_3(corners);
+        }
+        let corners: Vec<_> =
+            corners.into_iter().map(|corner| (corner, is_outside(self, corner))).collect();
         let mut inside = Vec::with_capacity(corners.len() + 1);
         cut_polygon(
             &corners,

@@ -112,6 +112,15 @@ impl Script<'_> {
         f32::from_bits(self.number(|rng| make(rng).to_bits(), 4))
     }
 
+    /// Mostly up to `near` away from 0, sometimes up to `far`.
+    fn coordinate(&mut self, near: f32, far: f32) -> f32 {
+        let make = |rng: &mut Rng| {
+            let reach = if rng.below(8) == 0 { far } else { near };
+            reach * (rng.below(1 << 24) as f32 / (1 << 23) as f32 - 1.0)
+        };
+        f32::from_bits(self.number(|rng| make(rng).to_bits(), 4))
+    }
+
     fn floats<const N: usize>(&mut self, low: f32, high: f32) -> [f32; N] {
         std::array::from_fn(|_| self.float(low, high))
     }

@@ -15,6 +15,12 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
     play(data, out, step);
 }
 
+/// A place in the world, mostly close to the origin. The largest worlds have 12800 m.
+pub(super) fn position(script: &mut Script) -> Vector3 {
+    let [x, y, z] = std::array::from_fn(|_| script.coordinate(20.0, 12800.0));
+    Vector3::new(x, y, z)
+}
+
 pub(super) fn vector(script: &mut Script, size: f32) -> Vector3 {
     let [x, y, z] = script.floats(-size, size);
     Vector3::new(x, y, z)
