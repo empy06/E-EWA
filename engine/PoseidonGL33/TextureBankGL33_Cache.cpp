@@ -13,6 +13,10 @@ extern ParamFile Remaster;
 
 #include <Poseidon/Input/InputSubsystem.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonGL33/RustTextures.hpp>
+#else
+
 namespace
 {
 
@@ -211,6 +215,8 @@ MipInfo TextBankGL33::UseMipmap(Texture* absTexture, int level, int top)
     return MipInfo(texture, level);
 }
 
+#endif // !POSEIDON_USE_RUST
+
 void TextBankGL33::InitDetailTextures()
 {
     if (_detail)
@@ -222,7 +228,9 @@ void TextBankGL33::InitDetailTextures()
     {
         _detail = new TextureGL33;
         _detail->Init(detailName);
+#if !POSEIDON_USE_RUST
         _detail->_isDetail = true;
+#endif
     }
 
     RStringB specularName = names >> "specular";
@@ -230,7 +238,9 @@ void TextBankGL33::InitDetailTextures()
     {
         _specular = new TextureGL33;
         _specular->Init(specularName);
+#if !POSEIDON_USE_RUST
         _specular->_isDetail = true;
+#endif
     }
 
     RStringB grassName = names >> "grass";
@@ -239,7 +249,9 @@ void TextBankGL33::InitDetailTextures()
         _grass = new TextureGL33;
         _grass->Init(grassName);
         _grass->SetMaxSize(1024);
+#if !POSEIDON_USE_RUST
         _grass->_isDetail = true;
+#endif
     }
 
     RStringB waterName = names >> "waterBump";
@@ -248,9 +260,13 @@ void TextBankGL33::InitDetailTextures()
         _waterBump = new TextureGL33;
         _waterBump->Init(waterName);
         _waterBump->SetMaxSize(1024);
+#if !POSEIDON_USE_RUST
         _waterBump->_isDetail = true;
+#endif
     }
 }
+
+#if !POSEIDON_USE_RUST
 
 void TextBankGL33::FlushTextures()
 {
@@ -260,6 +276,33 @@ void TextBankGL33::FlushTextures()
         DeleteLastReleased();
     }
 }
+
+#else
+
+void TextBankGL33::StartFrame()
+{
+    InitDetailTextures();
+    prs_gl33_textures_start_frame(RustGL33());
+}
+
+void TextBankGL33::FinishFrame()
+{
+    prs_gl33_textures_finish_frame(RustGL33(),
+                                   [](void* texture) { static_cast<TextureGL33*>(texture)->ResetMipmap(); });
+}
+
+void TextBankGL33::BoostLoadBudget(int frames)
+{
+    prs_gl33_textures_boost(RustGL33(), frames);
+}
+
+void TextBankGL33::FlushTextures()
+{
+    Compact();
+    prs_gl33_textures_delete_released(RustGL33());
+}
+
+#endif
 
 void TextBankGL33::ForceReloadAll()
 {
@@ -282,14 +325,20 @@ void TextBankGL33::ForceReloadAll()
             ++skipped;
             continue;
         }
+#if POSEIDON_USE_RUST
+        prs_gl33_texture_unload(RustGL33(), tex->_texture);
+#else
         tex->ReleaseMemory(false);
         tex->ReleaseSmall(false);
+#endif
         tex->_src = nullptr;
         tex->_initialized = false;
+#if !POSEIDON_USE_RUST
         tex->_levelLoaded = MAX_MIPMAPS;
         tex->_smallLoaded = MAX_MIPMAPS;
         tex->_levelNeededThisFrame = MAX_MIPMAPS;
         tex->_levelNeededLastFrame = MAX_MIPMAPS;
+#endif
         ++dropped;
     }
     LOG_INFO(Graphics, "TextBankGL33::ForceReloadAll: dropped {} textures, kept {} dynamic", dropped, skipped);
@@ -349,6 +398,8 @@ void TextBankGL33::Preload()
     LOG_DEBUG(Graphics, "GL33: Preload {} textures - {} ms", _texture.Size(), end - start);
 }
 
+#if !POSEIDON_USE_RUST
+
 int TextBankGL33::FreeTextureMemory()
 {
     constexpr int MinSaneMemKB = 32 * 1024; // 32 MB — no real GPU has less
@@ -402,3 +453,5 @@ void TextBankGL33::CheckTextureMemory()
     _limitAllocatedTextures = _totalAllocated + freeMem;
     _limitAllocatedTextures -= _reserveTextureMemory;
 }
+
+#endif // !POSEIDON_USE_RUST

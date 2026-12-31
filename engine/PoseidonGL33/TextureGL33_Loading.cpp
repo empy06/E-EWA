@@ -1,3 +1,80 @@
+#if POSEIDON_USE_RUST
+
+// The choice of a level, uploading and memory are in Rust. Here is what reads the files for it.
+
+#include <PoseidonGL33/RustTextures.hpp>
+#include <PoseidonGL33/TextureGL33.hpp>
+
+#include <Poseidon/Core/Global.hpp>
+
+using namespace Poseidon;
+
+static_assert(PacP8 == 0 && PacAI88 == 1 && PacRGB565 == 2 && PacARGB1555 == 3 && PacARGB4444 == 4);
+static_assert(PacARGB8888 == 5 && PacDXT1 == 6 && PacDXT5 == 10);
+
+PacFormat UploadFormatForTextureGL33(PacFormat format, bool interpolate)
+{
+    return static_cast<PacFormat>(prs_gl33_upload_format(static_cast<uint8_t>(format), interpolate));
+}
+
+bool TextureGL33::ReadLevel(void* context, int part, int index, const prs_gl33_level* level, void* memory)
+{
+    const TextureGL33* texture = static_cast<TextureGL33*>(context);
+    if (part != 0)
+        texture = texture->_interpolate;
+    // The bank does not load the headers of a texture that is mixed into another one. DIVERGENCE: C++ without
+    // Rust crashes if no one else has done it. Here it is black.
+    if (!texture->_src)
+        return false;
+    PacLevelMem mip = texture->_mipmaps[index];
+    mip._dFormat = static_cast<PacFormat>(level->format);
+    mip._pitch = level->pitch;
+    return texture->_src->GetMipmapData(memory, mip, index);
+}
+
+bool TextureGL33::LoadLevel(void* context, int part, int index, const prs_gl33_level* level, void* memory)
+{
+    const bool isRead = ReadLevel(context, part, index, level, memory);
+    if (!isRead && part == 0)
+        Foundation::WarningMessage("Cannot load mipmap %s", static_cast<TextureGL33*>(context)->Name());
+    return isRead;
+}
+
+MipInfo TextBankGL33::UseMipmap(Texture* absTexture, int level, int top)
+{
+    if (!absTexture)
+        return MipInfo(nullptr, 0);
+
+    TextureGL33* texture = static_cast<TextureGL33*>(absTexture);
+    texture->LoadHeadersNV();
+
+    prs_gl33_use use{};
+    use.texture = texture->_texture;
+    use.level = std::min(level, texture->_mipmapNeeded);
+    use.top = std::min(top, texture->_mipmapWanted);
+    use.levels = RustLevels(texture->_mipmaps);
+    use.level_count = MAX_MIPMAPS;
+    if (TextureGL33* other = texture->_interpolate)
+    {
+        use.mix = other->_texture;
+        use.mix_levels = RustLevels(other->_mipmaps);
+        use.mix_level_count = MAX_MIPMAPS;
+        use.mix_factor = texture->_iFactor;
+    }
+    use.has_file = texture->_src.NotNull();
+    use.read = TextureGL33::LoadLevel;
+    use.report = [](void*, const char* text, size_t size)
+    { Foundation::ErrorMessage("%.*s", static_cast<int>(size), text); };
+    use.context = texture;
+
+    const prs_gl33_used used = prs_gl33_texture_use(RustGL33(), &use);
+    if (used.dropped_current)
+        Glob.fullDropDownChange = 0.1;
+    return MipInfo(texture, used.level);
+}
+
+#else
+
 #include <Poseidon/Core/Application.hpp>
 
 #include <PoseidonGL33/TextureGL33.hpp>
@@ -366,3 +443,5 @@ void TextureGL33::CacheUse(GL33MipCacheRoot& list)
     list.Insert(first);
     _cache = first;
 }
+
+#endif // POSEIDON_USE_RUST

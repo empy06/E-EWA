@@ -2,6 +2,7 @@
 
 mod opengl;
 mod shader;
+mod texture;
 
 use poseidon_render::gl::{Backend, BindCounts, Device, Level};
 

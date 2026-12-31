@@ -836,13 +836,10 @@ impl Gl for OpenGl {
         call!(self.get_float_v(what, values.as_mut_ptr()));
         values[0]
     }
-    fn get_string_i(&self, what: u32, index: u32) -> Vec<u8> {
-        let text = call!(self.get_string_i(what, index));
-        if text.is_null() {
-            return Vec::new();
-        }
+    fn is_extension(&self, index: u32, name: &[u8]) -> bool {
+        let text = call!(self.get_string_i(names::EXTENSIONS, index));
         // SAFETY: OpenGL returns a text that stays, with a 0 at its end.
-        unsafe { CStr::from_ptr(text.cast()) }.to_bytes().to_vec()
+        !text.is_null() && unsafe { CStr::from_ptr(text.cast()) }.to_bytes() == name
     }
 
     fn push_debug_group(&self, source: u32, id: u32, text: &str) {

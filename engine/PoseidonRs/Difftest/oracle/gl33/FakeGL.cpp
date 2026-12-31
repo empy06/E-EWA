@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 
 using Oracle::FakeGL;
 
@@ -25,9 +26,10 @@ FakeGL& Fake()
 // What the calls so far have set.
 struct State
 {
-    std::map<GLenum, GLuint> last;    // number given last, for each kind of object
-    std::map<GLenum, GLuint> buffers; // bound, for each target
-    std::map<GLuint, size_t> sizes;   // of buffers
+    std::map<GLenum, GLuint> last;              // number given last, for each kind of object
+    std::map<GLenum, std::set<GLuint>> deleted; // to be given again, as drivers do
+    std::map<GLenum, GLuint> buffers;           // bound, for each target
+    std::map<GLuint, size_t> sizes;             // of buffers
     std::map<GLenum, std::vector<uint8_t>> mapped;
     std::map<GLuint, bool> compiled, linked;
     std::map<std::pair<GLuint, std::string>, int> locations;
@@ -80,7 +82,16 @@ std::string Hash(const void* data, size_t size)
     if (!data)
         return "null";
     uint64_t hash = 0xcbf29ce484222325;
-    for (size_t i = 0; i < size; i++)
+    size_t start = 0;
+    // Large textures take too long byte by byte.
+    for (; size > 0x10000 && start + 8 <= size; start += 8)
+    {
+        uint64_t word;
+        memcpy(&word, static_cast<const uint8_t*>(data) + start, 8);
+        hash = (hash ^ word) * 0x100000001b3;
+        hash ^= hash >> 32;
+    }
+    for (size_t i = start; i < size; i++)
         hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001b3;
     char text[40];
     snprintf(text, sizeof(text), "%zu:%016llx", size, static_cast<unsigned long long>(hash));
@@ -102,6 +113,18 @@ std::string Hash(const void* data, size_t size)
 bool FailsNow(int& in)
 {
     return in > 0 && --in == 0;
+}
+
+bool TextureFailsNow()
+{
+    if (!FailsNow(Fake().failTextureIn))
+        return false;
+    if (Fake().failTextures > 0)
+    {
+        Fake().failTextures--;
+        Fake().failTextureIn = 1;
+    }
+    return true;
 }
 
 size_t PixelSize(GLenum format, GLenum type)
@@ -143,18 +166,56 @@ std::string Pixels(const void* data, int width, int height, GLenum format, GLenu
     return Hash(used.data(), used.size());
 }
 
+GLuint NewId(GLenum kind)
+{
+    std::set<GLuint>& deleted = state.deleted[kind];
+    if (deleted.empty())
+        return ++state.last[kind];
+    return deleted.extract(deleted.begin()).value();
+}
+
+// What is deleted is not bound any more.
+void Forget(GLenum kind, GLuint id)
+{
+    if (id == 0)
+        return;
+    state.deleted[kind].insert(id);
+    const auto unbind = [id](GLuint& bound) { bound = bound == id ? 0 : bound; };
+    switch (kind)
+    {
+        case 'B':
+            for (auto& [target, bound] : state.buffers)
+                unbind(bound);
+            break;
+        case 'F':
+            unbind(state.drawFramebuffer);
+            unbind(state.readFramebuffer);
+            break;
+        case 'T':
+            for (auto& [where, bound] : state.textures)
+                unbind(bound);
+            break;
+        case 'V':
+            unbind(state.vao);
+            break;
+    }
+}
+
 void Generate(const char* name, GLenum kind, GLsizei count, GLuint* ids)
 {
     Record(name, count);
     for (GLsizei i = 0; i < count; i++)
-        ids[i] = ++state.last[kind];
+        ids[i] = kind == 'T' && TextureFailsNow() ? 0 : NewId(kind);
 }
 
-void Delete(const char* name, GLsizei count, const GLuint* ids)
+void Delete(const char* name, GLenum kind, GLsizei count, const GLuint* ids)
 {
     Arguments list;
     for (GLsizei i = 0; i < count; i++)
+    {
         list(ids[i]);
+        Forget(kind, ids[i]);
+    }
     Record(name, list.text);
 }
 
@@ -193,8 +254,6 @@ PLAIN(CullFace, (GLenum mode), mode)
 PLAIN(DebugMessageControl,
       (GLenum source, GLenum type, GLenum severity, GLsizei count, const GLuint*, GLboolean enabled), source, type,
       severity, count, enabled)
-PLAIN(DeleteProgram, (GLuint program), program)
-PLAIN(DeleteShader, (GLuint shader), shader)
 PLAIN(DepthFunc, (GLenum func), func)
 PLAIN(DepthMask, (GLboolean flag), flag)
 PLAIN(Disable, (GLenum what), what)
@@ -258,7 +317,7 @@ WITHOUT_ARGUMENTS(PopDebugGroup)
     }                                                       \
     void FakeDelete##name(GLsizei count, const GLuint* ids) \
     {                                                       \
-        Delete("glDelete" #name, count, ids);               \
+        Delete("glDelete" #name, #name[0], count, ids);     \
     }
 
 OBJECTS(Buffers)
@@ -349,13 +408,27 @@ GLenum FakeCheckFramebufferStatus(GLenum target)
 GLuint FakeCreateShader(GLenum type)
 {
     Record("glCreateShader", type);
-    return ++state.last['P'];
+    return NewId('P');
 }
 
 GLuint FakeCreateProgram()
 {
     Record("glCreateProgram");
-    return ++state.last['P'];
+    return NewId('P');
+}
+
+void FakeDeleteProgram(GLuint program)
+{
+    Record("glDeleteProgram", program);
+    // One in use stays until another one is.
+    if (program != state.program)
+        Forget('P', program);
+}
+
+void FakeDeleteShader(GLuint shader)
+{
+    Record("glDeleteShader", shader);
+    Forget('P', shader);
 }
 
 void FakeShaderSource(GLuint shader, GLsizei count, const GLchar* const* texts, const GLint* lengths)
@@ -523,6 +596,8 @@ void FakeGetIntegerv(GLenum what, GLint* value)
             break;
         case GL_NUM_EXTENSIONS:
             *value = static_cast<GLint>(std::size(Extensions) + !Fake().vendorExtension.empty());
+            if (Fake().hideExtensions)
+                *value = 0;
             break;
         case GL_MAX_SAMPLES:
             *value = Fake().maxSamples;

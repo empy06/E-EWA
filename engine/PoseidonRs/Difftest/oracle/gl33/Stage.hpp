@@ -47,7 +47,8 @@ struct StageApplication : Application
 // A file from tests/fixtures.
 inline RStringB Fixture(const char* name)
 {
-    static const std::filesystem::path oracle = std::filesystem::path(__FILE__).parent_path().parent_path();
+    // Can be relative. An op that changes the folder calls this before.
+    static const std::filesystem::path oracle = std::filesystem::absolute(__FILE__).parent_path().parent_path();
     return (oracle / "../../../../tests/fixtures" / name).lexically_normal().c_str();
 }
 
@@ -59,8 +60,10 @@ class Stage
     explicit Stage(Dump& out)
     {
         FakeGL::Get().out = &out;
-        char folder[] = "/tmp/gl33-XXXXXX";
-        _folder = mkdtemp(folder);
+        // It stays if the process crashes.
+        const char* parent = getenv("TMPDIR");
+        _folder = std::string(parent ? parent : "/tmp") + "/gl33-XXXXXX";
+        mkdtemp(_folder.data());
         for (const char* name : {"HOME", "POSEIDON_USER_DIR", "POSEIDON_CACHE_DIR"})
             setenv(name, _folder.c_str(), 1);
         setenv("SDL_VIDEODRIVER", "dummy", 1);
