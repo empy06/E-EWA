@@ -19,6 +19,10 @@
 #if defined _WIN32
 #include <winInet.h>
 #endif
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/NetService.h>
+#endif
 
 #define BUFFER_SIZE 256
 #define AGENT_NAME "BI Agent"
@@ -582,6 +586,58 @@ const XMLAttribute* XMLAttributes::Find(RString name) const
     return nullptr;
 }
 
+#if POSEIDON_USE_RUST
+
+bool SAXParser::Parse(QIStream& in)
+{
+    _abort = false;
+    OnStartDocument();
+
+    while (!_abort)
+    {
+        I_AM_ALIVE();
+
+        Poseidon::Rust::Reply reply;
+        const int32_t result = prs_xml_next(Poseidon::Rust::Stream(in), Poseidon::Rust::Reply::Write, &reply);
+        if (result == PRS_XML_END)
+        {
+            OnEndDocument();
+            return true;
+        }
+        if (result == PRS_XML_FAILED)
+        {
+            return false;
+        }
+        for (uint32_t events = reply.Count(); events > 0; events--)
+        {
+            const int32_t event = reply.Int();
+            const RString text = reply.Text().c_str();
+            if (event == PRS_XML_START_ELEMENT)
+            {
+                XMLAttributes attributes;
+                for (uint32_t left = reply.Count(); left > 0; left--)
+                {
+                    const RString name = reply.Text().c_str();
+                    const RString value = reply.Text().c_str();
+                    attributes.Add(name, value);
+                }
+                OnStartElement(text, attributes);
+            }
+            else if (event == PRS_XML_END_ELEMENT)
+            {
+                OnEndElement(text);
+            }
+            else
+            {
+                OnCharacters(text);
+            }
+        }
+    }
+    return true;
+}
+
+#else
+
 #define ISSPACE(c) ((c) >= 0 && (c) <= 32)
 
 static void SkipSpaces(Stream& in)
@@ -862,3 +918,5 @@ bool SAXParser::Parse(QIStream& in)
     }
     return true;
 }
+
+#endif // POSEIDON_USE_RUST
