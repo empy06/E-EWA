@@ -248,6 +248,140 @@ extern "C"
        and otherwise -1. */
     int32_t prs_ui_queue_send(prs_ui_queue* queue, int32_t action, bool pointer);
 
+    /* Bindings and actions. Actions are numbers of UserAction, categories of ControlsCategory, contexts of
+       InputContext. */
+
+    /* Must be UAN. */
+    enum
+    {
+        PRS_ACTIONS = 66
+    };
+
+    /* Of the KeyboardState, MouseState and GamepadState. */
+    typedef struct prs_devices
+    {
+        float* keys;
+        bool* key_edges;
+        bool* key_double_edges;
+        bool* key_double_held;
+        float* mouse;
+        bool* mouse_edges;
+        bool* mouse_double_edges;
+        bool* mouse_double_held;
+        float* buttons;
+        bool* button_edges;
+        float* axes;
+        bool* pov;
+        bool* pov_edges;
+        int32_t focus_lost;
+        bool typing_cheat;
+    } prs_devices;
+
+    /* InputBinding */
+    typedef struct prs_binding
+    {
+        uint32_t code;
+        uint32_t modifier;
+        int32_t mode;
+        float scale;
+    } prs_binding;
+
+    typedef struct prs_bindings
+    {
+        const prs_binding* data;
+        size_t count;
+    } prs_bindings;
+
+    /* InputProfile */
+    typedef struct prs_profile
+    {
+        prs_bindings actions[PRS_ACTIONS];
+    } prs_profile;
+
+    float prs_input_key(const prs_devices* devices, uint32_t code, bool check_focus);
+    bool prs_input_key_edge(const prs_devices* devices, uint32_t code, bool reset, bool check_focus);
+    float prs_input_action(const prs_devices* devices, prs_bindings bindings, int32_t action, bool check_focus);
+    /* context_done and done have a flag for each action. */
+    bool prs_input_action_edge(const prs_devices* devices, prs_bindings bindings, int32_t action, bool* context_done,
+                               bool* done, bool reset, bool check_focus);
+
+    enum
+    {
+        PRS_DRIVE_FORWARD,
+        PRS_DRIVE_FAST_FORWARD,
+        PRS_DRIVE_STICK_FORWARD,
+        PRS_DRIVE_STICK_LEFT
+    };
+
+    float prs_input_drive(const prs_devices* devices, const prs_profile* profile, int32_t which);
+
+    typedef struct prs_movement
+    {
+        float forward, fast_forward, slow_forward, back;
+        float left, right, up, down;
+        float turn_left, turn_right;
+        bool fire, fire_edge;
+        bool look_around, look_around_toggled, look_around_changed;
+    } prs_movement;
+
+    /* Once per frame, with nothing done yet. */
+    void prs_input_movement(const prs_devices* devices, const prs_profile* profile, bool* context_done, bool* done,
+                            prs_cursor* cursor, prs_movement* movement);
+    /* last_active is PRS_PAD_AXES long. */
+    bool prs_input_on_recent_axis(prs_bindings bindings, int32_t* last_active, int32_t now);
+
+    typedef struct prs_activity
+    {
+        int32_t keyboard_move, keyboard_cursor, keyboard_turn, keyboard_thrust;
+        int32_t mouse_cursor, mouse_turn;
+        int32_t pad_move, pad_thrust;
+        bool pad_enabled;
+        bool look_around;
+    } prs_activity;
+
+    /* The answers of the functions of InputSubsystem with these names. */
+    typedef struct prs_active
+    {
+        bool mouse_turn;
+        bool mouse_cursor;
+        bool joystick;
+        bool joystick_thrust;
+        bool keyboard_cursor_more_recent;
+        bool mouse_cursor_recently;
+    } prs_active;
+
+    prs_active prs_activity_active(const prs_activity* activity, int32_t now);
+    void prs_activity_forget(prs_activity* activity, const prs_gamepad* pad, int32_t now);
+
+    /* Limits x and y. */
+    void prs_gamepad_set_left_stick(const prs_gamepad* pad, float* x, float* y, int32_t now);
+    bool prs_gamepad_take_big_step(const prs_gamepad* pad, int32_t axis, int32_t now);
+
+    /* Returns the index, or -1. */
+    int32_t prs_bindings_find(prs_bindings bindings, const prs_binding* binding, bool code_only);
+    /* See FindBindingConflict. */
+    int32_t prs_bindings_conflict(const prs_profile* profile, int32_t code, int32_t modifier, int32_t except_action,
+                                  int32_t except_slot);
+
+    typedef struct prs_action
+    {
+        const char* name;
+        bool is_axis;
+        const uint32_t* codes; /* the default ones, also of the gamepad */
+        size_t count;
+    } prs_action;
+
+    prs_action prs_action_info(int32_t action);
+    int32_t prs_action_default_modifier(int32_t action, int32_t code);
+    /* Without those of the gamepad. Writes at most capacity of them, and returns how many there are. */
+    size_t prs_action_defaults(int32_t action, prs_binding* bindings, size_t capacity);
+
+    const int32_t* prs_category_actions(int32_t category, size_t* count);
+    const uint8_t* prs_category_contexts(int32_t category, size_t* count);
+    const char* prs_category_name(int32_t category);
+    /* Whether the page for the keyboard, or the one for the gamepad, shows the action. */
+    bool prs_action_shown(int32_t action, int32_t category, bool gamepad);
+
     /* ComboDetector, ResponseCurve and RumbleManager */
 
     typedef struct prs_combo

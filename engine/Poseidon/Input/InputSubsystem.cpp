@@ -17,6 +17,9 @@
 #include <vector>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Input/RustInput.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -38,6 +41,7 @@ std::string ContextControlsCfgPath()
     return GamePaths::Instance().UserDir() + "contextControls.cfg";
 }
 
+#if !POSEIDON_USE_RUST
 struct ContextList
 {
     const InputContext* data = nullptr;
@@ -74,7 +78,82 @@ ContextList ContextsForCategory(ControlsCategory cat)
             return {onFoot, static_cast<int>(std::size(onFoot))};
     }
 }
+#endif
 } // namespace
+
+#if POSEIDON_USE_RUST
+
+#if _ENABLE_CHEATS
+#error "Not ported"
+#endif
+
+static prs_devices Lend(Input& in)
+{
+    KeyboardState& keyboard = in.keyboard;
+    MouseState& mouse = in.mouse;
+    GamepadState& pad = in.gamepad;
+    static_assert(SDL_SCANCODE_COUNT == PRS_KEYS && N_MOUSE_BUTTONS == PRS_MOUSE_BUTTONS);
+    return {keyboard.keys,
+            keyboard.keysToDo,
+            keyboard.keysDoubleTapToDo,
+            keyboard.keysDoubleTapActive,
+            mouse.buttons,
+            mouse.buttonsToDo,
+            mouse.buttonsDoubleToDo,
+            mouse.buttonsDoubleActive,
+            pad.stickButtons,
+            pad.stickButtonsToDo,
+            pad.stickAxis,
+            pad.stickPov,
+            pad.stickPovToDo,
+            in.gameFocusLost,
+            keyboard.awaitCheat};
+}
+
+static prs_profile Lend(const InputProfile& profile)
+{
+    prs_profile lent;
+    for (int i = 0; i < UAN; i++)
+        lent.actions[i] = Rust::Lend(profile.GetBindingEntries(UserAction(i)));
+    return lent;
+}
+
+static bool IsKnown(InputContext context)
+{
+    return static_cast<int>(context) < static_cast<int>(InputContext::Count);
+}
+
+// which is one of PRS_DRIVE_...
+static float QueryDrive(const InputSubsystem& input, InputContext context, int which)
+{
+    if (!IsKnown(context))
+        return 0.0f;
+    const prs_devices devices = Lend(GInput);
+    const prs_profile profile = Lend(input.GetProfile(context));
+    return prs_input_drive(&devices, &profile, which);
+}
+
+static prs_activity LendActivity(const Input& in)
+{
+    return {in.keyboard.moveLastActive.toInt(),
+            in.keyboard.cursorLastActive.toInt(),
+            in.keyboard.turnLastActive.toInt(),
+            in.keyboard.thrustLastActive.toInt(),
+            in.mouse.cursorLastActive.toInt(),
+            in.mouse.turnLastActive.toInt(),
+            in.gamepad.moveLastActive.toInt(),
+            in.gamepad.thrustLastActive.toInt(),
+            in.gamepad.enabled,
+            in.lookAroundEnabled};
+}
+
+static prs_active QueryActive()
+{
+    const prs_activity activity = LendActivity(GInput);
+    return prs_activity_active(&activity, Glob.uiTime.toInt());
+}
+
+#else
 
 static float QueryKey(const Input& in, int dik, bool checkFocus)
 {
@@ -467,6 +546,8 @@ static bool QueryProfileActionToDo(Input& in, const InputProfile& profile, UserA
     return found;
 }
 
+#endif
+
 InputSubsystem& InputSubsystem::Instance()
 {
     static InputSubsystem instance;
@@ -483,6 +564,41 @@ void InputSubsystem::Update()
 
 void InputSubsystem::ComputeMovementState()
 {
+#if POSEIDON_USE_RUST
+    GInput.keyboard.cheatEntryTrigger = GetAction(UACheatEntry, false) > 0.0f;
+
+    std::fill(std::begin(GInput.actionDone), std::end(GInput.actionDone), false);
+    for (auto& contextDone : actionDoneByContext_)
+        contextDone.fill(false);
+
+    static const InputProfile none;
+    bool ignored[UAN] = {};
+    const bool known = IsKnown(context_);
+    const int idx = static_cast<int>(context_);
+    const prs_devices devices = Lend(GInput);
+    const prs_profile profile = Lend(known ? profiles_[idx] : none);
+    prs_movement movement = {};
+    movement.look_around = lookAroundEnabled_;
+    movement.look_around_toggled = lookAroundToggled_;
+    prs_input_movement(&devices, &profile, known ? actionDoneByContext_[idx].data() : ignored,
+                       known ? GInput.actionDone : ignored, Rust::Cursor(GInput.cursor), &movement);
+
+    moveForward_ = movement.forward;
+    moveFastForward_ = movement.fast_forward;
+    moveSlowForward_ = movement.slow_forward;
+    moveBack_ = movement.back;
+    moveLeft_ = movement.left;
+    moveRight_ = movement.right;
+    moveUp_ = movement.up;
+    moveDown_ = movement.down;
+    turnLeft_ = movement.turn_left;
+    turnRight_ = movement.turn_right;
+    fire_ = movement.fire;
+    fireToDo_ = movement.fire_edge;
+    lookAroundEnabled_ = movement.look_around;
+    lookAroundToggled_ = movement.look_around_toggled;
+    freelookChanged_ = movement.look_around_changed;
+#else
 #if _ENABLE_CHEATS
     GInput.keyboard.cheat1 = false;
     GInput.keyboard.cheat2 = false;
@@ -561,6 +677,7 @@ void InputSubsystem::ComputeMovementState()
         moveLeft_ += GetAction(UAMoveLeft, true);
         moveRight_ += GetAction(UAMoveRight, true);
     }
+#endif
 }
 
 void InputSubsystem::SyncToGInput()
@@ -603,7 +720,12 @@ float InputSubsystem::GetAction(InputContext ctx, UserAction action, bool checkF
     const int idx = static_cast<int>(ctx);
     if (idx < 0 || idx >= kNumContexts)
         return 0.0f;
+#if POSEIDON_USE_RUST
+    const prs_devices devices = Lend(GInput);
+    return prs_input_action(&devices, Rust::Lend(profiles_[idx].GetBindingEntries(action)), action, checkFocus);
+#else
     return QueryProfileAction(GInput, profiles_[idx], action, checkFocus);
+#endif
 }
 
 bool InputSubsystem::GetActionToDo(UserAction action, bool reset, bool checkFocus)
@@ -611,21 +733,35 @@ bool InputSubsystem::GetActionToDo(UserAction action, bool reset, bool checkFocu
     const int idx = static_cast<int>(context_);
     if (idx < 0 || idx >= kNumContexts)
         return false;
+#if POSEIDON_USE_RUST
+    const prs_devices devices = Lend(GInput);
+    return prs_input_action_edge(&devices, Rust::Lend(profiles_[idx].GetBindingEntries(action)), action,
+                                 actionDoneByContext_[idx].data(), GInput.actionDone, reset, checkFocus);
+#else
     return QueryProfileActionToDo(GInput, profiles_[idx], action, actionDoneByContext_[idx][action], reset, checkFocus);
+#endif
 }
 
 float InputSubsystem::GetMoveForward(InputContext ctx) const
 {
+#if POSEIDON_USE_RUST
+    return QueryDrive(*this, ctx, PRS_DRIVE_FORWARD);
+#else
     // Turbo held promotes MoveForward into fast-forward, so bare forward is zero.
     return GetAction(ctx, UATurbo) > 0 ? 0.0f : GetAction(ctx, UAMoveForward);
+#endif
 }
 
 float InputSubsystem::GetMoveFastForward(InputContext ctx) const
 {
+#if POSEIDON_USE_RUST
+    return QueryDrive(*this, ctx, PRS_DRIVE_FAST_FORWARD);
+#else
     float fast = GetAction(ctx, UAMoveFastForward);
     if (GetAction(ctx, UATurbo) > 0)
         fast += GetAction(ctx, UAMoveForward);
     return fast;
+#endif
 }
 
 bool InputSubsystem::IsKeyDown(SDL_Scancode sc) const
@@ -789,6 +925,9 @@ void InputSubsystem::ResetLookAroundToggle()
 
 bool InputSubsystem::IsMouseTurnActive() const
 {
+#if POSEIDON_USE_RUST
+    return QueryActive().mouse_turn;
+#else
     if (GInput.lookAroundEnabled)
         return false;
     if (GInput.keyboard.cursorLastActive > GInput.mouse.cursorLastActive)
@@ -798,13 +937,21 @@ bool InputSubsystem::IsMouseTurnActive() const
     if (GInput.gamepad.moveLastActive > GInput.mouse.turnLastActive)
         return false;
     return true;
+#endif
 }
 bool InputSubsystem::IsMouseCursorActive() const
 {
+#if POSEIDON_USE_RUST
+    return QueryActive().mouse_cursor;
+#else
     return GInput.keyboard.cursorLastActive <= GInput.mouse.cursorLastActive;
+#endif
 }
 bool InputSubsystem::IsJoystickActive() const
 {
+#if POSEIDON_USE_RUST
+    return QueryActive().joystick;
+#else
     if (!GInput.gamepad.enabled)
         return false;
     if (GInput.keyboard.moveLastActive >= GInput.gamepad.moveLastActive)
@@ -812,6 +959,7 @@ bool InputSubsystem::IsJoystickActive() const
     if (!GInput.lookAroundEnabled && GInput.mouse.cursorLastActive > GInput.gamepad.moveLastActive)
         return false;
     return true;
+#endif
 }
 bool InputSubsystem::IsJoystickEnabled() const
 {
@@ -819,17 +967,29 @@ bool InputSubsystem::IsJoystickEnabled() const
 }
 bool InputSubsystem::IsJoystickThrustActive() const
 {
+#if POSEIDON_USE_RUST
+    return QueryActive().joystick_thrust;
+#else
     if (!GInput.gamepad.enabled)
         return false;
     return GInput.gamepad.thrustLastActive > GInput.keyboard.thrustLastActive;
+#endif
 }
 bool InputSubsystem::IsKeyboardCursorMoreRecent() const
 {
+#if POSEIDON_USE_RUST
+    return QueryActive().keyboard_cursor_more_recent;
+#else
     return GInput.keyboard.cursorLastActive > GInput.mouse.cursorLastActive;
+#endif
 }
 bool InputSubsystem::IsMouseCursorRecentlyActive() const
 {
+#if POSEIDON_USE_RUST
+    return QueryActive().mouse_cursor_recently;
+#else
     return GInput.mouse.cursorLastActive >= Glob.uiTime - 1;
+#endif
 }
 
 void InputSubsystem::MarkKeyboardMoveActive()
@@ -863,6 +1023,10 @@ bool InputSubsystem::IsActionBoundToRecentAxis(UserAction action) const
     if (idx < 0 || idx >= kNumContexts)
         return false;
 
+#if POSEIDON_USE_RUST
+    return prs_input_on_recent_axis(Rust::Lend(profiles_[idx].GetBindingEntries(action)),
+                                    Rust::Times(GInput.gamepad.jAxisLastActive), Glob.uiTime.toInt());
+#else
     const auto& bindings = profiles_[idx].GetBindingEntries(action);
     for (const InputBinding& binding : bindings)
     {
@@ -878,21 +1042,30 @@ bool InputSubsystem::IsActionBoundToRecentAxis(UserAction action) const
         }
     }
     return false;
+#endif
 }
 
 float InputSubsystem::GetStickForward() const
 {
+#if POSEIDON_USE_RUST
+    return QueryDrive(*this, context_, PRS_DRIVE_STICK_FORWARD);
+#else
     float legacyAxis = -GetAction(UAAxisDive, true);
     if (std::fabs(legacyAxis) > 0.001f)
         return legacyAxis;
     return GetAction(UAMoveForward, true) - GetAction(UAMoveBack, true);
+#endif
 }
 float InputSubsystem::GetStickLeft() const
 {
+#if POSEIDON_USE_RUST
+    return QueryDrive(*this, context_, PRS_DRIVE_STICK_LEFT);
+#else
     float legacyAxis = -GetAction(UAAxisTurn, true);
     if (std::fabs(legacyAxis) > 0.001f)
         return legacyAxis;
     return GetAction(UATurnLeft, true) - GetAction(UATurnRight, true);
+#endif
 }
 float InputSubsystem::GetStickThrust() const
 {
@@ -998,16 +1171,26 @@ void InputSubsystem::FlushAndResetMouse()
 
 float InputSubsystem::GetKey(int packedKey, bool checkFocus) const
 {
+#if POSEIDON_USE_RUST
+    const prs_devices devices = Lend(GInput);
+    return prs_input_key(&devices, packedKey, checkFocus);
+#else
     const int value = InputBindingValue(packedKey);
     return InputBindingIsDoubleTap(packedKey) ? QueryDoubleTapKey(GInput, value, checkFocus)
                                               : QueryKey(GInput, value, checkFocus);
+#endif
 }
 
 bool InputSubsystem::GetKeyToDo(int packedKey, bool reset, bool checkFocus)
 {
+#if POSEIDON_USE_RUST
+    const prs_devices devices = Lend(GInput);
+    return prs_input_key_edge(&devices, packedKey, reset, checkFocus);
+#else
     const int value = InputBindingValue(packedKey);
     return InputBindingIsDoubleTap(packedKey) ? QueryDoubleTapKeyToDo(GInput, value, reset, checkFocus)
                                               : QueryKeyToDo(GInput, value, reset, checkFocus);
+#endif
 }
 
 int InputSubsystem::CheatActivated() const
@@ -1020,6 +1203,20 @@ void InputSubsystem::CheatServed()
 }
 void InputSubsystem::ForgetKeys()
 {
+#if POSEIDON_USE_RUST
+    GInput.keyboard.ForgetKeys();
+
+    const prs_gamepad pad = Rust::Lend(GInput.gamepad);
+    prs_activity activity = LendActivity(GInput);
+    prs_activity_forget(&activity, &pad, Glob.uiTime.toInt());
+    GInput.gamepad.moveLastActive = Foundation::UITime(activity.pad_move);
+    GInput.keyboard.moveLastActive = Foundation::UITime(activity.keyboard_move);
+    GInput.mouse.cursorLastActive = Foundation::UITime(activity.mouse_cursor);
+    GInput.mouse.turnLastActive = Foundation::UITime(activity.mouse_turn);
+    GInput.keyboard.cursorLastActive = Foundation::UITime(activity.keyboard_cursor);
+    GInput.keyboard.turnLastActive = Foundation::UITime(activity.keyboard_turn);
+    GInput.cursor.aimDeltaX = GInput.cursor.aimDeltaY = GInput.cursor.aimDeltaZ = 0;
+#else
     GInput.keyboard.ForgetKeys();
 
     for (int i = 0; i < N_JOYSTICK_AXES; i++)
@@ -1035,6 +1232,7 @@ void InputSubsystem::ForgetKeys()
     GInput.keyboard.cursorLastActive = Glob.uiTime;
     GInput.keyboard.turnLastActive = Glob.uiTime;
     GInput.cursor.aimDeltaX = GInput.cursor.aimDeltaY = GInput.cursor.aimDeltaZ = 0;
+#endif
 }
 void InputSubsystem::LoadKeys()
 {
@@ -1134,6 +1332,12 @@ void InputSubsystem::SaveKeys()
 UserAction InputSubsystem::FindBindingConflict(int packedCode, UserAction excludeAction, int excludeSlot,
                                                int modifier) const
 {
+#if POSEIDON_USE_RUST
+    if (!IsKnown(context_))
+        return UAN;
+    const prs_profile profile = Lend(GetProfile(context_));
+    return UserAction(prs_bindings_conflict(&profile, packedCode, modifier, excludeAction, excludeSlot));
+#else
     if (packedCode < 0)
         return UAN;
     const int contextIdx = static_cast<int>(context_);
@@ -1160,10 +1364,27 @@ UserAction InputSubsystem::FindBindingConflict(int packedCode, UserAction exclud
         }
     }
     return UAN;
+#endif
 }
 
 void InputSubsystem::ResetCategoryDefaults(ControlsCategory cat)
 {
+#if POSEIDON_USE_RUST
+    size_t contextCount;
+    const uint8_t* contexts = prs_category_contexts(cat, &contextCount);
+    const UserAction* list = GetControlsCategoryActions(cat);
+    for (int i = 0; list[i] != UAN; i++)
+    {
+        const std::vector<InputBinding> defaultBindings = Rust::DefaultBindings(list[i]);
+        for (size_t c = 0; c < contextCount; c++)
+        {
+            InputProfile& profile = GetProfile(static_cast<InputContext>(contexts[c]));
+            profile.ClearBindings(list[i]);
+            for (const InputBinding& binding : defaultBindings)
+                profile.Bind(list[i], binding);
+        }
+    }
+#else
     UserActionDesc* descs = GetUserActionDesc();
     const UserAction* list = GetControlsCategoryActions(cat);
     ContextList contexts = ContextsForCategory(cat);
@@ -1193,10 +1414,95 @@ void InputSubsystem::ResetCategoryDefaults(ControlsCategory cat)
                 profile.Bind(static_cast<UserAction>(idx), binding);
         }
     }
+#endif
 }
 
 UserActionDesc* InputSubsystem::GetUserActionDesc()
 {
+#if POSEIDON_USE_RUST
+    static int* const texts[] = {&IDS_USRACT_MOVE_FORWARD,
+                                 &IDS_USRACT_MOVE_BACK,
+                                 &IDS_USRACT_TURN_LEFT,
+                                 &IDS_USRACT_TURN_RIGHT,
+                                 &IDS_USRACT_MOVE_UP,
+                                 &IDS_USRACT_MOVE_DOWN,
+                                 &IDS_USRACT_FAST_FORWARD,
+                                 &IDS_USRACT_SLOW_FORWARD,
+                                 &IDS_USRACT_MOVE_LEFT,
+                                 &IDS_USRACT_MOVE_RIGHT,
+                                 &IDS_USRACT_TOGGLE_WEAPONS,
+                                 &IDS_USRACT_FIRE,
+                                 &IDS_USRACT_RELOAD_MAGAZINE,
+                                 &IDS_USRACT_LOCK_TARGETS,
+                                 &IDS_USRACT_LOCK_OR_ZOOM,
+                                 &IDS_USRACT_REVEAL_TARGET,
+                                 &IDS_USRACT_PREV_ACTION,
+                                 &IDS_USRACT_NEXT_ACTION,
+                                 &IDS_USRACT_ACTION,
+                                 &IDS_USRACT_HEADLIGHTS,
+                                 &IDS_USRACT_NIGHT_VISION,
+                                 &IDS_USRACT_BINOCULAR,
+                                 &IDS_USRACT_HANDGUN,
+                                 &IDS_USRACT_COMPASS,
+                                 &IDS_USRACT_WATCH,
+                                 &IDS_USRACT_MAP,
+                                 &IDS_USRACT_HELP,
+                                 &IDS_USRACT_TIME_INC,
+                                 &IDS_USRACT_TIME_DEC,
+                                 &IDS_USRACT_OPTICS,
+                                 &IDS_USRACT_PERSON_VIEW,
+                                 &IDS_USRACT_TACTICAL_VIEW,
+                                 &IDS_USRACT_ZOOM_IN,
+                                 &IDS_USRACT_ZOOM_OUT,
+                                 &IDS_USRACT_LOOK_ARROUND,
+                                 &IDS_USRACT_LOOK_ARROUND_TOGGLE,
+                                 &IDS_USRACT_LOOK_LEFT_DOWN,
+                                 &IDS_USRACT_LOOK_DOWN,
+                                 &IDS_USRACT_LOOK_RIGHT_DOWN,
+                                 &IDS_USRACT_LOOK_LEFT,
+                                 &IDS_USRACT_LOOK_CENTER,
+                                 &IDS_USRACT_LOOK_RIGHT,
+                                 &IDS_USRACT_LOOK_LEFT_UP,
+                                 &IDS_USRACT_LOOK_UP,
+                                 &IDS_USRACT_LOOK_RIGHT_UP,
+                                 &IDS_USRACT_PREV_CHANNEL,
+                                 &IDS_USRACT_NEXT_CHANNEL,
+                                 &IDS_USRACT_CHAT,
+                                 &IDS_USRACT_VOICE_OVER_NET,
+                                 &IDS_USRACT_VOICE_OVER_NET_PUSH_TO_TALK,
+                                 &IDS_USRACT_NETWORK_STATS,
+                                 &IDS_USRACT_NETWORK_PLAYERS,
+                                 &IDS_USRACT_SELECT_ALL,
+                                 &IDS_USRACT_TURBO,
+                                 &IDS_USRACT_WALK,
+                                 &IDS_USRACT_TURN,
+                                 &IDS_USRACT_ACCELERATE,
+                                 &IDS_USRACT_RUDDER,
+                                 &IDS_USRACT_THRUST,
+                                 &IDS_USRACT_AIM_UP,
+                                 &IDS_USRACT_AIM_DOWN,
+                                 &IDS_USRACT_AIM_LEFT,
+                                 &IDS_USRACT_AIM_RIGHT,
+                                 &IDS_USRACT_MAP_ZOOM_IN,
+                                 &IDS_USRACT_MAP_ZOOM_OUT,
+                                 &IDS_USRACT_CHEAT_ENTRY};
+    static_assert(std::size(texts) == UAN, "There must be exactly one text per UserAction (UAN)");
+    static std::vector<UserActionDesc> descs = []
+    {
+        std::vector<UserActionDesc> descs;
+        descs.reserve(UAN);
+        for (int i = 0; i < UAN; i++)
+        {
+            const prs_action action = prs_action_info(i);
+            UserActionDesc& desc = descs.emplace_back(action.is_axis, action.name, *texts[i], -1);
+            for (size_t j = 0; j < action.count; j++)
+                desc.keys.Add(static_cast<int>(action.codes[j]));
+            desc.keys.Compact();
+        }
+        return descs;
+    }();
+    return descs.data();
+#else
     static UserActionDesc userActionDesc[] = {
         UserActionDesc("MoveForward", IDS_USRACT_MOVE_FORWARD, SDL_SCANCODE_W, SDL_SCANCODE_UP, -1),
         UserActionDesc("MoveBack", IDS_USRACT_MOVE_BACK, SDL_SCANCODE_S, SDL_SCANCODE_DOWN, -1),
@@ -1281,6 +1587,7 @@ UserActionDesc* InputSubsystem::GetUserActionDesc()
     static_assert(std::size(userActionDesc) == UAN,
                   "UserActionDesc table must have exactly one entry per UserAction (UAN)");
     return userActionDesc;
+#endif
 }
 
 bool InputSubsystem::IsReverseMouse() const
@@ -1399,6 +1706,12 @@ void InputSubsystem::SetSyntheticStickPov(int i, bool value)
 }
 void InputSubsystem::SetSyntheticLeftStick(float x, float y)
 {
+#if POSEIDON_USE_RUST
+    const prs_gamepad pad = Rust::Lend(GInput.gamepad);
+    prs_gamepad_set_left_stick(&pad, &x, &y, Glob.uiTime.toInt());
+    syntheticLeftStickX_ = x;
+    syntheticLeftStickY_ = y;
+#else
     syntheticLeftStickX_ = std::clamp(x, -1.0f, 1.0f);
     syntheticLeftStickY_ = std::clamp(y, -1.0f, 1.0f);
 
@@ -1413,6 +1726,7 @@ void InputSubsystem::SetSyntheticLeftStick(float x, float y)
             GInput.gamepad.jAxisBigLastActive[i] = Glob.uiTime;
         }
     }
+#endif
 }
 bool InputSubsystem::ConsumeSyntheticStickButton(int i)
 {
@@ -1438,12 +1752,17 @@ bool InputSubsystem::GetSyntheticLeftStick(float& x, float& y) const
 }
 bool InputSubsystem::ConsumeAxisBigActive(int i)
 {
+#if POSEIDON_USE_RUST
+    const prs_gamepad pad = Rust::Lend(GInput.gamepad);
+    return prs_gamepad_take_big_step(&pad, i, Glob.uiTime.toInt());
+#else
     if (GInput.gamepad.jAxisBigLastActive[i] > Glob.uiTime - 0.2)
     {
         GInput.gamepad.jAxisBigLastActive[i] = UITIME_MIN;
         return true;
     }
     return false;
+#endif
 }
 
 #if _ENABLE_CHEATS

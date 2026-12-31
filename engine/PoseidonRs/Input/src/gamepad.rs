@@ -73,13 +73,31 @@ impl Gamepad<'_> {
     }
 
     /// Like [`note_step`](Self::note_step), for larger movements.
-    pub fn note_big_step(&mut self, i: usize, now: UiTime) {
+    pub(crate) fn note_big_step(&mut self, i: usize, now: UiTime) {
         let axis = hundredths(self.axes[i]);
         if axis.wrapping_sub(self.big_last[i]).wrapping_abs() > AXIS_BIG_STEP {
             self.big_last[i] = axis;
             self.big_last_active[i] = now;
         }
     }
+
+    /// `SetSyntheticLeftStick`: puts the left stick somewhere, for tests. Returns where.
+    pub fn set_left_stick(&mut self, x: f32, y: f32, now: UiTime) -> (f32, f32) {
+        for (i, position) in [x, y].into_iter().enumerate() {
+            self.axes[i] = position.clamp(-1.0, 1.0);
+            self.note_big_step(i, now);
+        }
+        (self.axes[0], self.axes[1])
+    }
+}
+
+/// `ConsumeAxisBigActive`: whether an axis moved far in the last 0.2 s. Says so only once.
+pub fn take_big_step(last_active: &mut UiTime, now: UiTime) -> bool {
+    let recent = *last_active > now.before(0.2);
+    if recent {
+        *last_active = UiTime::MIN;
+    }
+    recent
 }
 
 /// DIVERGENCE: undefined in C++ for a value that is not a number, which is 0 here.
@@ -132,5 +150,20 @@ impl GamepadState {
             big_last: &mut self.big_last,
             big_last_active: &mut self.big_last_active,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_big_step_counts_once() {
+        let mut state = GamepadState::default();
+        assert_eq!(state.view().set_left_stick(-2.0, 0.8, UiTime(1000)), (-1.0, 0.8));
+        assert_eq!((state.big_last[0], state.big_last[1]), (-100, 0));
+        let mut take = |axis: usize, now| take_big_step(&mut state.big_last_active[axis], now);
+        assert!(!take(1, UiTime(1000)) && !take(0, UiTime(1200)));
+        assert!(take(0, UiTime(1199)) && !take(0, UiTime(1199)));
     }
 }

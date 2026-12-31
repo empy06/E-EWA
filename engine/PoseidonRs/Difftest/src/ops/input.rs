@@ -9,6 +9,7 @@ use super::{no_setup, Op};
 use crate::dump::Dump;
 use crate::mutate::Rng;
 
+mod actions;
 mod devices;
 mod pad;
 
@@ -17,6 +18,8 @@ pub const OPS: &[Op] = &[
     op("input_mouse", devices::mouse),
     op("input_small", devices::small),
     op("input_pad", pad::pad),
+    op("input_actions", actions::actions),
+    op("input_bindings", actions::bindings),
 ];
 
 const fn op(name: &'static str, run: fn(&Path, &[u8], &mut Dump)) -> Op {

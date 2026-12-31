@@ -280,12 +280,8 @@ pub fn pad(_: &Path, data: &[u8], out: &mut Dump) {
             }
             9 => {
                 let mut position = || if script.flag() { script.unit() } else { 0.0 };
-                let position = (position(), position());
-                game.synthetic = (position.0.clamp(-1.0, 1.0), position.1.clamp(-1.0, 1.0));
-                (game.pad.axes[0], game.pad.axes[1]) = game.synthetic;
-                for axis in 0..2 {
-                    game.pad.view().note_big_step(axis, game.now);
-                }
+                let (x, y) = (position(), position());
+                game.synthetic = game.pad.view().set_left_stick(x, y, game.now);
             }
             10 => {
                 world.enabled = script.below(8) != 0;

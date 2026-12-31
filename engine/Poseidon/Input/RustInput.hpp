@@ -9,6 +9,7 @@
 
 #include <Poseidon/Input/ControllerUiScene.hpp>
 #include <Poseidon/Input/GamepadState.hpp>
+#include <Poseidon/Input/InputProfile.hpp>
 #include <Poseidon/Input/MouseState.hpp>
 
 namespace Poseidon::Rust
@@ -20,6 +21,9 @@ static_assert(sizeof(prs_motion) == 48 && sizeof(prs_mouse_settings) == 48);
 static_assert(sizeof(prs_cursor) == 20 && sizeof(prs_bounds) == 16);
 static_assert(sizeof(prs_pad_settings) == 16 && sizeof(prs_pad_reading) == 28 && sizeof(prs_pad_outcome) == 3);
 static_assert(sizeof(prs_rumble_effect) == 20 && sizeof(prs_scene) == 24 && sizeof(prs_ui_key) == 8);
+static_assert(sizeof(prs_binding) == 16 && sizeof(prs_movement) == 48);
+static_assert(sizeof(prs_activity) == 36 && sizeof(prs_active) == 6);
+static_assert(UAN == PRS_ACTIONS && sizeof(UserAction) == sizeof(int32_t));
 
 // The same values under another name.
 template <class To, class From>
@@ -56,6 +60,19 @@ inline prs_scene Lend(const ControllerUiScene& scene)
             scene.sceneCapabilities,          scene.menuFallbackAllowed,
             scene.consumesLeftStick,          scene.consumesRightStick,
             scene.consumesConfirmAsPointer};
+}
+
+inline prs_bindings Lend(const std::vector<InputBinding>& bindings)
+{
+    return {Same<const prs_binding>(bindings.data()), bindings.size()};
+}
+
+// For keyboard and mouse.
+inline std::vector<InputBinding> DefaultBindings(UserAction action)
+{
+    std::vector<InputBinding> bindings(prs_action_defaults(action, nullptr, 0));
+    prs_action_defaults(action, Same<prs_binding>(bindings.data()), bindings.size());
+    return bindings;
 }
 
 } // namespace Poseidon::Rust

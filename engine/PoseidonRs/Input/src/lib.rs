@@ -5,6 +5,10 @@
 //! directly. The types with a lifetime here ([`Keyboard`], [`Mouse`], [`Gamepad`]) borrow it for
 //! one call. Calls to SDL and to the world stay in C++, which passes in what they answered.
 
+pub mod action;
+pub mod activity;
+pub mod binding;
+pub mod category;
 pub mod combo;
 pub mod controller;
 pub mod curve;
@@ -12,11 +16,13 @@ pub mod gamepad;
 pub mod keyboard;
 pub mod menu;
 pub mod mouse;
+pub mod query;
 pub mod queue;
 pub mod rumble;
 pub mod scene;
 pub mod time;
 
+pub use action::{Action, ACTIONS};
 pub use gamepad::Gamepad;
 pub use keyboard::Keyboard;
 pub use mouse::Mouse;

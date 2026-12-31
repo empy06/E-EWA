@@ -3,22 +3,27 @@
 //! The arrays belong to C++. Structs of pointers, such as [`Keys`], lend them to Rust for one
 //! call. Structs that have no pointers are the types of `poseidon-input` themselves.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 use std::mem::size_of;
+use std::ptr;
 
+use poseidon_input::activity::{Active, Activity};
+use poseidon_input::binding::{Binding, Profile};
+use poseidon_input::category::{shown_for_gamepad, shown_for_keyboard, Category, Context};
 use poseidon_input::combo::{ComboDetector, ComboState};
 use poseidon_input::controller::{Controller, PadFrame, PadOutcome, PadReading};
 use poseidon_input::curve::{CurveType, ResponseCurve};
-use poseidon_input::gamepad::{Gamepad, PadSettings};
+use poseidon_input::gamepad::{self, Gamepad, PadSettings};
 use poseidon_input::keyboard::{CheatEntry, KeyEvent, Keyboard};
 use poseidon_input::menu::UiAction;
 use poseidon_input::mouse::{
     self, Bounds, ButtonEvent, Cursor, Motion, Mouse, MouseFrame, Settings,
 };
+use poseidon_input::query::{self, Devices, Done, Movement};
 use poseidon_input::queue::{self, Intent, Route, UiKey, UiQueue};
 use poseidon_input::rumble::{RumbleEffect, RumbleManager};
 use poseidon_input::scene::Scene;
-use poseidon_input::UiTime;
+use poseidon_input::{Action, UiTime, ACTIONS};
 
 use crate::{bytes, Reply, WriteFn};
 
@@ -36,6 +41,10 @@ const _: () = {
     assert!(size_of::<RumbleEffect>() == 20);
     assert!(size_of::<Scene>() == 24);
     assert!(size_of::<UiKey>() == 8);
+    assert!(size_of::<Binding>() == 16);
+    assert!(size_of::<Movement>() == 48);
+    assert!(size_of::<Activity>() == 36);
+    assert!(size_of::<Active>() == 6);
 };
 
 /// # Safety
@@ -486,4 +495,356 @@ pub extern "C" fn prs_rumble_evaluate(
     let mut manager = RumbleManager { engine, effect: *effect };
     (*left, *right) = manager.evaluate(delta);
     *effect = manager.effect;
+}
+
+/// `prs_devices`.
+#[repr(C)]
+pub struct CDevices {
+    keys: *mut f32,
+    key_edges: *mut bool,
+    key_double_edges: *mut bool,
+    key_double_held: *mut bool,
+    mouse: *mut f32,
+    mouse_edges: *mut bool,
+    mouse_double_edges: *mut bool,
+    mouse_double_held: *mut bool,
+    buttons: *mut f32,
+    button_edges: *mut bool,
+    axes: *mut f32,
+    pov: *mut bool,
+    pov_edges: *mut bool,
+    focus_lost: i32,
+    typing_cheat: bool,
+}
+
+impl CDevices {
+    /// # Safety
+    /// As for [`array`], for all pointers.
+    unsafe fn view<'a>(&self) -> Devices<'a> {
+        // SAFETY: promised by the caller.
+        unsafe {
+            Devices {
+                keys: array(self.keys),
+                key_edges: array(self.key_edges),
+                key_double_edges: array(self.key_double_edges),
+                key_double_held: array(self.key_double_held),
+                mouse: array(self.mouse),
+                mouse_edges: array(self.mouse_edges),
+                mouse_double_edges: array(self.mouse_double_edges),
+                mouse_double_held: array(self.mouse_double_held),
+                buttons: array(self.buttons),
+                button_edges: array(self.button_edges),
+                axes: array(self.axes),
+                pov: array(self.pov),
+                pov_edges: array(self.pov_edges),
+                focus_lost: self.focus_lost,
+                typing_cheat: self.typing_cheat,
+            }
+        }
+    }
+}
+
+/// `prs_bindings`.
+#[repr(C)]
+pub struct Bindings {
+    data: *const Binding,
+    count: usize,
+}
+
+/// `prs_profile`.
+#[repr(C)]
+pub struct CProfile {
+    actions: [Bindings; ACTIONS],
+}
+
+impl Bindings {
+    /// # Safety
+    /// As for [`slice`].
+    unsafe fn view<'a>(&self) -> &'a [Binding] {
+        // SAFETY: promised by the caller.
+        unsafe { slice(self.data, self.count) }
+    }
+}
+
+impl CProfile {
+    /// # Safety
+    /// As for [`slice`], for all lists.
+    unsafe fn view<'a>(&self) -> Profile<'a> {
+        // SAFETY: promised by the caller.
+        Profile(std::array::from_fn(|i| unsafe { self.actions[i].view() }))
+    }
+}
+
+/// # Safety
+/// The pointers in `devices` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_input_key(devices: &CDevices, code: u32, check_focus: bool) -> f32 {
+    // SAFETY: promised by the caller.
+    unsafe { devices.view() }.key(code, check_focus)
+}
+
+/// # Safety
+/// The pointers in `devices` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_input_key_edge(
+    devices: &CDevices,
+    code: u32,
+    reset: bool,
+    check_focus: bool,
+) -> bool {
+    // SAFETY: promised by the caller.
+    unsafe { devices.view() }.key_edge(code, reset, check_focus)
+}
+
+/// # Safety
+/// The pointers in `devices` and `bindings` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_input_action(
+    devices: &CDevices,
+    bindings: Bindings,
+    action: i32,
+    check_focus: bool,
+) -> f32 {
+    // SAFETY: promised by the caller.
+    let (devices, bindings) = unsafe { (devices.view(), bindings.view()) };
+    let action = Action::from_number(action);
+    action.map_or(0.0, |action| devices.action(bindings, action, check_focus))
+}
+
+/// # Safety
+/// The pointers in `devices` and `bindings` must be valid, and `context_done` and `done` point to
+/// a flag for each action.
+#[no_mangle]
+pub unsafe extern "C" fn prs_input_action_edge(
+    devices: &CDevices,
+    bindings: Bindings,
+    action: i32,
+    context_done: *mut bool,
+    done: *mut bool,
+    reset: bool,
+    check_focus: bool,
+) -> bool {
+    // DIVERGENCE: C++ would look for the flags of an unknown action behind the arrays. Here it
+    // never happens.
+    let Some(action) = Action::from_number(action) else { return false };
+    // SAFETY: promised by the caller.
+    let (devices, bindings, done) =
+        unsafe { (devices.view(), bindings.view(), done_flags(context_done, done, action)) };
+    devices.action_edge(bindings, done, reset, check_focus)
+}
+
+/// # Safety
+/// As for [`array`], with a flag for each action.
+unsafe fn done_flags<'a>(context: *mut bool, any: *mut bool, action: Action) -> Done<'a> {
+    // SAFETY: promised by the caller.
+    let (context, any) = unsafe { (array::<_, ACTIONS>(context), array::<_, ACTIONS>(any)) };
+    Done { context: &mut context[action as usize], any: &mut any[action as usize] }
+}
+
+/// The value of one of [`Devices`]' functions that take the whole profile, by its number.
+///
+/// # Safety
+/// The pointers in `devices` and `profile` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_input_drive(
+    devices: &CDevices,
+    profile: &CProfile,
+    which: i32,
+) -> f32 {
+    // SAFETY: promised by the caller.
+    let (devices, profile) = unsafe { (devices.view(), profile.view()) };
+    match which {
+        0 => devices.forward(&profile),
+        1 => devices.fast_forward(&profile),
+        2 => devices.stick_forward(&profile),
+        3 => devices.stick_left(&profile),
+        _ => 0.0,
+    }
+}
+
+/// # Safety
+/// The pointers in `devices` and `profile` must be valid, and `context_done` and `done` point to
+/// a flag for each action.
+#[no_mangle]
+pub unsafe extern "C" fn prs_input_movement(
+    devices: &CDevices,
+    profile: &CProfile,
+    context_done: *mut bool,
+    done: *mut bool,
+    cursor: &mut Cursor,
+    movement: &mut Movement,
+) {
+    // SAFETY: promised by the caller.
+    let (devices, profile, toggle) = unsafe {
+        let toggle = done_flags(context_done, done, Action::LookAroundToggle);
+        (devices.view(), profile.view(), toggle)
+    };
+    movement.update(&devices, &profile, toggle, cursor);
+}
+
+/// # Safety
+/// `bindings` and the `PRS_PAD_AXES` elements of `last_active` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_input_on_recent_axis(
+    bindings: Bindings,
+    last_active: *mut UiTime,
+    now: UiTime,
+) -> bool {
+    // SAFETY: promised by the caller.
+    let (bindings, last_active) = unsafe { (bindings.view(), array(last_active)) };
+    query::on_recent_axis(bindings, last_active, now)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_activity_active(activity: &Activity, now: UiTime) -> Active {
+    activity.active(now)
+}
+
+/// # Safety
+/// The pointers in `pad` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_activity_forget(activity: &mut Activity, pad: &Pad, now: UiTime) {
+    // SAFETY: promised by the caller.
+    let pad = unsafe { pad.view() };
+    activity.forget(now, [pad.last_active, pad.big_last_active]);
+}
+
+/// # Safety
+/// The pointers in `pad` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gamepad_set_left_stick(
+    pad: &Pad,
+    x: &mut f32,
+    y: &mut f32,
+    now: UiTime,
+) {
+    // SAFETY: promised by the caller.
+    (*x, *y) = unsafe { pad.view() }.set_left_stick(*x, *y, now);
+}
+
+/// # Safety
+/// The pointers in `pad` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gamepad_take_big_step(pad: &Pad, axis: i32, now: UiTime) -> bool {
+    // SAFETY: promised by the caller.
+    let pad = unsafe { pad.view() };
+    // DIVERGENCE: C++ would look behind the array for an unknown axis. Here it never moves.
+    let axis = usize::try_from(axis).ok().and_then(|axis| pad.big_last_active.get_mut(axis));
+    axis.is_some_and(|axis| gamepad::take_big_step(axis, now))
+}
+
+/// Index of a binding in a list, or -1. Compares only the code if `code_only`.
+///
+/// # Safety
+/// `bindings` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_bindings_find(
+    bindings: Bindings,
+    binding: &Binding,
+    code_only: bool,
+) -> i32 {
+    // SAFETY: promised by the caller.
+    let mut bindings = unsafe { bindings.view() }.iter();
+    bindings
+        .position(|other| if code_only { other.code == binding.code } else { other == binding })
+        .map_or(-1, |i| i as i32)
+}
+
+/// Returns the number of the action, or that of UAN. `except_action` can be UAN too, and
+/// `except_slot` negative for all slots.
+///
+/// # Safety
+/// The lists in `profile` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_bindings_conflict(
+    profile: &CProfile,
+    code: i32,
+    modifier: i32,
+    except_action: i32,
+    except_slot: i32,
+) -> i32 {
+    // SAFETY: promised by the caller.
+    let profile = unsafe { profile.view() };
+    let except = Action::from_number(except_action)
+        .map(|action| (action, usize::try_from(except_slot).ok()));
+    let conflict =
+        u32::try_from(code).ok().and_then(|code| profile.conflict(code, modifier as u32, except));
+    conflict.map_or(ACTIONS as i32, |action| action as i32)
+}
+
+/// `prs_action`.
+#[repr(C)]
+pub struct ActionInfo {
+    name: *const c_char,
+    is_axis: bool,
+    codes: *const u32,
+    count: usize,
+}
+
+/// All zero for an unknown action.
+#[no_mangle]
+pub extern "C" fn prs_action_info(action: i32) -> ActionInfo {
+    let Some(action) = Action::from_number(action) else {
+        return ActionInfo { name: ptr::null(), is_axis: false, codes: ptr::null(), count: 0 };
+    };
+    let codes = action.codes();
+    ActionInfo {
+        name: action.name().as_ptr(),
+        is_axis: action.is_axis(),
+        codes: codes.as_ptr(),
+        count: codes.len(),
+    }
+}
+
+/// Returns -1 for none.
+#[no_mangle]
+pub extern "C" fn prs_action_default_modifier(action: i32, code: i32) -> i32 {
+    let modifier = Action::from_number(action).and_then(|a| a.default_modifier(code as u32));
+    modifier.map_or(-1, |modifier| modifier as i32)
+}
+
+/// Writes at most `capacity` bindings, and returns how many there are.
+///
+/// # Safety
+/// `bindings` must be writable for `capacity` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_action_defaults(
+    action: i32,
+    bindings: *mut Binding,
+    capacity: usize,
+) -> usize {
+    let Some(action) = Action::from_number(action) else { return 0 };
+    for (i, binding) in action.defaults().take(capacity).enumerate() {
+        // SAFETY: `i` is below `capacity`, for which the caller promises that it is writable.
+        unsafe { bindings.add(i).write(binding) };
+    }
+    action.defaults().count()
+}
+
+/// The numbers of the actions of a category; like those on foot for an unknown one.
+#[no_mangle]
+pub extern "C" fn prs_category_actions(category: i32, count: &mut usize) -> *const Action {
+    let actions = Category::from_number(category).unwrap_or(Category::OnFoot).actions();
+    *count = actions.len();
+    actions.as_ptr()
+}
+
+/// The numbers of the contexts of a category; like those on foot for an unknown one.
+#[no_mangle]
+pub extern "C" fn prs_category_contexts(category: i32, count: &mut usize) -> *const Context {
+    let contexts = Category::from_number(category).unwrap_or(Category::OnFoot).contexts();
+    *count = contexts.len();
+    contexts.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn prs_category_name(category: i32) -> *const c_char {
+    Category::from_number(category).map_or(c"", Category::name).as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn prs_action_shown(action: i32, category: i32, gamepad: bool) -> bool {
+    let shown = if gamepad { shown_for_gamepad } else { shown_for_keyboard };
+    let category = Category::from_number(category);
+    !Action::from_number(action).is_some_and(|action| !shown(action, category))
 }
