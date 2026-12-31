@@ -818,6 +818,16 @@ void NotePicture(SDL_Window* window)
         Poseidon::PNGWriter::WriteRGBA(name.c_str(), width, height, pixels.data());
     }
 }
+
+// Mesa's answer about free memory is not the same in every run. Here it is what the script wants.
+PFNGLGETINTEGERVPROC realGetIntegerv = nullptr;
+void GLAD_API_PTR GetIntegervRepeatable(GLenum name, GLint* values)
+{
+    if (name == 0x9048 || name == 0x87FC) // of GL_NVX_gpu_memory_info and GL_ATI_meminfo
+        std::copy_n(Fake().memoryInfo, name == 0x9048 ? 1 : 4, values);
+    else
+        realGetIntegerv(name, values);
+}
 } // namespace
 
 bool FakeGL::IsReal()
@@ -857,7 +867,13 @@ extern "C"
     SDL_FunctionPointer __wrap_SDL_GL_GetProcAddress(const char* name)
     {
         if (FakeGL::IsReal())
-            return __real_SDL_GL_GetProcAddress(name);
+        {
+            const SDL_FunctionPointer real = __real_SDL_GL_GetProcAddress(name);
+            if (strcmp(name, "glGetIntegerv") != 0)
+                return real;
+            realGetIntegerv = reinterpret_cast<PFNGLGETINTEGERVPROC>(real);
+            return reinterpret_cast<SDL_FunctionPointer>(GetIntegervRepeatable);
+        }
         const auto found = Functions().find(name);
         return found == Functions().end() ? nullptr : found->second;
     }
