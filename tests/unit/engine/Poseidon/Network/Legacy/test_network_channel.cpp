@@ -12,7 +12,11 @@
 
 // Network module requires its own PCH structure
 #include <Poseidon/Network/Legacy/netpch.hpp>
+#include <Poseidon/Network/Legacy/NetChannel.hpp>
 #include <Poseidon/Network/Legacy/PeerFactory.hpp>
+
+#include <algorithm>
+#include <vector>
 
 // Network Module Testing - Batch 3: NetChannel Basics (HAPPY PATH ONLY)
 // Tests for NetChannelBasic class - happy path scenarios only
@@ -112,6 +116,174 @@ TEST_CASE("NetChannel - Close Without Open", "[network][channel][lifecycle]")
 
 // NOTE: Removed getPool() and getPeer() tests as they can cause
 // crashes due to NetPool lifetime management issues in test environment
+
+// Limits for incoming messages, without any peer or socket.
+namespace
+{
+using namespace Poseidon::Foundation;
+
+class IncomingChannel : public NetChannelBasic
+{
+  public:
+    IncomingChannel() : NetChannelBasic(false)
+    {
+        opened = true;
+        setProcessRoutine(Take, this);
+    }
+
+    void Give(unsigned flags, MsgSerial serial, MsgSerial predecessor = 0, unsigned size = 0)
+    {
+        std::vector<unsigned64> packet((MSG_HEADER_LEN + size + 7) / 8);
+        auto* header = reinterpret_cast<MsgHeader*>(packet.data());
+        header->length = MSG_HEADER_LEN + size;
+        header->flags = static_cast<unsigned16>(flags);
+        header->serial = serial;
+        header->ackOrigin = MSG_SERIAL_NULL + 1;
+        header->c.control2 = predecessor;
+        struct sockaddr_in from = {};
+        processData(header, from);
+    }
+
+    void StartAt(MsgSerial number) { inputMax = inputMin = ackMaskMin = number; }
+
+    bool Has(MsgSerial number) { return received(number); }
+    unsigned Waiting() const { return deferredSize; }
+
+    unsigned Answers()
+    {
+        unsigned count = 0;
+        for (NetMessage* message = urgentToSend; message; message = message->next)
+        {
+            count++;
+        }
+        return count;
+    }
+
+    std::vector<MsgSerial> taken;
+
+  private:
+    static NetStatus Take(NetMessage* message, NetStatus, void* channel)
+    {
+        static_cast<IncomingChannel*>(channel)->taken.push_back(message->getSerial());
+        return nsNoMoreCallbacks;
+    }
+};
+
+constexpr unsigned Ordered = MSG_VIM_FLAG | MSG_ORDERED_FLAG;
+} // namespace
+
+TEST_CASE("NetChannel - High serial numbers are refused", "[network][channel][limits]")
+{
+    const MsgSerial last = NetChannelBasic::MAX_SERIAL;
+    Ref<IncomingChannel> channel = new IncomingChannel;
+    const MsgSerial step = NetChannelBasic::par.maxChannelBitMask;
+    channel->StartAt(last - 4 * step);
+    for (MsgSerial serial = last - 3 * step; serial < last; serial += step)
+    {
+        channel->Give(MSG_VIM_FLAG, serial);
+        REQUIRE(channel->Has(serial));
+    }
+    channel->taken.clear();
+
+    channel->Give(MSG_VIM_FLAG, last - 1);
+    for (const MsgSerial serial : {last + 1, 0x7fffffffu, 0x80000000u, 0xffffffffu})
+    {
+        channel->Give(MSG_VIM_FLAG, serial);
+        channel->Give(0, serial);
+    }
+    channel->Give(MSG_VIM_FLAG, last);
+    REQUIRE(channel->taken == std::vector<MsgSerial>{last - 1, last});
+    REQUIRE(channel->Has(last));
+    REQUIRE_FALSE(channel->Has(last + 1));
+    channel->close();
+}
+
+TEST_CASE("NetChannel - Order of messages that waited", "[network][channel][limits]")
+{
+    Ref<IncomingChannel> channel = new IncomingChannel;
+    // 2, 3 and 4 wait for 1; 5 and 6 for 3; 7 for 5; 8 for 2.
+    channel->Give(Ordered, 2, 1);
+    channel->Give(Ordered, 3, 1);
+    channel->Give(Ordered, 4, 1);
+    channel->Give(Ordered, 5, 3);
+    channel->Give(Ordered, 6, 3, 10);
+    channel->Give(Ordered, 7, 5);
+    channel->Give(Ordered, 8, 2);
+    REQUIRE(channel->taken.empty());
+    REQUIRE(channel->Waiting() == 7 * NetChannelBasic::DEFERRED_COST + 10);
+
+    channel->Give(MSG_VIM_FLAG, 1);
+    REQUIRE(channel->taken == std::vector<MsgSerial>{1, 4, 3, 6, 5, 7, 2, 8});
+    REQUIRE(channel->Waiting() == 0);
+    channel->close();
+}
+
+TEST_CASE("NetChannel - Many messages wait for each other", "[network][channel][limits]")
+{
+    constexpr MsgSerial last = 30000;
+    Ref<IncomingChannel> channel = new IncomingChannel;
+    for (MsgSerial serial = 2; serial <= last; serial++)
+    {
+        channel->Give(Ordered, serial, serial - 1);
+    }
+    REQUIRE(channel->taken.empty());
+
+    channel->Give(MSG_VIM_FLAG, 1);
+    REQUIRE(channel->taken.size() == last);
+    REQUIRE(std::is_sorted(channel->taken.begin(), channel->taken.end()));
+    REQUIRE(channel->Waiting() == 0);
+    channel->close();
+}
+
+TEST_CASE("NetChannel - Waiting messages have a limit", "[network][channel][limits]")
+{
+    constexpr unsigned size = 1300;
+    constexpr MsgSerial fit = NetChannelBasic::MAX_DEFERRED / (size + NetChannelBasic::DEFERRED_COST);
+    Ref<IncomingChannel> channel = new IncomingChannel;
+    for (MsgSerial serial = 2; serial < fit + 100; serial++)
+    {
+        channel->Give(Ordered, serial, 1, size);
+    }
+    REQUIRE(channel->Waiting() == fit * (size + NetChannelBasic::DEFERRED_COST));
+    // The others count as not received, so that they are sent again.
+    REQUIRE(channel->Has(fit + 1));
+    REQUIRE_FALSE(channel->Has(fit + 2));
+
+    SECTION("There is room again after they were delivered")
+    {
+        channel->Give(MSG_VIM_FLAG, 1);
+        REQUIRE(channel->taken.size() == fit + 1);
+        REQUIRE(channel->Waiting() == 0);
+        channel->Give(Ordered, fit + 2, 1, size);
+        REQUIRE(channel->taken.back() == fit + 2);
+    }
+    SECTION("Messages that need not wait are still taken")
+    {
+        channel->Give(MSG_VIM_FLAG, fit + 200, 0, size);
+        channel->Give(Ordered, fit + 201, fit + 200, size);
+        REQUIRE(channel->taken == std::vector<MsgSerial>{fit + 200, fit + 201});
+    }
+    channel->close();
+    REQUIRE(channel->Waiting() == 0);
+}
+
+TEST_CASE("NetChannel - Answers to pings have a limit", "[network][channel][limits]")
+{
+    constexpr unsigned most = NetChannelBasic::MAX_ANSWERS;
+    Ref<IncomingChannel> channel = new IncomingChannel;
+    for (MsgSerial serial = 1; serial <= most + 100; serial++)
+    {
+        channel->Give(MSG_INSTANT_FLAG, serial);
+        if (serial == 10)
+        {
+            REQUIRE(channel->Answers() == 10);
+        }
+    }
+    REQUIRE(channel->Answers() == most);
+    REQUIRE(channel->taken.size() == most + 100);
+    channel->close();
+    REQUIRE(channel->Answers() == 0);
+}
 
 // Summary: Batch 3 Complete (Happy Path Only - Minimal Viable Tests)
 //
