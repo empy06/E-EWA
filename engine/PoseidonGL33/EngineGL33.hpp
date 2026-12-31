@@ -406,7 +406,9 @@ class EngineGL33 : public Engine
     // _alphaToCoverageCfg: the GraphicsConfig knob.  _a2cBound caches the
     // GL_SAMPLE_ALPHA_TO_COVERAGE enable so ApplyPipeline doesn't reissue it
     // per draw.
+#if !POSEIDON_USE_RUST
     bool _msaaActive = false;
+#endif
     bool _alphaToCoverageCfg = true;
     bool _a2cBound = false;
     bool _debugFlatColor = false;
@@ -416,6 +418,13 @@ class EngineGL33 : public Engine
     // 8x while keeping VRAM sane); _ssaaResolveFbo is the same-size
     // single-sample stage the MSAA resolve lands in before the downsample
     // blit to the window.
+#if POSEIDON_USE_RUST
+    // All of it is in Rust, and new for every engine.
+    struct FrameTarget
+    {
+        FrameTarget();
+    } _frameTarget;
+#else
     float _renderScale = 1.0f;
     float _pendingRenderScale = 1.0f;
     int _msaaSamples = 0;
@@ -429,6 +438,7 @@ class EngineGL33 : public Engine
     int _ssaaH = 0;
 
     bool SSAAActive() const { return _ssaaFbo != 0; }
+#endif
     // Pixel size of the current render target: the scaled offscreen target
     // when SSAA is active, else the window.  Every glViewport/glScissor that
     // addresses the frame target derives from this.
@@ -814,7 +824,11 @@ class EngineGL33 : public Engine
     // MSAA alpha-to-coverage (config knob; effective only when the default
     // framebuffer actually got MSAA samples — see _msaaActive).
     void SetAlphaToCoverage(bool enable) override { _alphaToCoverageCfg = enable; }
+#if POSEIDON_USE_RUST
+    bool GetAlphaToCoverage() const override;
+#else
     bool GetAlphaToCoverage() const override { return _alphaToCoverageCfg && _msaaActive; }
+#endif
 
     // Diagnostic flat shading: object draws output solid red (alpha-test
     // silhouette + cutouts preserved) so a shading/texture highlight can be told
@@ -830,10 +844,17 @@ class EngineGL33 : public Engine
     // offscreen multisampled target at scale x window size receives the whole
     // frame (3D + HUD), resolved + downsampled to the window before swap and
     // before any framebuffer readback.
+#if POSEIDON_USE_RUST
+    void SetRenderScale(float scale) override;
+    float GetRenderScale() const override;
+    void SetMsaaSamples(int samples) override;
+    int GetMsaaSamples() const override;
+#else
     void SetRenderScale(float scale) override;
     float GetRenderScale() const override { return _renderScale; }
     void SetMsaaSamples(int samples) override;
     int GetMsaaSamples() const override { return _msaaSamples; }
+#endif
     bool HasWBuffer() const override { return false; }
 
     bool IsWBuffer() const override { return false; }

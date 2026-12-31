@@ -858,4 +858,31 @@ impl Gl for OpenGl {
     fn has_clip_control(&self) -> bool {
         has!(self.clip_control)
     }
+
+    // Buffers, render targets and shadow maps.
+
+    fn buffer_floats(&self, target: u32, data: &[f32], usage: u32) {
+        let size = size_of_val(data) as isize;
+        call!(self.buffer_data(target, size, data.as_ptr().cast(), usage));
+    }
+    fn map_buffer(&self, target: u32, size: usize, write: &mut dyn FnMut(&mut [u8])) -> bool {
+        Self::fill(call!(self.map_buffer(target, names::WRITE_ONLY)), size, write)
+    }
+    fn read_depth(&self, [width, height]: [i32; 2], depths: &mut [f32]) {
+        check_depths(&[width, height], depths);
+        let (format, kind) = (names::DEPTH_COMPONENT, names::FLOAT);
+        let depths = depths.as_mut_ptr().cast();
+        call!(self.read_pixels(0, 0, width, height, format, kind, depths));
+    }
+    fn get_depths(&self, target: u32, size: [i32; 3], depths: &mut [f32]) {
+        check_depths(&size, depths);
+        let (format, kind) = (names::DEPTH_COMPONENT, names::FLOAT);
+        call!(self.get_tex_image(target, 0, format, kind, depths.as_mut_ptr().cast()));
+    }
+}
+
+/// Panics if OpenGL would write past the end.
+fn check_depths(size: &[i32], depths: &[f32]) {
+    let needed: usize = size.iter().map(|&size| size.max(0) as usize).product();
+    assert!(needed <= depths.len(), "{needed} depths do not fit into {}", depths.len());
 }

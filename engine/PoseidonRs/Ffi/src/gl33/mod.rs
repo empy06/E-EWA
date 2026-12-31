@@ -1,9 +1,11 @@
 //! C interface of the OpenGL backend, `poseidon_render::gl`; declared in `include/PoseidonRs/GL33.h`.
 
+mod buffer;
 mod opengl;
 
 use poseidon_render::gl::{Backend, BindCounts, Device, Level};
 
+pub use buffer::*;
 use opengl::OpenGl;
 
 type Log = extern "C" fn(level: Level, text: *const u8, size: usize);

@@ -330,9 +330,9 @@ void Probe(Engine& engine, Script& script, Dump& out)
     const std::vector<float> projection = SomeNumbers(script, 16), points = SomeNumbers(script, 3 * count + 1);
     std::vector<float> depth(resolution * resolution, 1.0f);
     const int missing = script.Choice(12);
-    out.Int("probed", engine.ShadowDepthProbe(missing == 1 ? nullptr : projection.data(),
-                                              missing == 2 ? nullptr : points.data(), count, resolution,
-                                              missing == 3 ? nullptr : depth.data()));
+    out.Int("probed",
+            engine.ShadowDepthProbe(missing == 1 ? nullptr : projection.data(), missing == 2 ? nullptr : points.data(),
+                                    count, resolution, missing == 3 ? nullptr : depth.data()));
     out.Blob("depth", depth.data(), depth.size() * 4);
 }
 
@@ -361,7 +361,8 @@ ORACLE_OP(gl33_buffer_shadow)
     std::filesystem::remove(path);
 
     Ref<Shape> shape = SomeShape(script);
-    const auto fail = [&] {
+    const auto fail = [&]
+    {
         const int what = script.Choice(3);
         SomeFailure(script, what == 0 ? gl.failShaderIn : what == 1 ? gl.failLinkIn : gl.failFramebufferIn);
     };
