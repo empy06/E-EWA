@@ -9,11 +9,11 @@ use poseidon_render::shape::sections::{Look, Section};
 use poseidon_render::shape::shadow;
 use poseidon_render::shape::surface::change_flags;
 
-use super::math::{dump_vector, orientation};
+use super::math::orientation;
 use super::mesh::{Screen, Table};
 use super::scene::{camera, Landscape};
-use super::shape::{dump_faces, dump_sections, special, texture, ON_SURFACE};
-use super::{computed, no_setup, play, record, Op, Script};
+use super::shape::{dump_faces, dump_sections, dump_vertices, special, texture, ON_SURFACE};
+use super::{no_setup, play, record, Op, Script};
 use crate::dump::Dump;
 
 pub const SHAPE_SPLIT: Op =
@@ -185,7 +185,9 @@ fn split_shape(script: &mut Script, out: &mut Dump) {
     for position in &mut table.positions {
         *position = close_vector(script, 15.0);
     }
-    let to_world = place(script);
+    let mut to_world = place(script);
+    // Its axes are no longer at right angles.
+    to_world.orientation = to_world.orientation * Matrix3::scaling(1.0, 1.0, 1.5);
     let landscape = Landscape::new(script).limited(REACH);
     let faces = few_faces(script, count);
     let y = close(script, 5.0);
@@ -205,17 +207,6 @@ fn split_shape(script: &mut Script, out: &mut Dump) {
     dump_vertices(out, &table);
 }
 
-fn dump_vertices(out: &mut Dump, table: &Table) {
-    out.int("vertices", table.positions.len() as i64);
-    for i in 0..table.positions.len() {
-        let vertex = table.get(i);
-        dump_vector(out, "position", vertex.position);
-        dump_vector(out, "normal", vertex.normal);
-        computed(out, "uv", &[vertex.uv.u, vertex.uv.v]);
-        out.int("flags", vertex.flags);
-    }
-}
-
 fn underground(script: &mut Script) -> Matrix4 {
     let [x, y] = script.floats(-4.0, 4.0).map(|angle| if angle.abs() <= 4.0 { angle } else { 0.0 });
     let orientation = Matrix3::rotation_x(x) * Matrix3::rotation_y(y);
@@ -230,18 +221,23 @@ fn shadow(script: &mut Script, out: &mut Dump) {
     for position in &mut table.positions {
         *position = close_vector(script, 8.0);
     }
-    let faces = few_faces(script, count);
+    let mut faces = few_faces(script, count);
     let landscape = Landscape::new(script).limited(REACH);
     let retain = script.flag();
-    let new_shadow = || {
+    let new_shadow = |faces: &NewFaces| {
         let mut shadow = faces.clone();
         shadow::darken_faces(&mut shadow.as_faces_mut());
         // All flags of the levels are set at the end.
         change_flags(&mut shadow.as_faces_mut(), !0, SHADOW_FLAGS);
         shadow
     };
-    let mut kept = new_shadow();
+    let mut kept = None;
     for _ in 0..3 {
+        if script.flag() {
+            // As if they were animated.
+            let texture = texture(script);
+            faces.as_faces_mut().for_each(|mut face| face.set_texture(texture));
+        }
         let to_world = underground(script);
         let mut light = close_vector(script, 2.0);
         light.y = if light.y > 0.0 && script.choice(8) > 0 { -light.y } else { light.y };
@@ -249,7 +245,7 @@ fn shadow(script: &mut Script, out: &mut Dump) {
         let height = close(script, 5.0);
         let from_world = to_world.inverse_scaled();
         let mut lit = NewFaces::with_capacity(0, Layout::ITANIUM);
-        let mut all = if retain { kept.clone() } else { new_shadow() };
+        let mut all = kept.take().unwrap_or_else(|| new_shadow(&faces));
         let to_lit = (!retain).then_some(&mut lit);
         let light_here = from_world.orientation * light;
         let mut casting = all.as_faces_mut();
@@ -270,6 +266,6 @@ fn shadow(script: &mut Script, out: &mut Dump) {
             table.flags.fill(mesh::flags::LAND_ON | mesh::flags::VIEW);
             dump_vertices(out, &table);
         }
-        kept = all;
+        kept = retain.then_some(all);
     }
 }

@@ -22,6 +22,10 @@ pub const DECAL_MASK: u32 = 0x3000;
 pub const DECAL: u32 = 0x1000;
 pub const DECAL_VERTICAL: u32 = 0x2000;
 
+pub const FOG_MASK: u32 = 0xc000;
+pub const FOG_DISABLE: u32 = 0x4000;
+pub const FOG_SKY: u32 = 0x8000;
+
 pub const LIGHT_MASK: u32 = 0xf_0000;
 pub const LIGHT_SKY: u32 = 0x1_0000;
 pub const LIGHT_CLOUD: u32 = 0x2_0000;

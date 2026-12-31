@@ -28,6 +28,13 @@ pub fn move_origin(points: &mut [Vector3], origin: Vector3, max: f32) -> f32 {
     })
 }
 
+/// `Reverse`: turns points around, to look the other way.
+pub fn turn_around(points: &mut [Vector3]) {
+    for point in points {
+        (point.x, point.z) = (-point.x, -point.z);
+    }
+}
+
 /// The box around several boxes, each with a smallest and a largest corner. Without any, or far
 /// away, it is upside down or too small.
 pub fn box_around(boxes: impl Iterator<Item = [Vector3; 2]>) -> [Vector3; 2] {

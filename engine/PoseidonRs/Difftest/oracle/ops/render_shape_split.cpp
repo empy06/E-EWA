@@ -190,7 +190,9 @@ static void SplitShape(Script& script, Dump& out)
     {
         shape.SetPos(i) = CloseVector(script, 15);
     }
-    const Matrix4 toWorld = Place(script);
+    Matrix4 toWorld = Place(script);
+    // Its axes are no longer at right angles.
+    toWorld.SetOrientation(toWorld.Orientation() * Matrix3(MScale, 1, 1, 1.5f));
     GLandscape = &LowLandscape(script);
     FewFaces(shape.Faces(), script, count);
     const float y = Close(script, 5);
@@ -244,6 +246,15 @@ static void Shadow(Script& script, Dump& out)
     const bool retain = script.Flag();
     for (int turn = 0; turn < 3; turn++)
     {
+        if (script.Flag())
+        {
+            // As if they were animated.
+            Texture* texture = Oracle::ScriptedTexture(script);
+            for (Offset i = shape->BeginFaces(); i < shape->EndFaces(); shape->NextFace(i))
+            {
+                shape->Face(i).SetTexture(texture);
+            }
+        }
         FrameBase frame;
         frame.SetTransform(Underground(script));
         Vector3 light = CloseVector(script, 2);

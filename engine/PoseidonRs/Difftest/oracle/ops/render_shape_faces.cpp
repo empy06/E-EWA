@@ -1,5 +1,10 @@
 #include "render_shape.hpp"
 
+#include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/Streams/QBStream.hpp>
+
+extern Poseidon::ParamFile Pars;
+
 using namespace Poseidon;
 using Oracle::Computed;
 using Oracle::Dump;
@@ -97,7 +102,8 @@ static void AddSelections(Shape& shape, Script& script)
             last = inOrder ? (last + 1) % shape.NFaces() : script.Choice(shape.NFaces());
             face = last;
         }
-        NamedSelection selection("part", nullptr, 0, faces.data(), static_cast<int>(faces.size()));
+        static const char* const names[] = {"part 0", "part 1", "part 2"};
+        NamedSelection selection(names[i], nullptr, 0, faces.data(), static_cast<int>(faces.size()));
         selection.SetNeedsSections(script.Choice(3) > 0);
         shape.AddNamedSel(selection);
     }
@@ -117,7 +123,24 @@ static void Sections(Script& script, Dump& out)
             shape.Face(i).SetSpecial(0);
         }
     }
-    if (script.Flag())
+    const int kind = script.Choice(3);
+    if (kind == 0)
+    {
+        static ParamFile models;
+        if (!models.FindEntry("Main"))
+        {
+            const auto parse = [](ParamFile& file, std::string_view text)
+            {
+                QIStream stream(text.data(), static_cast<int>(text.size()));
+                file.Parse(stream);
+            };
+            parse(Pars, "class CfgModels { class Base { sections[] = {\"part 1\"}; sectionsInherit = \"\"; }; };");
+            parse(models, "class None { sections[] = {}; sectionsInherit = \"\"; };"
+                          "class Main { sections[] = {\"part 0\", \"part 9\"}; sectionsInherit = \"Base\"; };");
+        }
+        shape.DefineSections(models >> (script.Flag() ? "Main" : "None"));
+    }
+    else if (kind == 1)
     {
         const int count = script.Choice(4);
         for (int i = 0; i < count; i++)

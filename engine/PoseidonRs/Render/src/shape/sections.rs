@@ -203,6 +203,20 @@ pub fn find_sections(
     Found { sections, reordered: true }
 }
 
+/// The first part of `DefineSections`: a section for every row of faces with the same texture and
+/// flags. The faces stay where they are.
+pub fn rows(faces: Faces) -> Vec<Section> {
+    let mut sections: Vec<Section> = Vec::new();
+    for face in faces.iter() {
+        let look = Look { texture: face.texture, special: face.special, material: 0 };
+        match sections.last_mut() {
+            Some(section) if section.look == look => section.faces.end = face.at.end,
+            _ => sections.push(Section { look, faces: face.at }),
+        }
+    }
+    sections
+}
+
 /// The faces of a selection as ranges of the block. Only those that come one after the other in
 /// the selection are joined.
 fn runs(starts: &[usize], selection: &[i16]) -> Vec<Range<usize>> {
@@ -335,5 +349,16 @@ mod tests {
         assert_eq!(split(&[&[1, 2]]), [1..3, 0..1, 3..5]);
         assert_eq!(split(&[&[1, 3, -1, 9]]), [1..2, 0..1, 3..4, 2..3, 4..5]);
         assert_eq!(split(&[&[0, 1, 2, 3, 4], &[4]]), [4..5, 0..4]);
+    }
+
+    #[test]
+    fn finds_rows() {
+        let corners: &[i16] = &[0, 1, 2];
+        let faces = stream([(1, 2, corners), (1, 2, corners), (1, 3, corners), (1, 2, corners)]);
+        let size = faces.words().len() / 4;
+        let rows = rows(faces.as_faces());
+        let places: Vec<_> = rows.iter().map(|row| (row.look.special, row.faces.clone())).collect();
+        assert_eq!(places, [(2, 0..2 * size), (3, 2 * size..3 * size), (2, 3 * size..4 * size)]);
+        assert!(super::rows(stream([]).as_faces()).is_empty());
     }
 }

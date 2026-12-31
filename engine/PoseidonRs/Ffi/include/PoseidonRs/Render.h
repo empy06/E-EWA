@@ -685,6 +685,13 @@ extern "C"
     /* The bias of the first face of a shadow, and how much smaller that of each other face is. */
     float prs_faces_bias(const prs_faces* faces, float* step);
 
+    /* Calls add for every row of faces with the same texture and flags. */
+    void prs_faces_rows(const prs_faces* faces, void (*add)(void* context, int32_t start, int32_t end), void* context);
+    void prs_points_turn_around(prs_vec3* points, int32_t count);
+    /* Flags of a face in a file: those of the engine and the material of its vertices. False if they are not valid. */
+    bool prs_file_face_flags(uint32_t flags, uint32_t* special, uint32_t* material);
+    uint32_t prs_file_vertex_flags(uint32_t point, uint32_t material);
+
 #ifdef __cplusplus
 }
 #endif

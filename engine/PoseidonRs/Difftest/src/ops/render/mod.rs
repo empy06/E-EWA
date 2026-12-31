@@ -19,6 +19,7 @@ mod mesh;
 mod scene;
 mod shape;
 mod shape_body;
+mod shape_load;
 mod shape_split;
 mod table;
 
@@ -34,6 +35,7 @@ pub const OPS: &[Op] = &[
     table::TABLE,
     shape::SHAPE,
     shape_body::SHAPE_BODY,
+    shape_load::SHAPE_LOAD,
     shape_split::SHAPE_SPLIT,
 ];
 

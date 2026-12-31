@@ -4,7 +4,9 @@ use poseidon_core::math::{Matrix4, Plane, Vector3};
 use poseidon_render::color::Color;
 use poseidon_render::mesh::Uv;
 use poseidon_render::shape::faces::{Faces, Layout, NewFaces, Texture};
-use poseidon_render::shape::sections::{find_sections, split_section, Look, Section, Selection};
+use poseidon_render::shape::sections::{
+    find_sections, rows, split_section, Look, Section, Selection,
+};
 use poseidon_render::shape::{merge, order, phases, surface};
 
 use super::math::{dump_vector, transform, vector};
@@ -306,7 +308,19 @@ fn sections(script: &mut Script, out: &mut Dump) {
     }
     let mut own_sections = vec![Vec::new(); selections.len()];
     let mut sections = Vec::new();
-    if script.flag() {
+    let kind = script.choice(3);
+    if kind == 0 {
+        // `DefineSections` with the first two selections, if there are any, or with none.
+        let is_split = script.flag();
+        for (_, needs_sections) in selections.iter_mut().take(2).filter(|_| is_split) {
+            *needs_sections = true;
+        }
+        let is_split = is_split && !selections.is_empty();
+        let faces = model.faces.as_faces();
+        for row in rows(faces) {
+            add_section(&mut sections, faces, &row, if is_split { &selections } else { &[] });
+        }
+    } else if kind == 1 {
         let faces = model.faces.as_faces();
         let mut offsets: Vec<_> = faces.iter().map(|face| face.at.start).collect();
         offsets.push(faces.len());

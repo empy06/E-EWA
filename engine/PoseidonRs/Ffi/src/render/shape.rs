@@ -11,8 +11,8 @@ use poseidon_render::shape::ground::{self, lay_on_ground, Grid, VerticesMut};
 use poseidon_render::shape::levels::{self, Levels, SpecialLevels};
 use poseidon_render::shape::order::VertexArrays;
 use poseidon_render::shape::rules::{Occlusion, OcclusionProperties};
-use poseidon_render::shape::sections::{find_sections, split_section, Selection};
-use poseidon_render::shape::{body, merge, order, phases, rules, shadow, surface};
+use poseidon_render::shape::sections::{find_sections, rows, split_section, Selection};
+use poseidon_render::shape::{body, load, merge, order, phases, rules, shadow, surface};
 
 use super::mesh::{elements_mut, RawVertices};
 use super::shadow::elements;
@@ -882,4 +882,45 @@ pub unsafe extern "C" fn prs_faces_bias(faces: &RawFaces, step: &mut f32) -> f32
     let bias = shadow::bias(unsafe { faces.get() });
     *step = bias.1;
     bias.0
+}
+
+/// Calls `add` with the offsets of every row of faces that look alike.
+///
+/// # Safety
+/// `faces` must be readable until `add` is called, which must accept `context`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_faces_rows(
+    faces: &RawFaces,
+    add: unsafe extern "C" fn(context: *mut c_void, start: i32, end: i32),
+    context: *mut c_void,
+) {
+    // SAFETY: promised by the caller.
+    let rows = rows(unsafe { faces.get() });
+    for row in rows {
+        // SAFETY: promised by the caller.
+        unsafe { add(context, bytes(row.faces.start), bytes(row.faces.end)) };
+    }
+}
+
+/// # Safety
+/// `points` must be null or writable for `count` points.
+#[no_mangle]
+pub unsafe extern "C" fn prs_points_turn_around(points: *mut Vector3, count: i32) {
+    // SAFETY: promised by the caller.
+    body::turn_around(unsafe { elements_mut(points, count) });
+}
+
+/// Returns false, without results, if the flags of the face are not valid.
+#[no_mangle]
+pub extern "C" fn prs_file_face_flags(flags: u32, special: &mut u32, material: &mut u32) -> bool {
+    let found = load::face_flags(flags);
+    if let Some(found) = found {
+        (*special, *material) = found;
+    }
+    found.is_some()
+}
+
+#[no_mangle]
+pub extern "C" fn prs_file_vertex_flags(point: u32, material: u32) -> u32 {
+    load::vertex_flags(point, material)
 }
