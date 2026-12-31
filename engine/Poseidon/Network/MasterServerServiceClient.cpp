@@ -5,7 +5,12 @@
 #include <Poseidon/Network/NetworkConfig.hpp>
 #include <Poseidon/Network/XML/Xml.hpp>
 #include <Poseidon/Foundation/Platform/VersionNo.h>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/NetService.h>
+#else
 #include <cjson/cJSON.h>
+#endif
 
 #include <cctype>
 #include <cstdio>
@@ -37,6 +42,27 @@ namespace Poseidon
 
 namespace
 {
+#if POSEIDON_USE_RUST
+// Null counts as empty.
+prs_service_text View(const char* text)
+{
+    return {Rust::Bytes(text), text != nullptr ? strlen(text) : 0};
+}
+
+prs_service_text View(const std::string& text)
+{
+    return {Rust::Bytes(text.data()), text.size()};
+}
+
+// The text that a function in Rust writes.
+template <class Function, class... Args>
+std::string TextOf(Function function, Args... args)
+{
+    std::string text;
+    function(args..., Rust::Append<std::string>, &text);
+    return text;
+}
+#else
 const cJSON* GetObjectItem(const cJSON* object, const char* key)
 {
     return object != nullptr ? cJSON_GetObjectItemCaseSensitive(const_cast<cJSON*>(object), key) : nullptr;
@@ -63,6 +89,7 @@ bool GetBoolValue(const cJSON* object, const char* key, bool fallback)
     }
     return fallback;
 }
+#endif // POSEIDON_USE_RUST
 
 void FreeDownloadedBuffer(char* buffer)
 {
@@ -79,6 +106,7 @@ void FreeDownloadedBuffer(char* buffer)
 
 } // namespace
 
+#if !POSEIDON_USE_RUST
 const cJSON* GetMasterServerServiceJsonItem(const cJSON* object, const char* key)
 {
     return GetObjectItem(object, key);
@@ -104,6 +132,7 @@ bool GetMasterServerServiceJsonBool(const cJSON* object, const char* key, bool f
 {
     return GetBoolValue(object, key, fallback);
 }
+#endif // !POSEIDON_USE_RUST
 
 bool TryParseMasterServerServiceUrl(const char* url, MasterServerServiceEndpoint& parsed)
 {
@@ -410,6 +439,33 @@ bool BuildMasterServerServiceRegistrationFromServerUrl(const char* serverUrl, co
     return true;
 }
 
+#if POSEIDON_USE_RUST
+
+bool TryParseMasterServerServiceServerAddress(const char* serverUrl, std::string& address, int& hostPort)
+{
+    address.clear();
+    return prs_service_split_address(View(serverUrl), &hostPort, Rust::Append<std::string>, &address);
+}
+
+std::string BuildMasterServerServiceServerId(const std::string& address, int hostPort)
+{
+    return TextOf(prs_service_server_id, View(address), hostPort);
+}
+
+std::string BuildMasterServerServiceUserAgent(const char* role)
+{
+    const RString tag = GetVersionTag();
+    const prs_service_app app{View(APP_NAME_SHORT), APP_VERSION_NUM, View((const char*)tag)};
+    return TextOf(prs_service_user_agent, &app, View(role));
+}
+
+std::string SanitizeMasterServerServiceError(const std::string& responseBody, size_t limit)
+{
+    return TextOf(prs_service_for_log, View(responseBody), limit);
+}
+
+#else
+
 bool TryParseMasterServerServiceServerAddress(const char* serverUrl, std::string& address, int& hostPort)
 {
     address.clear();
@@ -456,6 +512,8 @@ std::string BuildMasterServerServiceUserAgent(const char* role)
     agent += ")";
     return agent;
 }
+
+#endif // POSEIDON_USE_RUST
 
 void ApplyMasterServerServiceRegistrationFields(MasterServerServiceRegistration& registration, const char* sessionName,
                                                 int gameState, bool includeMission, const char* missionName,
@@ -514,6 +572,268 @@ const char* GetMasterServerServiceSessionAddress(const MasterServerServiceSessio
 {
     return session.address.c_str();
 }
+
+#if POSEIDON_USE_RUST
+
+std::string BuildMasterServerServiceListUrl(const char* masterServerHost, const MasterServerBrowserFilter& filter)
+{
+    const prs_service_app app{View(APP_NAME_SHORT), APP_VERSION_NUM, {}};
+    const prs_service_filter rustFilter{View(filter.serverName), View(filter.missionName), filter.minPlayers,
+                                        filter.maxPlayers, filter.includeFullServers};
+    return TextOf(prs_service_list_url, &app, View(masterServerHost), &rustFilter);
+}
+
+std::string BuildMasterServerServiceResourceUrl(const char* masterServerHost, const char* resourcePath)
+{
+    return TextOf(prs_service_url, View(masterServerHost), View(resourcePath));
+}
+
+std::string BuildMasterServerServiceServerDetailUrl(const char* masterServerHost, const char* serverId)
+{
+    return TextOf(prs_service_page_url, View(masterServerHost), PRS_PAGE_SERVER, View(serverId));
+}
+
+std::string BuildMasterServerServiceModDetailUrl(const char* masterServerHost, const char* modId)
+{
+    return TextOf(prs_service_page_url, View(masterServerHost), PRS_PAGE_MOD, View(modId));
+}
+
+std::string BuildMasterServerServiceModListUrl(const char* masterServerHost, const char* query)
+{
+    const RString tag = GetVersionTag();
+    const prs_service_app app{View(APP_NAME_SHORT), APP_VERSION_NUM, View((const char*)tag)};
+    return TextOf(prs_service_mod_list_url, &app, View(masterServerHost), View(query));
+}
+
+std::string BuildMasterServerServiceModVersionsUrl(const char* masterServerHost, const char* modId)
+{
+    return TextOf(prs_service_page_url, View(masterServerHost), PRS_PAGE_MOD_VERSIONS, View(modId));
+}
+
+std::string BuildMasterServerServiceModServersUrl(const char* masterServerHost, const char* modId)
+{
+    return TextOf(prs_service_page_url, View(masterServerHost), PRS_PAGE_MOD_SERVERS, View(modId));
+}
+
+std::string BuildMasterServerServiceRegisterUrl(const char* masterServerHost)
+{
+    return BuildMasterServerServiceResourceUrl(masterServerHost, "/v1/servers/register");
+}
+
+std::string BuildMasterServerServiceHeartbeatUrl(const char* masterServerHost)
+{
+    return BuildMasterServerServiceResourceUrl(masterServerHost, "/v1/servers/heartbeat");
+}
+
+std::string BuildMasterServerServiceUnregisterUrl(const char* masterServerHost, const char* serverId)
+{
+    return TextOf(prs_service_page_url, View(masterServerHost), PRS_PAGE_SERVER, View(serverId));
+}
+
+std::string BuildMasterServerServiceRegistrationJson(const MasterServerServiceRegistration& registration)
+{
+    std::vector<prs_service_package> packages;
+    packages.reserve(registration.modPackages.size());
+    for (const MasterServerServiceModPackage& package : registration.modPackages)
+    {
+        packages.push_back({View(package.modId), package.packageRevision});
+    }
+
+    prs_service_registration rust{};
+    rust.app = View(registration.app);
+    rust.server_id = View(registration.serverId);
+    rust.address = View(registration.address);
+    rust.host_name = View(registration.hostName);
+    rust.mission = View(registration.mission);
+    rust.transport = View(registration.transportImplementation);
+    rust.version_tag = View(registration.versionTag);
+    rust.mods = View(registration.mod);
+    rust.platform = View(registration.platform);
+    rust.island = View(registration.island);
+    rust.description = View(registration.description);
+    rust.param1 = View(registration.param1);
+    rust.param2 = View(registration.param2);
+    rust.required_addons = View(registration.requiredAddons);
+    rust.mod_packages = packages.data();
+    rust.mod_package_count = packages.size();
+    rust.port = registration.hostPort;
+    rust.actual_version = registration.actualVersion;
+    rust.required_version = registration.requiredVersion;
+    rust.game_state = registration.gameState;
+    rust.players = registration.numPlayers;
+    rust.max_players = registration.maxPlayers;
+    rust.time_left = registration.timeLeft;
+    rust.state_elapsed_seconds = registration.stateElapsedSeconds;
+    rust.difficulty = registration.difficulty;
+    rust.respawn = registration.respawn;
+    rust.respawn_delay = registration.respawnDelay;
+    rust.password = registration.password;
+    rust.equal_mod_required = registration.equalModRequired;
+    rust.cadet_mode = registration.cadetMode;
+    rust.join_in_progress = registration.joinInProgress;
+    rust.disabled_ai = registration.disabledAI;
+    rust.locked = registration.sessionLocked;
+    rust.dedicated = registration.dedicated;
+    return TextOf(prs_service_registration_json, &rust, View(APP_NAME_SHORT));
+}
+
+namespace
+{
+// These take the values in the order in which Ffi/src/net/service.rs puts them.
+void Take(Rust::Reply& reply, MasterServerServiceSession& session)
+{
+    session.app = reply.Text();
+    session.address = reply.Text();
+    session.hostPort = reply.Int();
+    session.hostName = reply.Text();
+    session.mission = reply.Text();
+    session.transportImplementation = reply.Text();
+    session.actualVersion = reply.Int();
+    session.requiredVersion = reply.Int();
+    session.versionTag = reply.Text();
+    session.password = reply.Int() != 0;
+    session.gameState = reply.Int();
+    session.ping = reply.Int();
+    session.numPlayers = reply.Int();
+    session.maxPlayers = reply.Int();
+    session.timeLeft = reply.Int();
+    session.stateElapsedSeconds = reply.Int();
+    session.mod = reply.Text();
+    session.modPackages.resize(reply.Count());
+    for (MasterServerServiceModPackage& package : session.modPackages)
+    {
+        package.modId = reply.Text();
+        package.packageRevision = reply.Get<int64_t>();
+    }
+    session.equalModRequired = reply.Int() != 0;
+}
+
+void Take(Rust::Reply& reply, MasterServerServiceModCatalogEntry& entry)
+{
+    entry.modId = reply.Text();
+    entry.app = reply.Text();
+    entry.actualVersion = reply.Int();
+    entry.versionTag = reply.Text();
+    entry.compatible = reply.Int() != 0;
+    entry.name = reply.Text();
+    entry.version = reply.Text();
+    entry.packageRevision = reply.Get<int64_t>();
+    entry.sha256 = reply.Text();
+    entry.publishedUnixMs = reply.Get<int64_t>();
+    entry.folderName = reply.Text();
+    entry.description = reply.Text();
+    entry.authors.resize(reply.Count());
+    for (std::string& author : entry.authors)
+    {
+        author = reply.Text();
+    }
+    entry.homepageUrl = reply.Text();
+    entry.downloadUrl = reply.Text();
+    entry.sizeBytes = reply.Get<int64_t>();
+}
+
+void Take(Rust::Reply& reply, MasterServerServiceModUsageServer& server)
+{
+    server.serverId = reply.Text();
+    server.hostName = reply.Text();
+    server.mission = reply.Text();
+    server.players = reply.Int();
+    server.maxPlayers = reply.Int();
+    server.password = reply.Int() != 0;
+}
+
+void Take(Rust::Reply& reply, MasterServerServicePlayer& player)
+{
+    player.name = reply.Text();
+    player.role = reply.Text();
+}
+
+void Take(Rust::Reply& reply, MasterServerServiceModReference& mod)
+{
+    mod.modId = reply.Text();
+    mod.name = reply.Text();
+    mod.known = reply.Int() != 0;
+    mod.version = reply.Text();
+    mod.description = reply.Text();
+    mod.homepageUrl = reply.Text();
+    mod.downloadUrl = reply.Text();
+}
+
+void Take(Rust::Reply& reply, MasterServerServicePopulationSample& sample)
+{
+    sample.observedUnixMs = reply.Get<int64_t>();
+    sample.players = reply.Int();
+}
+
+void Take(Rust::Reply& reply, MasterServerServiceRecentSession& session)
+{
+    session.mission = reply.Text();
+    session.label = reply.Text();
+    session.playedMinutes = reply.Int();
+    session.peakPlayers = reply.Int();
+    session.endedUnixMs = reply.Get<int64_t>();
+}
+
+template <class Entry>
+void Take(Rust::Reply& reply, std::vector<Entry>& entries)
+{
+    entries.resize(reply.Count());
+    for (Entry& entry : entries)
+    {
+        Take(reply, entry);
+    }
+}
+
+void Take(Rust::Reply& reply, MasterServerServiceServerDetail& detail)
+{
+    Take(reply, detail.server);
+    Take(reply, detail.players);
+    Take(reply, detail.mods);
+    Take(reply, detail.playerHistory);
+    Take(reply, detail.recentSessions);
+}
+
+// If the answer makes no sense, the result is cleared.
+template <class Function, class Result>
+bool ReadAnswer(Function function, const char* json, Result& result)
+{
+    result = {};
+    Rust::Reply reply;
+    if (!function(View(json), Rust::Reply::Write, &reply))
+    {
+        return false;
+    }
+    Take(reply, result);
+    return true;
+}
+} // namespace
+
+bool ParseMasterServerServiceModDetailResponse(const char* json, MasterServerServiceModCatalogEntry& detail)
+{
+    return ReadAnswer(prs_service_read_mod, json, detail);
+}
+
+bool ParseMasterServerServiceListResponse(const char* json, std::vector<MasterServerServiceSession>& sessions)
+{
+    return ReadAnswer(prs_service_read_sessions, json, sessions);
+}
+
+bool ParseMasterServerServiceModListResponse(const char* json, std::vector<MasterServerServiceModCatalogEntry>& mods)
+{
+    return ReadAnswer(prs_service_read_mods, json, mods);
+}
+
+bool ParseMasterServerServiceServerDetailResponse(const char* json, MasterServerServiceServerDetail& detail)
+{
+    return ReadAnswer(prs_service_read_server, json, detail);
+}
+
+bool ParseMasterServerServiceModUsageResponse(const char* json, std::vector<MasterServerServiceModUsageServer>& servers)
+{
+    return ReadAnswer(prs_service_read_mod_users, json, servers);
+}
+
+#else
 
 std::string BuildMasterServerServiceListUrl(const char* masterServerHost, const MasterServerBrowserFilter& filter)
 {
@@ -999,6 +1319,8 @@ bool ParseMasterServerServiceModUsageResponse(const char* json, std::vector<Mast
     return true;
 }
 
+#endif // POSEIDON_USE_RUST
+
 namespace
 {
 bool ExecuteMasterServerServiceReadRequest(const MasterServerServiceHttpRequest& request, const char* proxyServer,
@@ -1183,6 +1505,9 @@ void LoadServerTokenLocked()
     {
         return;
     }
+#if POSEIDON_USE_RUST
+    g_serverToken = TextOf(prs_service_load_token, View(g_serverTokenPath));
+#else
     std::ifstream input(g_serverTokenPath);
     if (input)
     {
@@ -1193,6 +1518,7 @@ void LoadServerTokenLocked()
     {
         g_serverToken.pop_back();
     }
+#endif
 }
 
 std::string CurrentServerToken()
@@ -1217,17 +1543,24 @@ void StoreIssuedServerToken(const std::string& token)
 
 void CaptureIssuedServerToken(const std::string& responseBody)
 {
+#if POSEIDON_USE_RUST
+    StoreIssuedServerToken(TextOf(prs_service_issued_token, View(responseBody)));
+#else
     cJSON* root = cJSON_Parse(responseBody.c_str());
     if (root != nullptr)
     {
         StoreIssuedServerToken(GetMasterServerServiceJsonString(root, "token"));
         cJSON_Delete(root);
     }
+#endif
 }
 } // namespace
 
 bool StoreMasterServerServiceTokenFile(const std::string& path, const std::string& token)
 {
+#if POSEIDON_USE_RUST
+    return prs_service_store_token(View(path), View(token));
+#else
     const std::string tempPath = path + ".tmp";
     {
         std::ofstream output(tempPath, std::ios::binary | std::ios::trunc);
@@ -1249,6 +1582,7 @@ bool StoreMasterServerServiceTokenFile(const std::string& path, const std::strin
         return false;
     }
     return true;
+#endif
 }
 
 void SetMasterServerServiceTokenStore(const char* tokenFilePath)

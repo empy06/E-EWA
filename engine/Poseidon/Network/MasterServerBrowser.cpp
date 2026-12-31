@@ -13,6 +13,9 @@
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Strings/StrFormat.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetService.h>
+#endif
 
 namespace Poseidon
 {
@@ -37,7 +40,17 @@ struct MasterServerBrowser
     MasterServerBrowserProgressCallback progressCallback = nullptr;
     std::string host;
     std::vector<MasterServerServiceSession> serviceSessions;
+#if POSEIDON_USE_RUST
+    // When to fetch, and whether the result is still wanted.
+    prs_browser* rust = prs_browser_new();
+
+    MasterServerBrowser() = default;
+    MasterServerBrowser(const MasterServerBrowser&) = delete;
+    MasterServerBrowser& operator=(const MasterServerBrowser&) = delete;
+    ~MasterServerBrowser() { prs_browser_free(rust); }
+#else
     MasterServerBrowserState serviceState = MasterServerBrowserState::Idle;
+#endif
 
     // Async fetch: UpdateMasterServerBrowser() spawns `worker` to run the
     // blocking HTTP query off the main thread. The worker owns its result
@@ -134,7 +147,9 @@ MasterServerBrowser* CreateMasterServerBrowser(const char* masterServerHost, voi
     browser->instance = instance;
     browser->progressCallback = progressCallback;
     browser->host = masterServerHost != nullptr ? masterServerHost : "";
+#if !POSEIDON_USE_RUST
     browser->serviceState = MasterServerBrowserState::Idle;
+#endif
     return browser;
 }
 
@@ -149,14 +164,23 @@ void DestroyMasterServerBrowser(MasterServerBrowser* browser)
 
 MasterServerBrowserState GetMasterServerBrowserState(MasterServerBrowser* browser)
 {
+#if POSEIDON_USE_RUST
+    return browser != nullptr && prs_browser_is_waiting(browser->rust) ? MasterServerBrowserState::ListTransfer
+                                                                       : MasterServerBrowserState::Idle;
+#else
     return browser != nullptr ? browser->serviceState : MasterServerBrowserState::Idle;
+#endif
 }
 
 void HaltMasterServerBrowser(MasterServerBrowser* browser)
 {
     if (browser != nullptr)
     {
+#if POSEIDON_USE_RUST
+        prs_browser_halt(browser->rust);
+#else
         browser->serviceState = MasterServerBrowserState::Idle;
+#endif
     }
 }
 
@@ -166,6 +190,9 @@ void ClearMasterServerBrowser(MasterServerBrowser* browser)
     {
         browser->serviceSessions.clear();
         browser->pendingFetch.reset();
+#if POSEIDON_USE_RUST
+        prs_browser_clear(browser->rust);
+#endif
     }
 }
 
@@ -178,8 +205,12 @@ void UpdateMasterServerBrowser(MasterServerBrowser* browser, const MasterServerB
 
     // A fetch is already in flight — don't stack another; the in-progress one
     // will land via ThinkMasterServerBrowser().
+#if POSEIDON_USE_RUST
+    if (!prs_browser_update(browser->rust))
+#else
     if (browser->serviceState == MasterServerBrowserState::ListTransfer ||
         browser->serviceState == MasterServerBrowserState::Querying)
+#endif
     {
         return;
     }
@@ -196,7 +227,9 @@ void UpdateMasterServerBrowser(MasterServerBrowser* browser, const MasterServerB
 
     browser->pendingFetch = std::make_shared<MasterServerBrowserFetchResult>();
     browser->fetchDone.store(false, std::memory_order_relaxed);
+#if !POSEIDON_USE_RUST
     browser->serviceState = MasterServerBrowserState::ListTransfer;
+#endif
 
     const std::string host = browser->host;
     browser->worker = std::thread(
@@ -232,6 +265,24 @@ void ThinkMasterServerBrowser(MasterServerBrowser* browser)
     {
         return;
     }
+#if POSEIDON_USE_RUST
+    const int32_t finished = prs_browser_think(browser->rust, browser->fetchDone.load(std::memory_order_acquire));
+    if (finished == PRS_BROWSER_NOTHING)
+    {
+        return;
+    }
+
+    browser->joinWorker();
+    if (finished == PRS_BROWSER_SHOW)
+    {
+        browser->serviceSessions = std::move(browser->pendingFetch->serviceSessions);
+        browser->pendingFetch.reset();
+    }
+    else
+    {
+        browser->serviceSessions.clear();
+    }
+#else
     if (browser->serviceState != MasterServerBrowserState::ListTransfer &&
         browser->serviceState != MasterServerBrowserState::Querying)
     {
@@ -253,6 +304,7 @@ void ThinkMasterServerBrowser(MasterServerBrowser* browser)
         browser->serviceSessions.clear();
     }
     browser->serviceState = MasterServerBrowserState::Idle;
+#endif // POSEIDON_USE_RUST
     browser->fetchDone.store(false, std::memory_order_relaxed);
 }
 

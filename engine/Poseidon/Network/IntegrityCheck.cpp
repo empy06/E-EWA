@@ -6,6 +6,10 @@
 #include <Poseidon/Foundation/Algorithms/Crc.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <Poseidon/Foundation/Common/Filenames.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/NetService.h>
+#endif
 
 unsigned int CalculateExeCRC(int offset, int size)
 {
@@ -57,6 +61,10 @@ unsigned int CalculateDataCRC(const char* path, int offset, int size)
     {
         return 0;
     }
+#if POSEIDON_USE_RUST
+    const size_t rest = in.rest() > 0 ? static_cast<size_t>(in.rest()) : 0;
+    return prs_file_checksum({Poseidon::Rust::Bytes(in.act()), rest}, offset, size);
+#else
     int endCheck = offset + size;
     saturate(offset, 0, in.rest());
     saturate(endCheck, offset, in.rest());
@@ -65,4 +73,5 @@ unsigned int CalculateDataCRC(const char* path, int offset, int size)
     crc.Reset();
     crc.Add(in.act() + offset, endCheck - offset);
     return crc.GetResult();
+#endif
 }

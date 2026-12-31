@@ -17,11 +17,18 @@
 #include <fstream>
 #include <string>
 #endif
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/NetService.h>
+#endif
 
 namespace Poseidon
 {
 uint64_t MachineIdToPlayerId(const char* rawMachineId)
 {
+#if POSEIDON_USE_RUST
+    return prs_player_id({Rust::Bytes(rawMachineId), rawMachineId ? strlen(rawMachineId) : 0});
+#else
     if (!rawMachineId)
         return 0;
 
@@ -50,6 +57,7 @@ uint64_t MachineIdToPlayerId(const char* rawMachineId)
     if (hash == 0 || hash == 999)
         hash = 1;
     return hash;
+#endif
 }
 
 RString ReadOsMachineId()
