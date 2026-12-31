@@ -283,6 +283,45 @@ int NetworkMessageFormatBase::FindIndex(const char* name) const
     }
 }
 
+bool NetworkMessageFormatBase::IsCompatibleWith(const NetworkMessageFormatBase& expected) const
+{
+    for (int i = 0; i < _items.Size(); i++)
+    {
+        const NetworkMessageFormatItem& item = _items[i];
+        if (item.type < 0 || item.type >= NDTData || item.compression < 0 || item.compression > NCTMatrixOrientation ||
+            item.defValue.IsNull())
+        {
+            return false;
+        }
+        const bool object = item.type == NDTObject || item.type == NDTObjectArray;
+        const int index = expected.FindIndex(item.name);
+        if (index < 0)
+        {
+            // An item that is not known here is skipped, but the objects in it could not be.
+            if (object)
+            {
+                return false;
+            }
+            continue;
+        }
+        const NetworkMessageFormatItem& known = expected.GetItem(index);
+        if (item.type != known.type)
+        {
+            return false;
+        }
+        if (object)
+        {
+            CHECK_ASSIGN(type, item.defValue, const RefNetworkDataTyped<int>)
+            CHECK_ASSIGN(knownType, known.defValue, const RefNetworkDataTyped<int>)
+            if (type.GetVal() != knownType.GetVal())
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // network message indices for NetworkMessageFormatItem class
 class IndicesMsgFormatItem : public NetworkMessageIndices
 {

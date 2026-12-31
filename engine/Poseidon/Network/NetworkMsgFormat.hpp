@@ -315,6 +315,9 @@ class RefNetworkData
 
 	public:
 
+	// No value at all, as RefNetworkDataNull
+	bool IsNull() const {return !_data;}
+
 	// Calculate difference from other item with the same type
 	float CalculateError(NetworkMessageErrorType type, const RefNetworkData &value2, NetworkMessageFormatItem &item, float dt) const;
 	// Calculate size of serialized and compressed value
@@ -456,6 +459,8 @@ public:
 
 	// Search for index of item with given name (return -1 if not found)
 	int FindIndex(const char *name) const;
+	// Messages in this format can be read by a class that expects the given one
+	bool IsCompatibleWith(const NetworkMessageFormatBase &expected) const;
 	// Destroy array of items and map
 	void Clear();
 };

@@ -672,6 +672,10 @@ void OnClientUserMessage(char* buffer, int bufferSize, void* context)
 {
     NetworkClient* client = (NetworkClient*)context;
 
+    if (bufferSize < (int)sizeof(int))
+    {
+        return; // as on the server
+    }
     bufferSize -= sizeof(int);
     int crc = *(int*)(buffer + bufferSize);
     static Poseidon::Foundation::CRCCalculator calculator;

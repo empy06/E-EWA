@@ -193,3 +193,96 @@ TEST_CASE("IdStringTable::GetString bounds the id before indexing", "[network][d
     REQUIRE(table.GetString(3).GetLength() == 0);
     REQUIRE(table.GetString(0x7FFFFFFF).GetLength() == 0);
 }
+
+int IndicesMsgFormatGetIndex(const NetworkMessageIndices* ind);
+
+namespace
+{
+// Sends formats to itself, as a server does to a client.
+class FormatHarness : public DecodeHarness
+{
+  public:
+    NetworkMessageFormatBase received;
+    TMError result = TMGeneric;
+
+    bool DXSendMsg(int to, NetworkMessageRaw& rawMsg, DWORD& msgID, NetMsgFlags dwFlags) override
+    {
+        const char* data = rawMsg.GetData();
+        std::vector<uint8_t> bytes(data, data + rawMsg.GetSize() - sizeof(int)); // without the checksum
+        Decode(bytes);
+        return true;
+    }
+    void OnMessage(int from, NetworkMessage* msg, NetworkMessageType type) override
+    {
+        NetworkMessageContext ctx(msg, GetFormat(type), this, from, MSG_RECEIVE);
+        received.Clear();
+        result = received.TransferMsg(ctx);
+    }
+    void Send(NetworkMessageFormatBase& format)
+    {
+        Ref<NetworkMessage> msg = new NetworkMessage();
+        NetworkMessageContext ctx(msg, GetFormat(NMTMsgFormat), this, 2, MSG_SEND);
+        int index = 0;
+        ctx.IdxTransfer(IndicesMsgFormatGetIndex(ctx.GetIndices()), index);
+        REQUIRE(format.TransferMsg(ctx) == TMOK);
+        result = TMGeneric;
+        SendMsgRemote(2, msg, NMTMsgFormat, NMFGuaranteed | NMFStatsAlreadyDone);
+    }
+};
+} // namespace
+
+TEST_CASE("message formats arrive as they were sent and fit", "[network][decode]")
+{
+    Harness();
+    FormatHarness h;
+    for (int type = NMTFirstVariant; type < NMTN; type++)
+    {
+        INFO(NetworkMessageTypeNames[type]);
+        h.Send(*GMsgFormats[type]);
+        REQUIRE(h.result == TMOK);
+        REQUIRE(h.received.NItems() > 0);
+        REQUIRE(h.received.NItems() == GMsgFormats[type]->NItems());
+        CHECK(h.received.IsCompatibleWith(*GMsgFormats[type]));
+    }
+}
+
+TEST_CASE("a message format with other types does not fit", "[network][decode]")
+{
+    Harness();
+    NetworkMessageFormat known;
+    known.Add("number", NDTInteger, NCTNone, DEFVALUE(int, 0), "");
+    known.Add("part", NDTObject, NCTNone, DEFVALUE_MSG(NMTMagazine), "");
+
+    NetworkMessageFormat other;
+    SECTION("fewer items, and a new simple one")
+    {
+        other.Add("part", NDTObject, NCTNone, DEFVALUE_MSG(NMTMagazine), "");
+        other.Add("new", NDTString, NCTNone, DEFVALUE(RString, ""), "");
+        known.Init(GMsgFormats[NMTMsgFormat]->GetIndices()->Clone());
+        CHECK(other.IsCompatibleWith(known));
+    }
+    SECTION("another type")
+    {
+        other.Add("number", NDTString, NCTNone, DEFVALUE(RString, ""), "");
+        known.Init(GMsgFormats[NMTMsgFormat]->GetIndices()->Clone());
+        CHECK_FALSE(other.IsCompatibleWith(known));
+    }
+    SECTION("another object")
+    {
+        other.Add("part", NDTObject, NCTNone, DEFVALUE_MSG(NMTWaypoint), "");
+        known.Init(GMsgFormats[NMTMsgFormat]->GetIndices()->Clone());
+        CHECK_FALSE(other.IsCompatibleWith(known));
+    }
+    SECTION("a new object")
+    {
+        other.Add("new", NDTObject, NCTNone, DEFVALUE_MSG(NMTMagazine), "");
+        known.Init(GMsgFormats[NMTMsgFormat]->GetIndices()->Clone());
+        CHECK_FALSE(other.IsCompatibleWith(known));
+    }
+    SECTION("no default value")
+    {
+        other.Add("number", NDTInteger, NCTNone, ND_NULL, "");
+        known.Init(GMsgFormats[NMTMsgFormat]->GetIndices()->Clone());
+        CHECK_FALSE(other.IsCompatibleWith(known));
+    }
+}
