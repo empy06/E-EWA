@@ -286,3 +286,28 @@ TEST_CASE("a message format with other types does not fit", "[network][decode]")
         CHECK_FALSE(other.IsCompatibleWith(known));
     }
 }
+
+TEST_CASE("strings that do not end are found missing at once", "[network][decode]")
+{
+    std::vector<char> bytes = {'a', 'b', 0, 'c', 'd'};
+    NetworkMessageRaw raw(bytes.data(), static_cast<int>(bytes.size()));
+    RString value;
+    REQUIRE(raw.Get(value, NCTNone));
+    CHECK(value == RString("ab"));
+    CHECK_FALSE(raw.Get(value, NCTNone));
+    CHECK(raw.GetPos() == 3);
+
+    // Without the end found once, each of these reads would search the rest of the buffer again.
+    std::vector<char> noEnd(200000, 'x');
+    NetworkMessageRaw rest(noEnd.data(), static_cast<int>(noEnd.size()));
+    int failed = 0;
+    char c = 0;
+    while (rest.GetRemaining() > 0)
+    {
+        if (!rest.Get(value, NCTNone))
+            failed++;
+        REQUIRE(rest.Get(c, NCTNone));
+    }
+    CHECK(failed == 200000);
+    CHECK(c == 'x');
+}

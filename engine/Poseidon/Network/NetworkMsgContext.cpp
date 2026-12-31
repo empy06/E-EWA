@@ -1064,12 +1064,18 @@ bool NetworkMessageRaw::GetNoCompression(RString& value)
     int lastPos = _pos;
     if (_externalBuffer)
     {
+        // A search that found no end once need not be repeated further on.
+        if (_pos >= _noStringEndFrom)
+        {
+            return false;
+        }
         while (lastPos < _externalBufferSize && _externalBuffer[lastPos])
         {
             lastPos++;
         }
         if (lastPos >= _externalBufferSize)
         {
+            _noStringEndFrom = _pos;
             return false;
         }
         value = _externalBuffer + _pos;
