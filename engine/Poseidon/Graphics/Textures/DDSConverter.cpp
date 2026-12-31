@@ -5,9 +5,67 @@
 #include <cstring>
 #include <algorithm>
 #include <utility>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Bridge.hpp>
+#include <PoseidonRs/Render.h>
+#endif
 
 namespace Poseidon
 {
+
+#if POSEIDON_USE_RUST
+
+static DDSFile FromReply(Rust::Reply& reply)
+{
+    DDSFile dds;
+    dds.format = static_cast<PixelFormat>(reply.Int());
+    dds.width = reply.Int();
+    dds.height = reply.Int();
+    dds.mipmaps.resize(reply.Count());
+    for (DDSMipLevel& level : dds.mipmaps)
+    {
+        level.width = reply.Int();
+        level.height = reply.Int();
+        reply.Array(level.data);
+    }
+    return dds;
+}
+
+DDSFile DDSConverter::ReadDDSBuffer(const void* data, size_t size)
+{
+    Rust::Reply reply;
+    prs_dds_read(Rust::Bytes(data), size, Rust::Reply::Write, &reply);
+    return FromReply(reply);
+}
+
+std::vector<uint8_t> DDSConverter::WriteDDSBuffer(const DDSFile& dds)
+{
+    std::vector<prs_dds_level> levels;
+    for (const DDSMipLevel& level : dds.mipmaps)
+    {
+        levels.push_back({level.width, level.height, level.data.data(), level.data.size()});
+    }
+    std::vector<uint8_t> buf;
+    prs_dds_write(static_cast<uint8_t>(dds.format), dds.width, dds.height, levels.data(), levels.size(),
+                  Rust::Append<std::vector<uint8_t>>, &buf);
+    return buf;
+}
+
+DDSFile DDSConverter::PAAFileToDDS(const std::string& paaPath)
+{
+    PAAInfo info;
+    if (!ReadPAAInfo(paaPath, info))
+        return {};
+    std::ifstream f(paaPath, std::ios::binary);
+    if (!f.good())
+        return {};
+    const std::string data = Rust::ReadAll(f);
+    Rust::Reply reply;
+    prs_dds_from_paa(Rust::Bytes(data.data()), data.size(), info.isPaa, Rust::Reply::Write, &reply);
+    return FromReply(reply);
+}
+
+#else
 
 // DDS structures (Microsoft spec)
 static constexpr uint32_t DDS_MAGIC = 0x20534444; // "DDS "
@@ -190,6 +248,8 @@ DDSFile DDSConverter::ReadDDSBuffer(const void* data, size_t size)
     return result;
 }
 
+#endif // POSEIDON_USE_RUST
+
 DDSFile DDSConverter::ReadDDS(const std::string& path)
 {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -203,6 +263,8 @@ DDSFile DDSConverter::ReadDDS(const std::string& path)
 }
 
 // --- Writing ---
+
+#if !POSEIDON_USE_RUST
 
 std::vector<uint8_t> DDSConverter::WriteDDSBuffer(const DDSFile& dds)
 {
@@ -263,6 +325,8 @@ std::vector<uint8_t> DDSConverter::WriteDDSBuffer(const DDSFile& dds)
     return buf;
 }
 
+#endif // !POSEIDON_USE_RUST
+
 bool DDSConverter::WriteDDS(const std::string& path, const DDSFile& dds)
 {
     auto buf = WriteDDSBuffer(dds);
@@ -274,6 +338,8 @@ bool DDSConverter::WriteDDS(const std::string& path, const DDSFile& dds)
     f.write(reinterpret_cast<const char*>(buf.data()), buf.size());
     return f.good();
 }
+
+#if !POSEIDON_USE_RUST
 
 // --- PAA → DDS conversion (raw block copy for DXT) ---
 
@@ -404,5 +470,7 @@ DDSFile DDSConverter::PAAFileToDDS(const std::string& paaPath)
 
     return result;
 }
+
+#endif // !POSEIDON_USE_RUST
 
 } // namespace Poseidon

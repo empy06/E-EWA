@@ -11,3 +11,6 @@ pub mod mipmap;
 pub mod pass;
 pub mod shadow;
 pub mod window;
+
+// Pictures and text (G4).
+pub mod image;

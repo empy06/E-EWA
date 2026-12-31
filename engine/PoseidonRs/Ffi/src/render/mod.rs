@@ -9,8 +9,14 @@ mod pass;
 mod shadow;
 mod window;
 
+// Pictures and text (G4).
+mod image;
+
 pub use frame::*;
 pub use matrix::*;
 pub use pass::*;
 pub use shadow::*;
 pub use window::*;
+
+// Pictures and text (G4).
+pub use image::*;

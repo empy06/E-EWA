@@ -148,6 +148,37 @@ extern "C"
     prs_window_placement prs_window_place(const char* mode, size_t mode_size, const int32_t wanted[3],
                                           const int32_t desktop[3]);
 
+    /* Pictures and text (G4). */
+
+    /* Pictures. Formats are those of Poseidon::PixelFormat; what is not one of them counts as unknown. */
+
+    /* A Poseidon::ImageContainer, by the extension of the path. */
+    uint8_t prs_image_container(const char* path, size_t size);
+    size_t prs_image_data_size(int32_t width, int32_t height, uint8_t format);
+    /* target must have room for prs_image_data_size of its format. False if there is no such conversion or source is
+       too short; target is then left as it is. */
+    bool prs_image_convert(const uint8_t* source, size_t source_size, int32_t width, int32_t height, uint8_t from,
+                           uint8_t to, uint8_t* target);
+    /* A BMP file of a picture with three bytes per pixel. top_down is whether it starts with the highest row. */
+    void prs_bmp_write(int32_t width, int32_t height, const uint8_t* rgb, bool top_down, prs_write_fn write,
+                       void* context);
+    /* 1 to write only a PNG file of this name, 2 for only a BMP file, 0 for both with their extensions added. */
+    uint8_t prs_screenshot_files(const char* path, size_t size);
+
+    typedef struct
+    {
+        int32_t width, height;
+        const uint8_t* data;
+        size_t size;
+    } prs_dds_level;
+
+    /* Reply: format, width and height, then for each level width, height and data. */
+    void prs_dds_read(const uint8_t* data, size_t size, prs_write_fn write, void* context);
+    void prs_dds_from_paa(const uint8_t* data, size_t size, bool is_paa, prs_write_fn write, void* context);
+    /* Writes nothing for a picture that is not valid. */
+    void prs_dds_write(uint8_t format, int32_t width, int32_t height, const prs_dds_level* levels, size_t level_count,
+                       prs_write_fn write, void* context);
+
 #ifdef __cplusplus
 }
 #endif
