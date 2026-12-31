@@ -113,6 +113,8 @@ These are in the original, so the port repeats them, except that Rust never writ
 
 - Graphics settings are applied before the world exists, so static objects have no shadow after a start
   until shadows are switched on again.
+- `StreetLampType::InitShape` and the constructor of `StreetLamp` use the model without asking whether there is
+  one, so creating a "StreetLamp", whose class has no model, in a script crashes the game (`ObjectClasses.cpp`).
 - `Pactext` logs "Texture format" for every DXT5 texture: its pitch code has no case for DXT5, and DXT3 and
   DXT4 lack a `break`. The textures look right. (G4)
 - `EngineGL33::DrawPoly` (both versions in `EngineGL33_2D.cpp`) fills buffers for 32 corners before it checks
