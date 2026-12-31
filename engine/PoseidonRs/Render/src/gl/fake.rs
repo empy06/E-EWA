@@ -459,7 +459,7 @@ impl Gl for Fake {
         }
     }
 
-    fn shader_source(&self, shader: u32, text: &str) {
+    fn shader_source(&self, shader: u32, text: &[u8]) {
         self.0.add(format!("shader_source {shader} {} bytes", text.len()));
     }
     fn get_shader_iv(&self, shader: u32, what: u32) -> i32 {

@@ -158,6 +158,14 @@ These are in the original, so the port repeats them, except that Rust never writ
   once, and can go past the end of the list (`ShapeFile.cpp`). Shapes copied with `Shape(shape, ...)` lose their
   proxies (`ShapeSetup.cpp`). Sorting by texture looks at the flags of the first face twice (`Shape.cpp`). The cache
   of shadows never counts, so only time limits it: unused shadows go after a minute (`Shadow.cpp`).
+- Shaders (G5 A; read in the C++): the waves of water do not move, since their shift is written to the third column
+  of the texture matrix, which the shader multiplies by 0; it belongs in the fourth, `move[12]` and `move[13]`. The
+  file with compiled shaders does not notice shaders from `--shader-override-dir`: a file from before hides them, and
+  one made with them keeps them when they are gone.
+
+One difference on purpose: on Windows, the original reads the folder of the shader cache, and that of
+`--shader-override-dir`, in the code page of the system although the name is UTF-8. With a user name such as `Jörg` it
+looks in the wrong folder. Rust finds the right one. (G5 A)
 
 The porters also reported these. They are repeated in Rust and not confirmed yet:
 

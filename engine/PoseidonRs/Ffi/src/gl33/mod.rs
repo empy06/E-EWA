@@ -1,6 +1,7 @@
 //! C interface of the OpenGL backend, `poseidon_render::gl`; declared in `include/PoseidonRs/GL33.h`.
 
 mod opengl;
+mod shader;
 
 use poseidon_render::gl::{Backend, BindCounts, Device, Level};
 

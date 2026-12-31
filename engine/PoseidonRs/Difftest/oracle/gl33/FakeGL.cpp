@@ -387,7 +387,7 @@ void FakeProgramBinary(GLuint program, GLenum format, const void* data, GLsizei 
 void FakeGetProgramBinary(GLuint program, GLsizei size, GLsizei* length, GLenum* format, void* data)
 {
     Record("glGetProgramBinary", program, size);
-    const int written = std::min<int>(size, Fake().binarySize);
+    const int written = FailsNow(Fake().failBinaryIn) ? 0 : std::min<int>(size, Fake().binarySize);
     *length = written;
     *format = 0x1234;
     memset(data, static_cast<int>(program), written);
@@ -430,6 +430,8 @@ void FakeGetProgramInfoLog(GLuint program, GLsizei size, GLsizei* length, GLchar
 GLint FakeGetUniformLocation(GLuint program, const GLchar* name)
 {
     Record("glGetUniformLocation", program, std::string(name));
+    if (name == Fake().missingName)
+        return -1;
     const int next = static_cast<int>(state.locations.size());
     return state.locations.try_emplace({program, name}, next).first->second;
 }
@@ -437,7 +439,7 @@ GLint FakeGetUniformLocation(GLuint program, const GLchar* name)
 GLuint FakeGetUniformBlockIndex(GLuint program, const GLchar* name)
 {
     Record("glGetUniformBlockIndex", program, std::string(name));
-    return static_cast<GLuint>(name[0]);
+    return name == Fake().missingName ? GL_INVALID_INDEX : static_cast<GLuint>(name[0]);
 }
 
 void FakeUseProgram(GLuint program)

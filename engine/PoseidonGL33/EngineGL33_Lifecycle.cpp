@@ -1,5 +1,6 @@
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
@@ -165,7 +166,11 @@ void EngineGL33::InitDraw(bool clear, PackedColor color)
     // are not in the key, so a cache that survived into the next frame could
     // freeze a dusk/dawn transition on a static same-material draw. Resetting per
     // frame keeps those fresh without widening the per-draw key.
+#if POSEIDON_USE_RUST
+    prs_gl33_forget_material(RustGL33());
+#else
     _materialSetSpec = -1;
+#endif
 
     base::InitDraw();
 

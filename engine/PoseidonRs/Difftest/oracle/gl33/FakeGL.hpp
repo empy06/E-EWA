@@ -28,6 +28,8 @@ struct FakeGL
     int failMapIn = 0;         // glMapBuffer and glMapBufferRange
     int failFramebufferIn = 0; // glCheckFramebufferStatus
     unsigned contextFlags = 2; // debug
+    int failBinaryIn = 0;      // glGetProgramBinary, which then writes nothing
+    std::string missingName;   // of a uniform or a block that no program has
 
     // Writes something that is not an OpenGL call.
     void Note(const char* what, int64_t value) { out->Int(what, value); }

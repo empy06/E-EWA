@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
@@ -16,6 +17,207 @@
 #include <sstream>
 #include <map>
 #include <vector>
+
+#if POSEIDON_USE_RUST
+
+// The texts of the shaders are below, in the part for C++. Rust reads them from there, too.
+
+#include <Poseidon/Graphics/Rendering/Lighting/RustLight.hpp>
+
+static_assert(sizeof(FrameState) == sizeof(prs_gl33_frame));
+static_assert(offsetof(FrameState, cameraPos) == offsetof(prs_gl33_frame, camera));
+static_assert(offsetof(FrameState, fogParams) == offsetof(prs_gl33_frame, fog));
+static_assert(offsetof(FrameState, sunEnabled) == offsetof(prs_gl33_frame, sun_enabled));
+static_assert(sizeof(GfxMatrix) == sizeof(prs_gl33_frame::view));
+static_assert(EngineGL33::kShadowCascades == 4);
+
+namespace
+{
+// Where the sun is, for water.
+class Sun
+{
+  public:
+    Sun() : _known(GScene && GScene->MainLight())
+    {
+        if (_known)
+            _direction = Rust::Same(GScene->MainLight()->SunDirection());
+    }
+    operator const prs_vec3*() const { return _known ? &_direction : nullptr; }
+
+  private:
+    bool _known;
+    prs_vec3 _direction;
+};
+
+const prs_gl33_frame* Same(const FrameState& frame)
+{
+    return reinterpret_cast<const prs_gl33_frame*>(&frame);
+}
+} // namespace
+
+void SetShaderOverrideDir(const std::string& dir)
+{
+    prs_gl33_set_shader_overrides(RustGL33(), dir.data(), dir.size());
+}
+
+void EngineGL33::InitVertexShaders()
+{
+    prs_gl33_init_vertex_shaders(RustGL33());
+}
+
+void EngineGL33::DeinitVertexShaders()
+{
+    prs_gl33_deinit_vertex_shaders(RustGL33());
+}
+
+void EngineGL33::InitPixelShaders()
+{
+    const std::string folder = GamePaths::Instance().CacheDir();
+    _psConstants = PSConstants{};
+    prs_gl33_init_pixel_shaders(RustGL33(), folder.data(), folder.size(), Rust::Same(_fogColor));
+}
+
+void EngineGL33::DeinitPixelShaders()
+{
+    prs_gl33_deinit_pixel_shaders(RustGL33());
+}
+
+void EngineGL33::SelectVertexShader(VertexShaderID vs)
+{
+    prs_gl33_select_vertex_shader(RustGL33(), static_cast<uint8_t>(vs), vs == VSScreen ? _vaoScreen : _vaoMesh, Sun());
+}
+
+void EngineGL33::SelectPixelShader(PixelShaderID ps)
+{
+    prs_gl33_select_pixel_shader(RustGL33(), static_cast<uint8_t>(ps), Sun());
+}
+
+void EngineGL33::FlushVSConstants()
+{
+    prs_gl33_flush_vertex_constants(RustGL33());
+}
+
+void EngineGL33::FlushPSConstants()
+{
+    prs_gl33_flush_pixel_constants(RustGL33());
+}
+
+void EngineGL33::UploadPSConstant(int reg, const float* data)
+{
+    prs_gl33_set_pixel_constant(RustGL33(), reg, data);
+}
+
+void EngineGL33::UploadPSFogColor(const Color& fogColor)
+{
+    prs_gl33_set_fog_color(RustGL33(), Rust::Same(fogColor));
+}
+
+void EngineGL33::UploadVSScreenConstants()
+{
+    prs_gl33_set_screen_size(RustGL33(), _w, _h);
+}
+
+// The bias is for engines without _canZBias.
+FrameState EngineGL33::BuildFrameState(Camera* camera, LightSun* sun, int, const Color& fogColor, bool sunEnabled)
+{
+    static_assert(_canZBias);
+    const Matrix4 inverse = camera->InverseScaled();
+    const prs_gl33_view view = {*Rust::Same(&inverse),
+                                *Rust::Same(&camera->ProjectionNormal()),
+                                Rust::Same(camera->Position()),
+                                _w,
+                                _h,
+                                GScene ? GScene->GetFogMinRange() : camera->ClipNear(),
+                                GScene ? GScene->GetFogMaxRange() : camera->ClipFar(),
+                                Rust::Same(fogColor),
+                                Rust::Same(sun->Direction()),
+                                sunEnabled};
+    FrameState frame;
+    prs_gl33_frame_state(&view, reinterpret_cast<prs_gl33_frame*>(&frame));
+    return frame;
+}
+
+void EngineGL33::UploadFrameConstants(const FrameState& frame)
+{
+    prs_gl33_set_frame(RustGL33(), Same(frame));
+}
+
+void EngineGL33::UploadVSProjection(const FrameState& frame)
+{
+    prs_gl33_set_projection(RustGL33(), Same(frame)->projection[0]);
+}
+
+void EngineGL33::SetShaderFogEnabled(bool enabled)
+{
+    _frameState.fogParams[2] = enabled ? 1.0f : 0.0f;
+    prs_gl33_set_fog(RustGL33(), _frameState.fogParams);
+}
+
+void EngineGL33::UploadVSWorldMatrix(const float worldMatrix[16])
+{
+    prs_gl33_set_world(RustGL33(), worldMatrix);
+}
+
+void EngineGL33::UploadObjectConstants(const DrawItem& item)
+{
+    UploadVSWorldMatrix(reinterpret_cast<const float*>(&item.worldMatrix));
+}
+
+void EngineGL33::UploadWorldInstances(const float* matrices, int count)
+{
+    prs_gl33_set_instances(RustGL33(), matrices, count);
+}
+
+void EngineGL33::UploadVSTexGenConstants(TexGenMode mode)
+{
+    prs_gl33_set_tex_gen(RustGL33(), static_cast<uint8_t>(mode), Glob.time.toFloat());
+}
+
+void EngineGL33::UpdateShadowMapLitState()
+{
+    if (!_shadowTuning.enabled || !_shadowMapActive)
+    {
+        prs_gl33_set_shadow_map(RustGL33(), nullptr);
+        return;
+    }
+    prs_gl33_shadow_map map = {_shadowMapTex, _shadowMapRes, _shadowCascades, _shadowOmniCount};
+    memcpy(map.matrices, _shadowMapVP, sizeof(map.matrices));
+    memcpy(map.distances, _shadowSplits, sizeof(map.distances));
+    memcpy(map.camera_direction, _shadowCamFwd, sizeof(map.camera_direction));
+    map.sun = _shadowSunFactor;
+    map.darkness = _shadowTuning.darkness;
+    map.fade_range = _shadowTuning.fadeRange;
+    map.bias = _shadowTuning.biasBase;
+    prs_gl33_set_shadow_map(RustGL33(), &map);
+}
+
+void EngineGL33::EnableNightEye(float night)
+{
+    if (_nightVision)
+        night = 0;
+    if (!prs_gl33_night_eye_changes(RustGL33(), night))
+        return;
+    FlushQueues();
+    prs_gl33_set_night_eye(RustGL33(), night, Sun());
+}
+
+void EngineGL33::ApplyGammaPass()
+{
+    if (!_glContext)
+        return;
+    int width = _w, height = _h;
+    if (_sdlWindow)
+        SDL_GetWindowSizeInPixels(_sdlWindow, &width, &height);
+    if (prs_gl33_apply_gamma(RustGL33(), _gamma, width, height, _samplerObjects[0]))
+        InvalidatePipelineCache();
+}
+
+void EngineGL33::DestroyGammaTarget()
+{
+    prs_gl33_destroy_gamma(RustGL33());
+}
+
+#else
 
 // Screen-space vertex shader (pre-transformed TLVertex).
 // Attribute layout matches VAO: pos(vec3)@0, rhw(float)@1, color@2, specular@3, uv0@4, uv1@5
@@ -1823,3 +2025,5 @@ void EngineGL33::UploadPSFogColor(const Color& fogColor)
     _psConstants.fogColor[3] = 1.0f;
     UploadPSConstant(PSConstants::SlotFogColor, _psConstants.fogColor);
 }
+
+#endif // POSEIDON_USE_RUST

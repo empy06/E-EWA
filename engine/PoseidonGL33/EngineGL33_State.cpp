@@ -1,5 +1,6 @@
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
+#include <PoseidonGL33/RustGL33.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
 #include <Poseidon/Graphics/Core/GLBlendState.hpp>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
@@ -475,7 +476,9 @@ void EngineGL33::Init3DState()
     _minGuardY = static_cast<int>(-maxBand);
     _maxGuardY = static_cast<int>(_h + maxBand);
 
+#if !POSEIDON_USE_RUST // else InitPixelShaders does it
     _nightEye = 0;
+#endif
     _pixelSize = 32;
     _depthBpp = 32;
 
@@ -541,12 +544,16 @@ void EngineGL33::Init3DState()
     _activePassId = PassId::Opaque;
     BeginScreenPass();
 
+#if POSEIDON_USE_RUST
+    prs_gl33_start_material(RustGL33());
+#else
     _materialSet.ambient = HBlack;
     _materialSet.diffuse = HBlack;
     _materialSet.forcedDiffuse = HBlack;
     _materialSet.emmisive = HBlack;
     _materialSet.specFlags = 0;
     _materialSetSpec = 0;
+#endif
 
     // Create the offscreen frame target (carries MSAA + SSAA scale) and make
     // it the draw target.  The window framebuffer only ever receives the
