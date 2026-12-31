@@ -1,6 +1,7 @@
 //! The OpenGL backend, `PoseidonGL33`. See `STEP3.md`, G5.
 
 mod bind;
+pub mod buffer;
 pub mod names;
 pub mod shader;
 pub mod texture;
@@ -18,11 +19,17 @@ pub struct Backend {
     pub device: Device,
     pub textures: texture::Textures,
     pub shaders: shader::Shaders,
+    pub buffers: buffer::Buffers,
 }
 
 impl Backend {
     pub fn new(device: Device) -> Self {
-        Self { device, textures: Default::default(), shaders: Default::default() }
+        Self {
+            device,
+            textures: Default::default(),
+            shaders: Default::default(),
+            buffers: Default::default(),
+        }
     }
 }
 
@@ -313,4 +320,14 @@ pub trait Gl {
     /// Does nothing if the driver has no debug groups; so does `pop_debug_group`.
     fn push_debug_group(&self, source: u32, id: u32, text: &str);
     fn has_clip_control(&self) -> bool;
+
+    // Buffers, render targets and shadow maps.
+
+    fn buffer_floats(&self, target: u32, data: &[f32], usage: u32);
+    /// Maps the whole buffer, which has `size` bytes, like `buffer_filled`.
+    fn map_buffer(&self, target: u32, size: usize, write: &mut dyn FnMut(&mut [u8])) -> bool;
+    /// `read_pixels` of depths, from the corner at 0, 0.
+    fn read_depth(&self, size: [i32; 2], depths: &mut [f32]);
+    /// `get_tex_image` of level 0 with depths. The texture must not be larger than `size`.
+    fn get_depths(&self, target: u32, size: [i32; 3], depths: &mut [f32]);
 }

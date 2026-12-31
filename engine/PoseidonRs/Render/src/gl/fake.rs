@@ -515,4 +515,23 @@ impl Gl for Fake {
     fn has_clip_control(&self) -> bool {
         true
     }
+
+    // Buffers, render targets and shadow maps.
+
+    fn buffer_floats(&self, target: u32, data: &[f32], usage: u32) {
+        self.0.add(format!("buffer_floats {target} {data:?} {usage}"));
+    }
+    fn map_buffer(&self, target: u32, size: usize, write: &mut dyn FnMut(&mut [u8])) -> bool {
+        self.map_buffer_range(target, 0, size, super::names::WRITE_ONLY, write)
+    }
+    fn read_depth(&self, size: [i32; 2], depths: &mut [f32]) {
+        self.0.add(format!("read_depth {size:?}"));
+        depths.fill(0.5);
+    }
+    fn get_depths(&self, target: u32, size: [i32; 3], depths: &mut [f32]) {
+        self.0.add(format!("get_depths {target} {size:?}"));
+        for (i, depth) in depths.iter_mut().enumerate() {
+            *depth = i as f32 / 8.0;
+        }
+    }
 }

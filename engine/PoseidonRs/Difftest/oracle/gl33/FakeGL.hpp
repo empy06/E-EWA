@@ -35,6 +35,9 @@ struct FakeGL
     int failBinaryIn = 0;      // glGetProgramBinary, which then writes nothing
     std::string missingName;   // of a uniform or a block that no program has
 
+    // For buffers, render targets and shadow maps.
+    bool context = true; // whether there is an OpenGL at all
+
     // Writes something that is not an OpenGL call.
     void Note(const char* what, int64_t value) { out->Int(what, value); }
 

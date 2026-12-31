@@ -7,10 +7,38 @@
 
 #include <glad/gl.h>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonGL33/RustGL33.hpp>
+#endif
+
 void EngineGL33::CreateTextBank()
 {
     _textBank = new TextBankGL33(this);
 }
+
+#if POSEIDON_USE_RUST
+
+void EngineGL33::CreateVB()
+{
+    if (!_glContext)
+        return;
+    const prs_gl33_queue_buffers made = prs_gl33_new_queue_buffers(RustGL33(), MeshBufferLength, IndexBufferLength);
+    _vbo = made.vertices;
+    _ibo = made.indices;
+    _vaoScreen = made.screen_array;
+    _vaoMesh = made.mesh_array;
+    _queueNo._vertexBufferUsed = 0;
+    _queueNo._indexBufferUsed = 0;
+}
+
+void EngineGL33::DestroyVB()
+{
+    prs_gl33_delete_queue_buffers(RustGL33(), {_vbo, _ibo, _vaoScreen, _vaoMesh});
+    _vbo = _ibo = _vaoScreen = _vaoMesh = 0;
+    _lastQueueSource = nullptr;
+}
+
+#else
 
 void EngineGL33::CreateVB()
 {
@@ -79,6 +107,8 @@ void EngineGL33::DestroyVB()
     }
     _lastQueueSource = nullptr;
 }
+
+#endif // POSEIDON_USE_RUST
 
 void EngineGL33::CreateVBTL() {}
 void EngineGL33::DestroyVBTL() {}

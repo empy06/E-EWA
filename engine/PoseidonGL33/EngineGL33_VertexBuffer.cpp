@@ -16,6 +16,78 @@ using namespace Poseidon::Dev;
 
 #include <glad/gl.h>
 
+#if POSEIDON_USE_RUST
+
+#include <PoseidonGL33/RustGL33.hpp>
+#include <Poseidon/Graphics/Rendering/Shape/RustShape.hpp>
+
+namespace
+{
+
+prs_gl33_shape VerticesOf(const Shape& shape)
+{
+    const prs_vertices vertices = Rust::Vertices(shape);
+    prs_gl33_shape result = {};
+    result.positions = vertices.positions;
+    result.normals = vertices.normals;
+    result.uvs = vertices.uvs;
+    result.vertex_count = vertices.count;
+    return result;
+}
+
+prs_gl33_size WindowSize(SDL_Window* window, int width, int height)
+{
+    if (window)
+        SDL_GetWindowSizeInPixels(window, &width, &height);
+    return {width, height};
+}
+
+} // namespace
+
+// The buffer itself is in Rust.
+class VertexBufferGL33 : public VertexBuffer
+{
+    friend class EngineGL33;
+
+  private:
+    prs_gl33_shape_buffer* _buffer;
+
+  public:
+    explicit VertexBufferGL33(prs_gl33_shape_buffer* buffer) : _buffer(buffer) {}
+    ~VertexBufferGL33() override { prs_gl33_delete_shape_buffer(RustGL33(), _buffer); }
+
+    void Update(const Shape& src, bool dynamic) override
+    {
+        const prs_gl33_shape shape = VerticesOf(src);
+        if (prs_gl33_update_shape_buffer(RustGL33(), _buffer, &shape, dynamic || bufferDirty))
+            bufferDirty = false;
+    }
+};
+
+VertexBuffer* EngineGL33::CreateVertexBuffer(const Shape& src, VBType type)
+{
+    prs_gl33_shape shape = VerticesOf(src);
+    const prs_faces faces = Rust::Faces(src.Faces());
+    shape.faces = faces.data;
+    shape.faces_size = faces.size;
+    shape.corners = faces.corners;
+    shape.face_size = faces.face_size;
+    std::vector<prs_gl33_section> sections;
+    sections.reserve(src.NSections());
+    for (int i = 0; i < src.NSections(); i++)
+    {
+        const ShapeSection& section = src.GetSection(i);
+        const int begin = OffsetDiff(section.beg, src.BeginFaces()), end = OffsetDiff(section.end, src.BeginFaces());
+        sections.push_back({begin, end});
+    }
+    shape.sections = sections.data();
+    shape.section_count = src.NSections();
+    const bool dynamic = type == VBDynamic || type == VBSmallDiscardable;
+    prs_gl33_shape_buffer* buffer = prs_gl33_new_shape_buffer(RustGL33(), &shape, dynamic);
+    return buffer ? new VertexBufferGL33(buffer) : nullptr;
+}
+
+#else
 
 // Index range per mesh section.
 struct VBSectionInfo
@@ -224,10 +296,71 @@ VertexBuffer* EngineGL33::CreateVertexBuffer(const Shape& src, VBType type)
     return nullptr;
 }
 
+#endif // POSEIDON_USE_RUST
+
 int EngineGL33::CompareBuffers(const Shape&, const Shape&)
 {
     return 0;
 }
+
+#if POSEIDON_USE_RUST
+
+void EngineGL33::DrawSectionTL(const Shape& sMesh, int beg, int end)
+{
+    auto* buf = static_cast<VertexBufferGL33*>(sMesh.GetVertexBuffer());
+    if (!buf)
+        return;
+    const prs_gl33_mesh_range range = prs_gl33_shape_buffer_range(buf->_buffer, beg, end);
+    if (range.count <= 0)
+        return;
+
+    _dbgMeshDrawCalls++;
+    _dbgMeshTotalIndices += range.count;
+    LOG_DEBUG(Graphics, "GL33: DrawSectionTL #{} indices={} worldXYZ=({},{},{})", _dbgMeshDrawCalls, range.count,
+              _currentDrawItem.worldMatrix._41, _currentDrawItem.worldMatrix._42, _currentDrawItem.worldMatrix._43);
+
+    // For the check of the frame. It is drawn right here, because what follows counts on that (I-33).
+    DrawItem item = _currentDrawItem;
+    item.isTLDraw = true;
+    item.sectionBegin = beg;
+    item.sectionEnd = end;
+    item.firstIndex = range.first;
+    item.indexCount = range.count;
+    item.vertexBuffer = buf;
+    item.backendMeshHandle = range.array;
+    item.backendTexture1Handle = _lastTexture1Handle;
+    item.passId = SpecToPassId(item.specFlags);
+    _drawItems.push_back(item);
+
+    Poseidon::render::frame::Draw draw;
+    draw.world = item.worldMatrix;
+    draw.mesh.vao = range.array;
+    draw.indexBegin = range.first;
+    draw.indexCount = range.count;
+    draw.textures[0].id = item.backendTextureHandle;
+    draw.textures[1].id = _lastTexture1Handle;
+    EmitDraw(draw);
+}
+
+void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& draw)
+{
+    if (!_glContext || draw.mesh.vao == 0 || draw.indexCount <= 0)
+        return;
+    prs_gl33_bind_mesh(RustGL33(), draw.mesh.vao, draw.textures[0].id, draw.textures[1].id);
+    // Also uploads the other constants of the vertex shader.
+    UploadVSWorldMatrix(reinterpret_cast<const float*>(&draw.world));
+    FlushPSConstants();
+    prs_gl33_draw_mesh(RustGL33(), draw.indexBegin, draw.indexCount, _instCount);
+    ++Poseidon::gPerfDrawCalls;
+}
+
+void EngineGL33::Clear(bool clearZ, bool clear, PackedColor color)
+{
+    if (_glContext)
+        prs_gl33_clear(RustGL33(), clear, color, clearZ);
+}
+
+#else
 
 void EngineGL33::DrawSectionTL(const Shape& sMesh, int beg, int end)
 {
@@ -368,12 +501,97 @@ void EngineGL33::Clear(bool clearZ, bool clear, PackedColor color)
     Poseidon::render::clear::WithMask(mask);
 }
 
+#endif // POSEIDON_USE_RUST
+
 void EngineGL33::ReportGRAM(const char*) {}
 
 AbstractTextBank* EngineGL33::TextBank()
 {
     return _textBank;
 }
+
+#if POSEIDON_USE_RUST
+
+EngineGL33::FrameTarget::FrameTarget()
+{
+    prs_gl33_reset_target(RustGL33());
+}
+
+void EngineGL33::SetRenderScale(float scale)
+{
+    prs_gl33_set_render_scale(RustGL33(), scale);
+}
+
+float EngineGL33::GetRenderScale() const
+{
+    return prs_gl33_render_scale(RustGL33());
+}
+
+void EngineGL33::SetMsaaSamples(int samples)
+{
+    prs_gl33_set_samples(RustGL33(), samples);
+}
+
+int EngineGL33::GetMsaaSamples() const
+{
+    return prs_gl33_samples(RustGL33());
+}
+
+bool EngineGL33::GetAlphaToCoverage() const
+{
+    return _alphaToCoverageCfg && prs_gl33_is_antialiased(RustGL33());
+}
+
+void EngineGL33::RenderTargetSize(int& w, int& h) const
+{
+    const prs_gl33_size size = prs_gl33_target_size(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+    w = size.width;
+    h = size.height;
+}
+
+void EngineGL33::DestroySSAATarget()
+{
+    prs_gl33_delete_target(RustGL33());
+}
+
+void EngineGL33::ApplyPendingRenderScale()
+{
+    prs_gl33_apply_target(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+}
+
+void EngineGL33::ResolveSSAAToDefault()
+{
+    prs_gl33_resolve_target(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+}
+
+void EngineGL33::BindFrameRenderTarget()
+{
+    prs_gl33_bind_target(RustGL33(), WindowSize(_sdlWindow, _w, _h));
+}
+
+void EngineGL33::CaptureScreenshotIfPending()
+{
+    if (_pendingScreenshotPath.GetLength() == 0)
+        return;
+    const RString path = _pendingScreenshotPath;
+    _pendingScreenshotPath = "";
+    const prs_gl33_size size = WindowSize(_sdlWindow, _w, _h);
+    std::vector<uint8_t> rgb(size.width > 0 && size.height > 0 ? size.width * size.height * 3 : 0);
+    if (prs_gl33_capture(RustGL33(), size, rgb.data(), rgb.size()))
+        ScreenshotWriter::WriteRGB(path, size.width, size.height, rgb.data());
+}
+
+int EngineGL33::SampleBackBufferNonBlack()
+{
+    return _glContext ? prs_gl33_count_not_black(RustGL33(), WindowSize(_sdlWindow, _w, _h)) : -1;
+}
+
+bool EngineGL33::SamplePixel(int x, int y, uint8_t* outRGB)
+{
+    return _glContext && outRGB && prs_gl33_sample_pixel(RustGL33(), WindowSize(_sdlWindow, _w, _h), x, y, outRGB);
+}
+
+#else
 
 void EngineGL33::SetRenderScale(float scale)
 {
@@ -520,8 +738,10 @@ void EngineGL33::BindFrameRenderTarget()
     RenderTargetSize(w, h);
     glViewport(0, 0, w, h);
 }
+#endif // POSEIDON_USE_RUST
 void EngineGL33::WorkToBack() {}
 
+#if !POSEIDON_USE_RUST
 void EngineGL33::CaptureScreenshotIfPending()
 {
     if (_pendingScreenshotPath.GetLength() == 0)
@@ -571,6 +791,7 @@ void EngineGL33::CaptureScreenshotIfPending()
     if (onScaledTarget)
         BindFrameRenderTarget();
 }
+#endif
 
 void EngineGL33::BackToFront()
 {
@@ -608,6 +829,7 @@ void EngineGL33::BackToFront()
     BindFrameRenderTarget();
 }
 
+#if !POSEIDON_USE_RUST
 int EngineGL33::SampleBackBufferNonBlack()
 {
     if (!_glContext)
@@ -668,4 +890,4 @@ bool EngineGL33::SamplePixel(int x, int y, uint8_t* outRGB)
     outRGB[2] = pixel[2];
     return true;
 }
-
+#endif

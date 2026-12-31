@@ -23,7 +23,7 @@ Sizes are lines of C++, with headers.
 | **G5** OpenGL backend | `PoseidonGL33` | 10,700 | `Render` | 3 and 4 |
 
 G5 has five parts, see [below](#the-opengl-backend). Its groundwork is done: what is bound
-(`GL33BindCache`), the trait `Gl`, and the check.
+(`GL33BindCache`), the trait `Gl`, and the check. Shaders (A), textures (B) and buffers (C) are merged.
 
 **Merged so far:** G1, G2, G3, G4, I1, I2, I3, S1, S2, S3.
 
@@ -167,6 +167,11 @@ These are in the original, so the port repeats them, except that Rust never writ
   evicted. A texture whose file gets larger while it is loaded keeps its old sizes: the picture can turn black, and
   C++ writes past the end of its memory. C++ does so too for widths such as 5 pixels, and crashes when a texture is
   mixed with one that is missing. Rust has room for these and shows black.
+- Buffers (G5 C; read in the C++): if the driver has fewer samples for smooth edges than are wanted, the render target
+  is made anew in every frame, which costs time. If the framebuffer of the shadow map failed once and then the
+  resolution from before is wanted, the broken one counts as good; a picture of the map written then
+  (`DumpShadowMap`) goes past the end of its memory in C++. After a screenshot of a window without a size, the next
+  drawing goes to the wrong framebuffer.
 
 One difference on purpose: on Windows, the original reads the folder of the shader cache, and that of
 `--shader-override-dir`, in the code page of the system although the name is UTF-8. With a user name such as `Jörg` it

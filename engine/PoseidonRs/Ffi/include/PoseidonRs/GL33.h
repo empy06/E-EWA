@@ -152,6 +152,115 @@ extern "C"
     bool prs_gl33_is_texture_bound(const prs_gl33* gl, int32_t unit, uint32_t texture);
     prs_gl33_bind_counts_t prs_gl33_bind_counts(const prs_gl33* gl);
 
+    /* --- Buffers, render targets and shadow maps: EngineGL33_{VertexBuffer,ShadowDepth,2DRendering}.cpp --- */
+
+    /* The vertices and triangles of a shape on the graphics card. */
+    typedef struct prs_gl33_shape_buffer prs_gl33_shape_buffer;
+
+    /* Where the faces of a section are, in bytes. */
+    typedef struct prs_gl33_section
+    {
+        int32_t begin, end;
+    } prs_gl33_section;
+
+    /* What it is made of. The faces are those of prs_faces. */
+    typedef struct prs_gl33_shape
+    {
+        const prs_vec3 *positions, *normals;
+        const prs_uv* uvs;
+        int32_t vertex_count;
+        const void* faces;
+        int32_t faces_size, corners, face_size;
+        const prs_gl33_section* sections;
+        int32_t section_count;
+    } prs_gl33_shape;
+
+    /* What to draw for some sections. The count is 0 if there is nothing. */
+    typedef struct prs_gl33_mesh_range
+    {
+        uint32_t array;
+        int32_t first, count;
+    } prs_gl33_mesh_range;
+
+    /* Null without vertices, or if OpenGL fails. Either goes to prs_gl33_delete_shape_buffer. */
+    prs_gl33_shape_buffer* prs_gl33_new_shape_buffer(prs_gl33* gl, const prs_gl33_shape* shape, bool dynamic);
+    void prs_gl33_delete_shape_buffer(prs_gl33* gl, prs_gl33_shape_buffer* buffer);
+    /* Needs only the vertices, and copies them if they have changed or the buffer is dynamic. Returns whether it has.
+     */
+    bool prs_gl33_update_shape_buffer(const prs_gl33* gl, const prs_gl33_shape_buffer* buffer,
+                                      const prs_gl33_shape* shape, bool changed);
+    prs_gl33_mesh_range prs_gl33_shape_buffer_range(const prs_gl33_shape_buffer* buffer, int32_t begin, int32_t end);
+
+    /* A texture of 0 leaves the one that is bound. Unit 0 is active afterwards. */
+    void prs_gl33_bind_mesh(prs_gl33* gl, uint32_t array, uint32_t texture0, uint32_t texture1);
+    void prs_gl33_draw_mesh(const prs_gl33* gl, int32_t first, int32_t count, int32_t instances);
+    /* With the depth, also clears the stencil. */
+    void prs_gl33_clear(const prs_gl33* gl, bool clear_color, uint32_t color, bool depth);
+
+    typedef struct prs_gl33_queue_buffers
+    {
+        uint32_t vertices, indices, screen_array, mesh_array;
+    } prs_gl33_queue_buffers;
+
+    prs_gl33_queue_buffers prs_gl33_new_queue_buffers(prs_gl33* gl, size_t vertex_count, size_t index_count);
+    void prs_gl33_delete_queue_buffers(prs_gl33* gl, prs_gl33_queue_buffers buffers);
+
+    /* Where a frame is drawn. Scale and samples count from the next frame on, and are asked for as they are now. The
+     * window is that of the engine, in pixels. */
+    typedef struct prs_gl33_size
+    {
+        int32_t width, height;
+    } prs_gl33_size;
+
+    /* For a new engine. What OpenGL has stays there. */
+    void prs_gl33_reset_target(prs_gl33* gl);
+    void prs_gl33_set_render_scale(prs_gl33* gl, float scale);
+    float prs_gl33_render_scale(const prs_gl33* gl);
+    void prs_gl33_set_samples(prs_gl33* gl, int32_t samples);
+    int32_t prs_gl33_samples(const prs_gl33* gl);
+    bool prs_gl33_is_antialiased(const prs_gl33* gl);
+    prs_gl33_size prs_gl33_target_size(const prs_gl33* gl, prs_gl33_size window);
+    void prs_gl33_delete_target(prs_gl33* gl);
+    /* Makes it for the next frame. */
+    void prs_gl33_apply_target(prs_gl33* gl, prs_gl33_size window);
+    /* Shows it in the window, which is bound afterwards. */
+    void prs_gl33_resolve_target(const prs_gl33* gl, prs_gl33_size window);
+    void prs_gl33_bind_target(const prs_gl33* gl, prs_gl33_size window);
+    /* The picture in the window from the top to the bottom, 3 bytes for each pixel. False if it has no pixels. */
+    bool prs_gl33_capture(const prs_gl33* gl, prs_gl33_size window, uint8_t* rgb, size_t size);
+    /* Of 256 pixels, or -1 if the viewport is empty. */
+    int32_t prs_gl33_count_not_black(const prs_gl33* gl, prs_gl33_size window);
+    /* From the top left corner. False outside of the viewport. */
+    bool prs_gl33_sample_pixel(const prs_gl33* gl, prs_gl33_size window, int32_t x, int32_t y, uint8_t rgb[3]);
+
+    typedef struct prs_gl33_alpha_batch
+    {
+        uint32_t texture;
+        int32_t first_vertex, vertex_count;
+    } prs_gl33_alpha_batch;
+
+    /* Triangles that throw shadows: 3 numbers for a solid vertex, 5 for one with alpha. */
+    typedef struct prs_gl33_casters
+    {
+        const float* solid;
+        int32_t solid_count;
+        const float* alpha;
+        int32_t alpha_count;
+        const prs_gl33_alpha_batch* batches;
+        int32_t batch_count;
+    } prs_gl33_casters;
+
+    /* Draws a map for each light, a matrix of 16 numbers. Returns the texture with all of them, or 0 if there is
+     * nothing to draw or OpenGL fails. Changes depth and culling. */
+    uint32_t prs_gl33_draw_shadow_maps(prs_gl33* gl, const float (*lights)[16], int32_t count, int32_t resolution,
+                                       const prs_gl33_casters* casters);
+    /* Draws solid triangles into a map of its own and reads it back, from the bottom to the top. */
+    bool prs_gl33_probe_shadow_depth(prs_gl33* gl, const float (*light)[16], const float* vertices, int32_t count,
+                                     int32_t resolution, float* depth);
+    /* A gray picture of the first map, from the top to the bottom. */
+    bool prs_gl33_shadow_map_picture(const prs_gl33* gl, int32_t resolution, int32_t cascades, uint8_t* gray,
+                                     size_t size);
+
     /* --- Textures: TextureGL33*.cpp, TextureBankGL33*.cpp ---
      *
      * Formats are numbers of PacFormat. No function here calls back while it uses the backend, so the

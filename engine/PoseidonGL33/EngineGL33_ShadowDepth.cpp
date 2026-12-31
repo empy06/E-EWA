@@ -12,6 +12,88 @@
 #include <cstdint>
 #include <vector>
 
+#if POSEIDON_USE_RUST
+
+#include <PoseidonGL33/RustGL33.hpp>
+
+#include <algorithm>
+
+namespace
+{
+// Matrices of 16 numbers, one after the other.
+const float (*Matrices(const float* numbers))[16]
+{
+    return reinterpret_cast<const float(*)[16]>(numbers);
+}
+} // namespace
+
+bool EngineGL33::ShadowDepthProbe(const float* lightVP16, const float* triXYZ, int vertCount, int res, float* outDepth)
+{
+    if (!outDepth)
+        return false;
+    const bool ok =
+        _glContext && prs_gl33_probe_shadow_depth(RustGL33(), Matrices(lightVP16), triXYZ, vertCount, res, outDepth);
+    // It has changed depth and culling.
+    InvalidatePipelineCache();
+    return ok;
+}
+
+void EngineGL33::RenderShadowDepthScene(const float* lightVPs, const float* splitViewDist, const float* camFwd3,
+                                        int numCascades, int omniCount, int res, const ShadowCasterSet& casters)
+{
+    if (numCascades > kShadowCascades)
+        numCascades = kShadowCascades;
+
+    // Textures that no mesh has used yet are loaded here.
+    std::vector<prs_gl33_alpha_batch> batches;
+    batches.reserve(static_cast<size_t>(casters.alphaBatchCount));
+    for (int b = 0; b < casters.alphaBatchCount; b++)
+    {
+        const ShadowCasterBatch& batch = casters.alphaBatches[b];
+        TextureGL33* texture = static_cast<TextureGL33*>(batch.texture);
+        if (_textBank && texture)
+            _textBank->UseMipmap(texture, 0, 0);
+        const GLuint handle = texture ? texture->GetHandle() : 0;
+        batches.push_back({handle != 0 ? handle : _fallbackWhiteTex, batch.firstVertex, batch.vertexCount});
+    }
+
+    unsigned int map = 0;
+    if (_glContext && numCascades >= 1)
+    {
+        const prs_gl33_casters all = {casters.solidXYZ,   casters.solidVertexCount,
+                                      casters.alphaXYZUV, casters.alphaVertexCount,
+                                      batches.data(),     static_cast<int>(batches.size())};
+        map = prs_gl33_draw_shadow_maps(RustGL33(), Matrices(lightVPs), numCascades, res, &all);
+    }
+    if (numCascades >= 1)
+    {
+        // It has changed depth and culling.
+        InvalidatePipelineCache();
+    }
+    _shadowMapActive = map != 0;
+    if (!_shadowMapActive)
+        return;
+    _shadowMapTex = map;
+    _shadowMapRes = res;
+    _shadowCascades = numCascades;
+    _shadowOmniCount = std::clamp(omniCount, 0, numCascades);
+    std::copy_n(lightVPs, numCascades * 16, _shadowMapVP);
+    std::copy_n(splitViewDist, numCascades, _shadowSplits);
+    std::copy_n(camFwd3, 3, _shadowCamFwd);
+}
+
+bool EngineGL33::DumpShadowMap(const char* path)
+{
+    if (!_glContext || !path || !_shadowMapActive || _shadowMapRes <= 0)
+        return false;
+    const int res = _shadowMapRes;
+    std::vector<uint8_t> gray(static_cast<size_t>(res) * res);
+    return prs_gl33_shadow_map_picture(RustGL33(), res, _shadowCascades, gray.data(), gray.size()) &&
+           ::PNGWriter::WritePNG(path, res, res, 1, gray.data());
+}
+
+#else
+
 // Self-contained offscreen depth render used to validate the GL shadow-depth
 // path against the CPU oracle. Renders
 // triangle geometry from the light into a depth FBO and reads the depth back.
@@ -497,6 +579,8 @@ bool EngineGL33::DumpShadowMap(const char* path)
     }
     return ::PNGWriter::WritePNG(path, res, res, 1, gray.data());
 }
+
+#endif // POSEIDON_USE_RUST
 
 bool EngineGL33::ShadowMapCacheSelfTest()
 {

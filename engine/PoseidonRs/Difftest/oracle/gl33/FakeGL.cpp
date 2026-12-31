@@ -38,6 +38,7 @@ struct State
     GLuint vao = 0, program = 0, drawFramebuffer = 0, readFramebuffer = 0;
     GLint viewport[4] = {0, 0, 640, 480};
     int alignment = 4, rowLength = 0;
+    std::map<GLuint, size_t> layered; // pixels of texture arrays
 } state;
 
 struct Arguments
@@ -549,6 +550,7 @@ void FakeTexImage3D(GLenum target, GLint level, GLint internal, GLsizei width, G
 {
     Record("glTexImage3D", target, level, internal, width, height, depth, border, format, type,
            Pixels(data, width, height * depth, format, type));
+    state.layered[state.textures[{state.unit, target}]] = static_cast<size_t>(width) * height * depth;
 }
 
 void FakeTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,
@@ -564,10 +566,16 @@ void FakeReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum form
     Fill(pixels, width * height * PixelSize(format, type));
 }
 
-void FakeGetTexImage(GLenum target, GLint level, GLenum format, GLenum type, void*)
+void FakeGetTexImage(GLenum target, GLint level, GLenum format, GLenum type, void* pixels)
 {
-    // The size is not known here, so the texture stays what the caller has put into the memory.
+    // Other sizes are not known here, so the texture stays what the caller has put into the memory.
     Record("glGetTexImage", target, level, format, type);
+    if (target != GL_TEXTURE_2D_ARRAY || type != GL_FLOAT)
+        return;
+    const size_t size = state.layered[state.textures[{state.unit, target}]];
+    for (size_t i = 0; i < size; i++) // depths from 0 to 1
+        static_cast<float*>(pixels)[i] = static_cast<float>((i * 37 + state.last['r']) % 1001) / 1000.0f;
+    state.last['r'] += 11;
 }
 
 GLenum FakeGetError()
@@ -784,7 +792,7 @@ extern "C"
     SDL_GLContext __wrap_SDL_GL_CreateContext(SDL_Window*)
     {
         static int context;
-        return reinterpret_cast<SDL_GLContext>(&context);
+        return Fake().context ? reinterpret_cast<SDL_GLContext>(&context) : nullptr;
     }
     bool __wrap_SDL_GL_DestroyContext(SDL_GLContext)
     {
