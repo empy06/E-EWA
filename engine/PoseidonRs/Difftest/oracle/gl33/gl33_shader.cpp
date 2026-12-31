@@ -365,7 +365,7 @@ void Change(Engine& engine, Script& script)
 // Makes the shaders again, in the ways the game has.
 void Restart(Stage& stage, Script& script)
 {
-    switch (script.Choice(4))
+    switch (script.Choice(5))
     {
         case 0:
             GEngine->OnWindowResized(200 + script.Choice(256), 200 + script.Choice(256));
@@ -378,6 +378,11 @@ void Restart(Stage& stage, Script& script)
             static int rate = 60;
             GEngine->OnFullscreenChanged(false);
             GEngine->SwitchRefreshRate(++rate);
+            break;
+        case 4:
+            // A new engine after one that has drawn.
+            stage.Stop();
+            stage.Start();
             break;
     }
 }

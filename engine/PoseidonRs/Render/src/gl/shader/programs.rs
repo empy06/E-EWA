@@ -133,8 +133,10 @@ impl Programs {
             // If this fails, so does writing the file.
             let _ = fs::create_dir_all(path::from_bytes(cache_folder));
             if fs::write(&file, cache::write(hash, &stored)).is_err() {
-                device
-                    .log(Level::Debug, format_args!("GL33: shader cache: cannot write '{shown}'"));
+                device.log(
+                    Level::Debug,
+                    format_args!("GL33: shader cache: cannot open '{shown}' for write"),
+                );
             }
             let count = stored.len();
             device.log(Level::Info, format_args!("GL33: shader cache saved ({count} entries)"));
@@ -247,19 +249,18 @@ fn restore(gl: &dyn Gl, stored: &StoredProgram) -> Option<u32> {
 
 /// `CaptureProgramBinary`
 fn to_store(device: &Device, program: u32) -> Option<StoredProgram> {
+    let debug = |message| device.log(Level::Debug, message);
     let size = device.gl.get_program_iv(program, names::PROGRAM_BINARY_LENGTH);
-    let size = usize::try_from(size).ok().filter(|&size| size > 0);
-    let stored = size.map(|size| device.gl.get_program_binary(program, size));
-    match stored {
-        Some((format, data)) if !data.is_empty() => Some(StoredProgram { format, data }),
-        _ => {
-            device.log(
-                Level::Debug,
-                format_args!("GL33: shader cache: the driver does not return prog={program}"),
-            );
-            None
-        }
+    let Some(size) = usize::try_from(size).ok().filter(|&size| size > 0) else {
+        debug(format_args!("GL33: shader cache: GL_PROGRAM_BINARY_LENGTH=0 for prog={program}"));
+        return None;
+    };
+    let (format, data) = device.gl.get_program_binary(program, size);
+    if data.is_empty() {
+        debug(format_args!("GL33: shader cache: glGetProgramBinary returned 0 for prog={program}"));
+        return None;
     }
+    Some(StoredProgram { format, data })
 }
 
 /// Tells a program where its constants and textures are.
