@@ -6,9 +6,11 @@ use std::ops::Range;
 use poseidon_core::math::{Matrix3, Matrix4, Plane, Vector3};
 
 use super::faces::{Face, Faces, NewFaces};
-use super::ground::{Cut, Grid, Space};
+use super::ground::{one_part, Cuttable, Grid, Space};
 use super::special;
-use crate::mesh::{at, flags, is_back_face, Corner, Cutter, Frustum, NewVertex, Table};
+use crate::mesh::{
+    at, common_side, flags, is_back_face, Corner, Cutter, Frustum, NewVertex, Table,
+};
 
 /// The landscape as the camera sees it.
 #[derive(Clone, Copy, Debug)]
@@ -85,7 +87,7 @@ impl<'a> Clipper<'a> {
             Vec::new()
         } else {
             let corners = self.corners(face);
-            self.cutter.clip(&corners, &self.frustum, planes).unwrap_or(corners)
+            self.cutter.clip_own(corners, &self.frustum, planes)
         };
         self.cutter.mark_inside(polygon.iter().map(|corner| corner.index), self.flags);
         Some(polygon)
@@ -117,7 +119,9 @@ impl<'a> Clipper<'a> {
                 count += 1;
                 continue;
             };
-            self.clipped.append(faces.words(same), count);
+            if count > 0 {
+                self.clipped.append(faces.words(same), count);
+            }
             (same, count) = (face.at.end..face.at.end, 0);
             self.push(&face, &polygon);
         }
@@ -139,7 +143,7 @@ impl<'a> Clipper<'a> {
         for face in faces.range(section) {
             let corners = pieces.clipper.corners(&face);
             if face.special & special::ON_SURFACE == 0 {
-                pieces.clipper.check_clip(&face, &corners);
+                pieces.clipper.check_clip(&face, corners);
                 continue;
             }
             let point = |&corner: &Corner| pieces.clipper.cutter.point(corner);
@@ -152,8 +156,8 @@ impl<'a> Clipper<'a> {
     }
 
     /// `CheckClip`, by the positions of the vertices.
-    fn check_clip(&mut self, face: &Face, polygon: &[Corner]) {
-        let polygon = self.cutter.check_clip(polygon, &self.frustum, flags::VIEW);
+    fn check_clip(&mut self, face: &Face, polygon: Vec<Corner>) {
+        let polygon = self.cutter.check_clip_own(polygon, &self.frustum, flags::VIEW);
         self.cutter.mark_inside(polygon.iter().map(|corner| corner.index), self.flags);
         self.push(face, &polygon);
     }
@@ -167,15 +171,19 @@ struct Pieces<'c, 'a, 'f, Surface> {
     face: Option<Face<'f>>,
 }
 
-impl<Surface: FnMut(f32, f32) -> f32> Cut for Pieces<'_, '_, '_, Surface> {
+impl<Surface: FnMut(f32, f32) -> f32> Cuttable for Pieces<'_, '_, '_, Surface> {
     type Polygon = Vec<Corner>;
 
     fn is_empty(polygon: &Vec<Corner>) -> bool {
         polygon.is_empty()
     }
 
-    fn split(&mut self, polygon: &Vec<Corner>, plane: &Plane) -> [Vec<Corner>; 2] {
-        self.clipper.cutter.split(polygon, plane)
+    fn split(&mut self, polygon: Vec<Corner>, plane: &Plane) -> [Vec<Corner>; 2] {
+        let cutter = &mut self.clipper.cutter;
+        match common_side(&polygon, |corner| plane.distance(cutter.point(corner)) < 0.0) {
+            Some(outside) => one_part(polygon, outside),
+            None => cutter.split(&polygon, plane),
+        }
     }
 
     fn finish(&mut self, piece: Vec<Corner>) {
@@ -184,7 +192,7 @@ impl<Surface: FnMut(f32, f32) -> f32> Cut for Pieces<'_, '_, '_, Surface> {
         let cutter = &mut self.clipper.cutter;
         cutter.fit_to_landscape(&piece, to_world, to_view, *y, &mut self.surface);
         if let Some(face) = &self.face {
-            self.clipper.check_clip(face, &piece);
+            self.clipper.check_clip(face, piece);
         }
     }
 }

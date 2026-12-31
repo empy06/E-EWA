@@ -7,7 +7,9 @@ use poseidon_core::math::{larger, round_down, smaller, Matrix3, Matrix4, Plane, 
 
 use super::faces::{Faces, NewFaces, Texture};
 use super::merge::PRECISION;
-use crate::mesh::{self, at, flags, split, Parts, Uv, Vertex, Vertices};
+use crate::mesh::{
+    at, common_side, cut, flags, place_corners, split_placed, Cut, Placed, Uv, Vertex, Vertices,
+};
 
 /// The squares of the landscape.
 #[repr(C)]
@@ -40,16 +42,25 @@ impl Grid {
 }
 
 /// Something with polygons that can be cut.
-pub(super) trait Cut {
+pub(super) trait Cuttable {
     type Polygon;
 
     fn is_empty(polygon: &Self::Polygon) -> bool;
 
     /// The part in front of a plane and that behind it.
-    fn split(&mut self, polygon: &Self::Polygon, plane: &Plane) -> [Self::Polygon; 2];
+    fn split(&mut self, polygon: Self::Polygon, plane: &Plane) -> [Self::Polygon; 2];
 
     /// Takes a piece that lies on one triangle.
     fn finish(&mut self, piece: Self::Polygon);
+}
+
+/// The parts of a polygon that a plane does not cut.
+pub(super) fn one_part<T>(polygon: Vec<T>, outside: bool) -> [Vec<T>; 2] {
+    if outside {
+        [Vec::new(), polygon]
+    } else {
+        [polygon, Vec::new()]
+    }
 }
 
 /// The world in the space of the polygons.
@@ -66,7 +77,7 @@ impl<Place: Fn(Vector3) -> Vector3> Space<Place> {
     }
 
     /// Cuts a polygon that touches only `squares`.
-    pub fn split_at_triangles<C: Cut>(
+    pub fn split_at_triangles<C: Cuttable>(
         &self,
         cut: &mut C,
         polygon: C::Polygon,
@@ -88,7 +99,7 @@ impl<Place: Fn(Vector3) -> Vector3> Space<Place> {
                 let z = row as f32 * grid.size;
                 let border = |column| plane(aside, edge(column), z);
                 cut_in_strips(cut, strip, squares.x, border, |cut, square, column| {
-                    for piece in cut.split(&square, &plane(across, edge(column), z)) {
+                    for piece in cut.split(square, &plane(across, edge(column), z)) {
                         if !C::is_empty(&piece) {
                             cut.finish(piece);
                         }
@@ -101,7 +112,7 @@ impl<Place: Fn(Vector3) -> Vector3> Space<Place> {
 
 /// Cuts a polygon at the end of each strip but the last, which gets the rest. Strips without a part
 /// of the polygon are left out.
-fn cut_in_strips<C: Cut>(
+fn cut_in_strips<C: Cuttable>(
     cut: &mut C,
     polygon: C::Polygon,
     (first, last): (i32, i32),
@@ -110,7 +121,7 @@ fn cut_in_strips<C: Cut>(
 ) {
     let mut rest = polygon;
     for strip in first..last {
-        let [inside, behind] = cut.split(&rest, &end(strip));
+        let [inside, behind] = cut.split(rest, &end(strip));
         if !C::is_empty(&inside) {
             take(cut, inside, strip);
         }
@@ -152,16 +163,19 @@ pub fn lay_on_ground(
     ground: &Ground,
     mut surface: impl FnMut(f32, f32) -> f32,
 ) -> (NewFaces, Vec<Vertex>) {
+    // Most faces get a few new vertices.
+    let count = vertices.positions.len() + 16 + faces.len() / 2;
     let mut pieces = Pieces {
         vertices: Growing {
-            positions: vertices.positions.to_vec(),
-            normals: vertices.normals.to_vec(),
-            flags: vertices.flags.to_vec(),
-            uvs: vertices.uvs.to_vec(),
+            positions: with_room(vertices.positions, count),
+            normals: with_room(vertices.normals, count),
+            flags: with_room(vertices.flags, count),
+            uvs: with_room(vertices.uvs, count),
         },
         to_world: ground.to_world,
         look: (0, 0),
-        faces: NewFaces::with_capacity(faces.len() * 3, faces.layout()),
+        faces: NewFaces::with_capacity(faces.len() * 3 + 256, faces.layout()),
+        placed: Vec::new(),
     };
     let space = Space::new(Matrix3::IDENTITY, |point| point);
     for face in faces.iter() {
@@ -192,6 +206,12 @@ pub fn lay_on_ground(
         uv,
     });
     (faces, new.collect())
+}
+
+fn with_room<T: Copy>(values: &[T], count: usize) -> Vec<T> {
+    let mut all = Vec::with_capacity(count);
+    all.extend_from_slice(values);
+    all
 }
 
 struct Growing {
@@ -226,28 +246,31 @@ struct Pieces {
     /// Texture and flags of the face.
     look: (Texture, u32),
     faces: NewFaces,
+    /// The corners of the polygon that is cut; kept to use the memory again.
+    placed: Vec<Placed<Vector3>>,
 }
 
-impl Cut for Pieces {
+impl Cuttable for Pieces {
     type Polygon = Vec<i16>;
 
     fn is_empty(polygon: &Vec<i16>) -> bool {
         polygon.is_empty()
     }
 
-    fn split(&mut self, polygon: &Vec<i16>, plane: &Plane) -> [Vec<i16>; 2] {
-        let Parts { mut inside, mut outside, cuts } =
-            split(polygon, self.vertices.view(), &self.to_world, plane);
-        let new = |&mesh::Cut { position, normal, flags, uv, .. }: &mesh::Cut| {
-            self.vertices.add(&Vertex { position, normal, flags, uv }) as i16
-        };
-        let new: Vec<_> = cuts.iter().map(new).collect();
-        for corner in inside.iter_mut().chain(&mut outside) {
-            // -1 is the first cut, -2 the second.
-            let cut = usize::try_from(-1 - i32::from(*corner)).ok();
-            *corner = cut.and_then(|cut| new.get(cut).copied()).unwrap_or(*corner);
+    fn split(&mut self, polygon: Vec<i16>, plane: &Plane) -> [Vec<i16>; 2] {
+        self.placed.clear();
+        let positions = &self.vertices.positions;
+        self.placed.extend(place_corners(&polygon, positions, &self.to_world, plane));
+        if let Some(outside) = common_side(&self.placed, |corner| corner.outside) {
+            // Numbers that got too large are negative; `placed` is without them.
+            if polygon.iter().all(|&corner| corner >= 0) {
+                return one_part(polygon, outside);
+            }
         }
-        [inside, outside]
+        split_placed(&self.placed, plane, |from, to, t| {
+            let Cut { position, normal, flags, uv, .. } = cut(self.vertices.view(), from, to, t);
+            self.vertices.add(&Vertex { position, normal, flags, uv }) as i16
+        })
     }
 
     fn finish(&mut self, piece: Vec<i16>) {

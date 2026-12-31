@@ -26,10 +26,22 @@ ORACLE_EXPOSE(BodyCenter, &LODShape::_boundingCenter)
 ORACLE_EXPOSE(BodySphere, &LODShape::_boundingSphere)
 } // namespace Oracle
 
-static const float specials[] = {GEOMETRY_SPEC,       MEMORY_SPEC,          LANDCONTACT_SPEC,     ROADWAY_SPEC,
-                                 PATHS_SPEC,          HITPOINTS_SPEC,       VIEW_GEOM_SPEC,       FIRE_GEOM_SPEC,
-                                 VIEW_CARGO_GEOM_SPEC, VIEW_COMMANDER_SPEC, VIEW_COMMANDER_GEOM_SPEC,
-                                 VIEW_PILOT_GEOM_SPEC, VIEW_GUNNER_GEOM_SPEC, FIRE_GUNNER_GEOM_SPEC, 900, VIEW_CARGO};
+static const float specials[] = {GEOMETRY_SPEC,
+                                 MEMORY_SPEC,
+                                 LANDCONTACT_SPEC,
+                                 ROADWAY_SPEC,
+                                 PATHS_SPEC,
+                                 HITPOINTS_SPEC,
+                                 VIEW_GEOM_SPEC,
+                                 FIRE_GEOM_SPEC,
+                                 VIEW_CARGO_GEOM_SPEC,
+                                 VIEW_COMMANDER_SPEC,
+                                 VIEW_COMMANDER_GEOM_SPEC,
+                                 VIEW_PILOT_GEOM_SPEC,
+                                 VIEW_GUNNER_GEOM_SPEC,
+                                 FIRE_GUNNER_GEOM_SPEC,
+                                 900,
+                                 VIEW_CARGO};
 
 static float SpecialLevel(Script& script)
 {

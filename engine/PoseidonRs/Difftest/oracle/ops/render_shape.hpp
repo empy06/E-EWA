@@ -53,8 +53,8 @@ inline Texture* TextureAt(int index)
     if (!textures[index])
     {
         void* place = reinterpret_cast<void*>(0x200000000 + index * 0x50000000ull);
-        void* memory = mmap(place, 0x10000, PROT_READ | PROT_WRITE,
-                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        void* memory =
+            mmap(place, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
         if (memory != place)
         {
             abort();

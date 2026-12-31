@@ -10,9 +10,10 @@
 //! (`ShapeDraw.cpp`, and `Draw` in `ClipShape.cpp`, which join sections as they draw them).
 //!
 //! Left out are the functions that nothing calls: `MergeFast`, `ExtractPath`, `Triangulate`,
-//! `UntileTextures`, `SetPoints`, `SetPhaseIndex`, `PointPhase`, `PrevAnimationPhase`,
-//! `NextAnimationPhase`, `DeleteFace`, and of levels `Translate`, `DefineMinMax`, `NamedPoint` and
-//! `RescanSpecial`; also `MergeTextures`, which nothing switches on.
+//! `UntileTextures`, `SetPoints`, `SetPhaseIndex`, `SetPhase` of a selection, `PointPhase`,
+//! `PrevAnimationPhase`, `NextAnimationPhase`, `DeleteFace`, and of levels `Translate`,
+//! `DefineMinMax`, `NamedPoint` and `RescanSpecial`; also `MergeTextures`, which nothing switches
+//! on.
 
 pub mod body;
 pub mod clip;
