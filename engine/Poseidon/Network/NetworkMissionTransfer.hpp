@@ -456,7 +456,8 @@ inline bool WasNetworkMissionBulkSegmentRequested(const AutoArray<bool>& request
 
 inline bool MarkNetworkMissionBulkSegmentSeen(AutoArray<bool>& segments, int totalSegments, int segment)
 {
-    if (totalSegments <= 0 || segment < 0 || segment >= totalSegments)
+    // as many as NetworkComponent::ReceiveFileSegment takes
+    if (totalSegments <= 0 || totalSegments > 1024 * 1024 || segment < 0 || segment >= totalSegments)
     {
         return false;
     }

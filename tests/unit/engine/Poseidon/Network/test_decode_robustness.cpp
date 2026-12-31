@@ -7,6 +7,8 @@
 #include <Poseidon/Core/IdString.hpp>
 #include <Poseidon/Network/NetworkImpl.hpp>
 #include <Poseidon/Network/NetworkMessages.hpp>
+#include <Poseidon/Network/NetworkIndices.hpp>
+#include <Poseidon/Network/NetworkMissionTransfer.hpp>
 
 // Robustness regressions for the network message decoder. Each case drives the
 // real DecodeMessage path with crafted wire bytes and asserts the decoder
@@ -310,4 +312,33 @@ TEST_CASE("strings that do not end are found missing at once", "[network][decode
     }
     CHECK(failed == 200000);
     CHECK(c == 'x');
+}
+
+TEST_CASE("command strings end inside the command", "[network][decode]")
+{
+    SimpleStream stream;
+    stream.Write("ab", 2);
+    stream.WriteString("cd");
+    stream.Write("ef", 2);
+    SimpleStream reader;
+    static_cast<AutoArray<char>&>(reader) = stream;
+    char skipped[2];
+    REQUIRE(reader.Read(skipped, 2));
+    REQUIRE(reader.ReadString() == RString("cd"));
+    REQUIRE(reader.GetPos() == 5);
+    // "ef" has no end in the command
+    REQUIRE(reader.ReadString() == RString(""));
+    REQUIRE(reader.GetPos() == 5);
+    REQUIRE(reader.Read(skipped, 2));
+    REQUIRE(reader.ReadString() == RString(""));
+}
+
+TEST_CASE("segments seen again are counted for transfers of a size that can be received", "[network][decode]")
+{
+    AutoArray<bool> seen;
+    REQUIRE(Poseidon::MarkNetworkMissionBulkSegmentSeen(seen, 1024 * 1024, 3));
+    REQUIRE(seen.Size() == 1024 * 1024);
+    REQUIRE_FALSE(Poseidon::MarkNetworkMissionBulkSegmentSeen(seen, 1024 * 1024 + 1, 3));
+    REQUIRE_FALSE(Poseidon::MarkNetworkMissionBulkSegmentSeen(seen, 0x7fffffff, 3));
+    REQUIRE(seen.Size() == 1024 * 1024);
 }

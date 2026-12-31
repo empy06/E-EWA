@@ -1479,13 +1479,22 @@ void NetworkServer::OnNetworkCommand(int from, NetworkCommandMessage& cmd)
                 char echo[512];
                 snprintf(echo, sizeof(echo), "%s votes: ", (const char*)info->name);
                 int subtype;
-                cmd.content.Read(&subtype, sizeof(int));
+                if (!cmd.content.Read(&subtype, sizeof(int)))
+                {
+                    break;
+                }
                 switch (subtype)
                 {
                     case NCMTMission:
                     {
                         char* ptr = cmd.content.Data() + cmd.content.GetPos();
                         int size = cmd.content.Size() - cmd.content.GetPos();
+                        // a name with its end, and the flag after it, as the client sends them
+                        const char* end = size > 0 ? (const char*)memchr(ptr, 0, size) : nullptr;
+                        if (!end || end - ptr + 1 >= size)
+                        {
+                            break;
+                        }
                         _votings.Add(this, (char*)&subtype, sizeof(int), 0.9999, from, ptr, size, true);
                         // ptr is raw wire bytes, not guaranteed NUL-terminated; bound both the
                         // read (%.*s precision) and the write (snprintf) so a long or
@@ -1517,11 +1526,15 @@ void NetworkServer::OnNetworkCommand(int from, NetworkCommandMessage& cmd)
                     {
                         int id[2];
                         id[0] = subtype;
-                        cmd.content.Read(&id[1], sizeof(int));
-                        _votings.Add(this, (char*)id, 2 * sizeof(int), _voteThreshold, from);
+                        if (!cmd.content.Read(&id[1], sizeof(int)))
+                        {
+                            break;
+                        }
+                        // only for players there are; a vote to kick anyone else would do nothing
                         const NetworkPlayerInfo* info = GetPlayerInfo(id[1]);
                         if (info)
                         {
+                            _votings.Add(this, (char*)id, 2 * sizeof(int), _voteThreshold, from);
                             size_t used = strlen(echo);
                             snprintf(echo + used, sizeof(echo) - used, "Kick %s", (const char*)info->name);
                             doEcho = true;
@@ -1532,13 +1545,13 @@ void NetworkServer::OnNetworkCommand(int from, NetworkCommandMessage& cmd)
                     {
                         char* ptr = cmd.content.Data() + cmd.content.GetPos();
                         int size = cmd.content.Size() - cmd.content.GetPos();
-                        _votings.Add(this, (char*)&subtype, sizeof(int), _voteThreshold, from, ptr, size);
                         // ptr is wire data; the target player id is the first int — require it
                         // to actually be present before dereferencing.
                         if (!WireBounds::RangeInBounds(0, sizeof(int), size))
                         {
                             break;
                         }
+                        _votings.Add(this, (char*)&subtype, sizeof(int), _voteThreshold, from, ptr, size);
                         int player = *(int*)ptr;
                         RString name;
                         for (int i = 0; i < _players.Size(); i++)

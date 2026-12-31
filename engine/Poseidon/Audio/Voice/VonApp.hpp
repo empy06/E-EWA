@@ -115,6 +115,9 @@ class VoNClient
     bool hasChannel(uint32_t channel) const;
     std::vector<uint32_t> activeChannels() const;
 
+    // Senders heard at most at once, far more than players in a game (MAX_PLAYERS).
+    static constexpr size_t MAX_CHANNELS = 256;
+
   private:
     std::function<std::unique_ptr<VoNCodec>()> _codecFactory;
     PacketSink _sink;

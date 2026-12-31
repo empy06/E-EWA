@@ -633,6 +633,9 @@ class NetServer : public NetTranspServer
     // Info about removed players.
     AutoArray<DeletePlayerInfo, MemAllocSafe> _deletePlayers;
 
+    // Players who left, whose voice is removed in ProcessPlayers. Accessed only under usrCs.
+    std::vector<int> _voiceGone;
+
     // Magic number for application separation.
     int32 magicApp;
 

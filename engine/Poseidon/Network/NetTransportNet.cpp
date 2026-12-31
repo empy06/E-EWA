@@ -1770,18 +1770,21 @@ void NetClient::ProcessUserMessages(UserMessageClientCallback* callback, void* c
             if (c && vonReadDataPacket(msg->getData(), msg->getLength(), hdr))
             {
                 c->onDataPacket(hdr, reinterpret_cast<const uint8_t*>(msg->getData()) + VoNDataPacket::HEADER_SIZE);
-                _vonSpeakerChannels[hdr.channel] = hdr.chatChan;
                 LOG_TRACE(Network, "VoN: rx voice pkt ch={} origin={} size={}B", hdr.channel, hdr.origin, hdr.size);
-
-                // Auto-create speaker if we don't have one for this sender
-                auto& spk = _vonSpeakers[hdr.channel];
-                if (!spk)
+                if (_vonSpeakers.count(hdr.channel) || _vonSpeakers.size() < VoNClient::MAX_CHANNELS)
                 {
-                    spk = std::make_unique<VoNSpeaker>();
-                    spk->init();
-                    LOG_INFO(Network, "VoN: auto-created speaker for channel {}", hdr.channel);
+                    _vonSpeakerChannels[hdr.channel] = hdr.chatChan;
+
+                    // Auto-create speaker if we don't have one for this sender
+                    auto& spk = _vonSpeakers[hdr.channel];
+                    if (!spk)
+                    {
+                        spk = std::make_unique<VoNSpeaker>();
+                        spk->init();
+                        LOG_INFO(Network, "VoN: auto-created speaker for channel {}", hdr.channel);
+                    }
+                    spk->setChannel(hdr.chatChan);
                 }
-                spk->setChannel(hdr.chatChan);
             }
         }
         else
@@ -2291,6 +2294,7 @@ void NetServer::finishDestroyPlayer(int player)
     }
     // delete player from my structures:
     users.remove(player);
+    _voiceGone.push_back(player);
     struct sockaddr_in daddr;
     ch->getDistantAddress(daddr);
     m_support.remove(sockaddrKey(daddr));
@@ -2989,7 +2993,17 @@ void NetServer::ProcessPlayers(CreatePlayerCallback* callbackCreate, DeletePlaye
         session.numPlayers++;
     }
     _createPlayers.Clear();
+    // Voice that waits for players who left goes too; without the lock, for the server's voice takes its own first.
+    std::vector<int> gone;
+    gone.swap(_voiceGone);
     leaveUsr();
+    if (auto* srv = _vonSystem.server())
+    {
+        for (int player : gone)
+        {
+            srv->removePlayer(static_cast<uint32_t>(player));
+        }
+    }
 }
 
 void NetServer::RemovePlayers()

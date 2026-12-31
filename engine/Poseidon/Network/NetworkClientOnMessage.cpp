@@ -1062,7 +1062,8 @@ void NetworkClient::OnMessage(int from, NetworkMessage* msg, NetworkMessageType 
                 if (id)
                 {
                     snprintf(message, sizeof(message), format, (const char*)id->name);
-                    sprintf(message + strlen(message), " - %s", (const char*)transfer.path);
+                    const size_t used = strlen(message);
+                    snprintf(message + used, sizeof(message) - used, " - %s", (const char*)transfer.path);
                 }
                 Disconnect(message);
             }

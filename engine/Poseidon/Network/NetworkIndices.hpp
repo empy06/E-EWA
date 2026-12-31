@@ -45,8 +45,10 @@ public:
 	// return read string
 	RString ReadString()
 	{
-		int size = strlen(Data() + _pos) + 1;
-		if (Size() < _pos + size) return "";
+		if (_pos >= Size()) return "";
+		const char *end = (const char *)memchr(Data() + _pos, 0, Size() - _pos);
+		if (!end) return "";
+		int size = end - (Data() + _pos) + 1;
 		RString result = Data() + _pos;
 		_pos += size;
 		return result;

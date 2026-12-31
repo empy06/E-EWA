@@ -251,6 +251,8 @@ void VoNClient::onDataPacket(const VoNDataPacket& pkt, const uint8_t* payload)
     if (it == _replayers.end())
     {
         // Auto-create replayer on first packet from this sender
+        if (_replayers.size() >= MAX_CHANNELS)
+            return;
         if (!_codecFactory)
         {
             LOG_WARN(Audio, "VoN# rx NO-CODEC-FACTORY ch={}", pkt.channel);
@@ -359,7 +361,7 @@ void VoNClient::createChannel(uint32_t channel, const std::vector<uint8_t>& /*co
     std::lock_guard<std::mutex> lk(_replayerLock);
     if (_replayers.count(channel))
         return;
-    if (!_codecFactory)
+    if (!_codecFactory || _replayers.size() >= MAX_CHANNELS)
         return;
     _replayers[channel] = std::make_unique<VoNReplayer>(_codecFactory());
     LOG_DEBUG(Audio, "VoN: channel {} created", channel);

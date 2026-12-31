@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <Poseidon/Audio/Voice/VonNet.hpp>
+#include <Poseidon/Audio/Voice/VonApp.hpp>
+#include <Poseidon/Audio/Voice/PCMCodec.hpp>
 #include <Poseidon/Audio/Voice/VonTransport.hpp>
 #include <cstring>
 #include <vector>
@@ -222,4 +224,25 @@ TEST_CASE("a voice packet has to have the data it says it has", "[VoN][net]")
     CHECK_FALSE(read(DATA, all - 1));
     CHECK_FALSE(read(DATA, VoNDataPacket::HEADER_SIZE - 1));
     CHECK_FALSE(read(DATA, 0));
+}
+
+TEST_CASE("a client hears a bounded number of senders", "[VoN][net]")
+{
+    Poseidon::VoNClient client;
+    client.setCodecFactory([]() { return std::make_unique<Poseidon::PCMCodec>(16000); });
+    int16_t frame[320] = {};
+    for (uint32_t sender = 1; sender <= Poseidon::VoNClient::MAX_CHANNELS + 50; sender++)
+    {
+        Poseidon::VoNDataPacket pkt{};
+        pkt.init(sender, Poseidon::VoNChatChannel::Global, 0, 320, sizeof(frame));
+        client.onDataPacket(pkt, reinterpret_cast<const uint8_t*>(frame));
+    }
+    REQUIRE(client.activeChannels().size() == Poseidon::VoNClient::MAX_CHANNELS);
+    REQUIRE(client.hasChannel(1));
+    REQUIRE_FALSE(client.hasChannel(Poseidon::VoNClient::MAX_CHANNELS + 1));
+    client.createChannel(100000, {});
+    REQUIRE_FALSE(client.hasChannel(100000));
+    client.removeChannel(1);
+    client.createChannel(100000, {});
+    REQUIRE(client.hasChannel(100000));
 }
