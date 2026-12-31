@@ -7,9 +7,10 @@ use crate::mutate::Rng;
 
 use super::{no_setup, Op};
 
+mod pass;
 mod shadow;
 
-pub const OPS: &[Op] = &[shadow::SHADOW];
+pub const OPS: &[Op] = &[shadow::SHADOW, pass::PASS];
 
 /// Reads a script, or writes one: with `recorded`, every number asked for is made up and kept.
 /// The counterpart of `Script` in `render.hpp`.

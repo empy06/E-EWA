@@ -3,6 +3,11 @@
 #include <Poseidon/Graphics/Rendering/RenderFlags.hpp>
 #include <Poseidon/Graphics/Rendering/RenderPassDescriptor.hpp>
 #include <cstdint>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+
+#include <cstddef>
+#endif
 
 // `BuildRenderPassDescriptor` is the *single* translation function from typed
 // `LegacySpec` + scene context to the `RenderPassDescriptor` consumed by the
@@ -38,6 +43,21 @@ struct BuildContext
 
 // Pure, header-implemented to keep the seam visible.  Inline so callers
 // can specialize for their context inputs at compile time when possible.
+#if POSEIDON_USE_RUST
+
+static_assert(sizeof(RenderPassDescriptor) == 16 && offsetof(RenderPassDescriptor, sampler) == 10 &&
+              offsetof(RenderPassDescriptor, shader) == 13);
+
+inline RenderPassDescriptor BuildRenderPassDescriptor(const LegacySpec& spec, const BuildContext& ctx = {})
+{
+    RenderPassDescriptor d;
+    prs_render_pass_build(MergeLegacy(spec), ctx.isIn3DPass, ctx.isMultitexturing, ctx.shadowAlphaRef,
+                          static_cast<std::uint8_t>(ctx.passKindHint), reinterpret_cast<std::uint8_t*>(&d));
+    return d;
+}
+
+#else
+
 inline RenderPassDescriptor BuildRenderPassDescriptor(const LegacySpec& spec, const BuildContext& ctx = {})
 {
     const Routing routing = spec.routing;
@@ -194,6 +214,8 @@ inline RenderPassDescriptor BuildRenderPassDescriptor(const LegacySpec& spec, co
 
     return d;
 }
+
+#endif // POSEIDON_USE_RUST
 
 } // namespace render
 

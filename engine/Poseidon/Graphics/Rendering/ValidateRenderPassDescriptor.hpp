@@ -1,6 +1,9 @@
 #pragma once
 
 #include <Poseidon/Graphics/Rendering/RenderPassDescriptor.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Render.h>
+#endif
 
 // Descriptor validation.
 //
@@ -24,6 +27,15 @@ namespace Poseidon
 {
 namespace render
 {
+
+#if POSEIDON_USE_RUST
+
+inline const char* ValidateRenderPassDescriptor(const RenderPassDescriptor& d)
+{
+    return prs_render_pass_validate(reinterpret_cast<const std::uint8_t*>(&d));
+}
+
+#else
 
 inline const char* ValidateRenderPassDescriptor(const RenderPassDescriptor& d)
 {
@@ -98,6 +110,8 @@ inline const char* ValidateRenderPassDescriptor(const RenderPassDescriptor& d)
 
     return nullptr; // valid
 }
+
+#endif // POSEIDON_USE_RUST
 
 inline bool IsRenderPassDescriptorValid(const RenderPassDescriptor& d)
 {

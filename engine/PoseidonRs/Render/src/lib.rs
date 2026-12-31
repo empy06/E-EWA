@@ -3,4 +3,5 @@
 
 mod number;
 
+pub mod pass;
 pub mod shadow;

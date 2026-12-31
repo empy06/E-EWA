@@ -72,6 +72,14 @@ extern "C"
     /* BuildShadowCascadesTiered or BuildShadowCascades. */
     prs_cascade_set prs_shadow_cascades(const prs_cascade_params* params, bool tiered);
 
+    /* Render passes. A descriptor is a Poseidon::render::RenderPassDescriptor: 16 fields of one byte. spec holds
+       all flags of a LegacySpec. */
+
+    void prs_render_pass_build(uint32_t spec, bool is_in_3d_pass, bool is_multitexturing, uint8_t shadow_alpha_ref,
+                               uint8_t pass_kind_hint, uint8_t descriptor[16]);
+    /* The first contradiction, or null. The text is never freed. */
+    const char* prs_render_pass_validate(const uint8_t descriptor[16]);
+
 #ifdef __cplusplus
 }
 #endif

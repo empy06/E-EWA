@@ -225,8 +225,7 @@ static void Raster(Mat4& last, Script& script, Dump& out)
         const Mat4 view = LightView(sun, Direction(script));
         last = Mul(FitOrtho(view, points.data(), static_cast<int>(points.size())).proj, view);
     }
-    const DepthMap map =
-        CpuRasterDepth(tris.data(), static_cast<int>(tris.size()), last, script.Choice(66) - 1);
+    const DepthMap map = CpuRasterDepth(tris.data(), static_cast<int>(tris.size()), last, script.Choice(66) - 1);
     out.Int("width", map.w);
     out.Int("height", map.h);
     for (size_t i = 0; i < map.depth.size(); i += 64)
@@ -288,18 +287,17 @@ static void World(Script& script, Dump& out)
 {
     const CameraBasis camera(script);
     const auto range = script.Floats<2>();
-    const std::array<Vec3, 8> corners =
-        CameraFrustumCornersWorld(camera.position, camera.forward, camera.right, camera.up, camera.tanHalfX,
-                                  camera.tanHalfY, range[0], range[1]);
+    const std::array<Vec3, 8> corners = CameraFrustumCornersWorld(
+        camera.position, camera.forward, camera.right, camera.up, camera.tanHalfX, camera.tanHalfY, range[0], range[1]);
     DumpCorners(out, "corner", corners);
     const auto t = script.Floats<2>();
     const Light light(script);
     DumpMatrix(out, "world",
                CascadeLightVPWorld(corners, t[0], t[1], light.sunDir, light.up, light.resolution, light.zPad));
     const Vec3 position = Vector(script);
-    DumpMatrix(out, "stable",
-               CascadeLightVPStable(corners, t[0], t[1], light.sunDir, light.up, light.resolution, light.zPad,
-                                    position));
+    DumpMatrix(
+        out, "stable",
+        CascadeLightVPStable(corners, t[0], t[1], light.sunDir, light.up, light.resolution, light.zPad, position));
     DumpMatrix(out, "omni",
                OmniSphereLightVP(position, script.Float(), light.sunDir, light.up, light.resolution, light.zPad));
 }
