@@ -8,7 +8,7 @@ mod ops;
 use std::fs;
 use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 
@@ -166,7 +166,12 @@ fn suffixed(path: &Path, op: &str, side: &str) -> PathBuf {
 }
 
 fn run_oracle(oracle: &Path, op: &str, side: &str, inputs: &[(PathBuf, Vec<u8>)]) -> Result<()> {
-    let mut child = Command::new(oracle)
+    let mut command = Command::new(oracle);
+    if let Some(folder) = inputs.first().and_then(|(path, _)| path.parent()) {
+        // What an op leaves there if it crashes goes away with the inputs.
+        command.env("TMPDIR", path::absolute(folder)?);
+    }
+    let mut child = command
         .args([op, side])
         .stdin(Stdio::piped())
         .spawn()
