@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Input.h>
+#endif
 
 namespace Poseidon
 {
@@ -29,6 +32,9 @@ struct ResponseCurve
     // Apply curve to raw input value in [-1, +1], returns shaped output in [-1, +1]
     float Apply(float raw) const
     {
+#if POSEIDON_USE_RUST
+        return prs_curve_apply(static_cast<int32_t>(type), deadzone, saturation, exponent, sensitivity, raw);
+#else
         float v = std::clamp(raw, -1.0f, 1.0f);
         float sign = v >= 0.0f ? 1.0f : -1.0f;
         float abs = v >= 0.0f ? v : -v;
@@ -62,6 +68,7 @@ struct ResponseCurve
         }
 
         return std::clamp(sign * shaped * sensitivity, -1.0f, 1.0f);
+#endif
     }
 
     static constexpr ResponseCurve Default() { return {}; }

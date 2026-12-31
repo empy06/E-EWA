@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/Input.h>
+#endif
 
 namespace Poseidon
 {
@@ -34,6 +37,9 @@ struct RumbleEffect
     // Returns current magnitude [0, 1], advances timer
     float Evaluate(float deltaMs)
     {
+#if POSEIDON_USE_RUST
+        return prs_rumble_effect_evaluate(Lend(), deltaMs);
+#else
         if (!active || durationMs <= 0.0f)
             return 0.0f;
 
@@ -46,9 +52,18 @@ struct RumbleEffect
 
         float t = elapsedMs / durationMs;
         return beginMagnitude + (endMagnitude - beginMagnitude) * t;
+#endif
     }
 
     bool IsActive() const { return active; }
+
+#if POSEIDON_USE_RUST
+    prs_rumble_effect* Lend()
+    {
+        static_assert(sizeof(RumbleEffect) == sizeof(prs_rumble_effect));
+        return reinterpret_cast<prs_rumble_effect*>(this);
+    }
+#endif
 };
 
 // Manages layered rumble effects (engine + weapon/event).
@@ -80,6 +95,9 @@ class RumbleManager
     // Returns left (low-freq) and right (high-freq) motor magnitudes [0, 1].
     void Evaluate(float deltaMs, float& leftMotor, float& rightMotor)
     {
+#if POSEIDON_USE_RUST
+        prs_rumble_evaluate(engineMagnitude_, effect_.Lend(), deltaMs, &leftMotor, &rightMotor);
+#else
         float effectMag = effect_.Evaluate(deltaMs);
 
         // Left motor = low freq (engine feel), right = high freq (weapon snap)
@@ -91,6 +109,7 @@ class RumbleManager
 
         leftMotor = std::clamp(leftMotor, 0.0f, 1.0f);
         rightMotor = std::clamp(rightMotor, 0.0f, 1.0f);
+#endif
     }
 
     float GetEngineMagnitude() const { return engineMagnitude_; }
@@ -100,6 +119,7 @@ class RumbleManager
     float engineMagnitude_ = 0.0f;
     RumbleEffect effect_;
 
+#if !POSEIDON_USE_RUST
     static void ApplyThreshold(float& value, float minThreshold, float floorValue)
     {
         if (value < minThreshold)
@@ -107,6 +127,7 @@ class RumbleManager
         else if (value < floorValue)
             value = floorValue;
     }
+#endif
 };
 } // namespace Poseidon
 
