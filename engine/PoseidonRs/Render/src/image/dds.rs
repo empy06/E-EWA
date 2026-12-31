@@ -148,6 +148,10 @@ pub fn write_dds(dds: &Dds) -> Option<Vec<u8>> {
 /// `PAAFileToDDS`: takes the blocks of DXT1, DXT3 and DXT5 as they are and decodes everything
 /// else to RGBA. `is_paa` is whether the file is named `.paa`. A palette without a format before it
 /// is not supported.
+///
+/// DIVERGENCE: for an ARGB8888 level after the first whose data is too short, C++ takes the missing
+/// pixels from past the end of its buffer and goes on with the next level. Here the levels end
+/// before it.
 pub fn paa_to_dds(data: &[u8], is_paa: bool) -> Dds {
     let info = read_info(data);
     let Some(format) = info.format().filter(|_| info.is_valid()) else { return Dds::default() };

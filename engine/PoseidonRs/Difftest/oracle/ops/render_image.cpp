@@ -1,8 +1,10 @@
 #include "render.hpp"
 
+#include <Poseidon/Graphics/Rendering/Font/Pactext.hpp>
 #include <Poseidon/Graphics/Shared/ScreenshotWriter.hpp>
 #include <Poseidon/Graphics/Textures/DDSConverter.hpp>
 #include <Poseidon/Graphics/Textures/Image.hpp>
+#include <Poseidon/IO/Streams/QStream.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -40,9 +42,48 @@ ORACLE_OP(render_dds)
     out.Blob("written", written.data(), written.size());
 }
 
+// Drops the levels from the first one on whose pixels come from past the end of its data. That
+// happens for an ARGB8888 level after the first, if its data is there but too short; the last half
+// row is not used and may be missing. The port stops there, a marked divergence.
+static void StopAtShortData(const Oracle::Input& in, DDSFile& dds)
+{
+    if (in.data.size() < 2 || memcmp(in.data.data(), "\x88\x88", 2) != 0)
+    {
+        return;
+    }
+    QIStream stream(in.data.data(), static_cast<int>(in.data.size()));
+    stream.seekg(2, QIOS::beg);
+    PacPalette palette;
+    int offsets[16];
+    if (palette.Load(stream, offsets, 16))
+    {
+        return;
+    }
+    for (size_t level = 0; level < dds.mipmaps.size(); level++)
+    {
+        PacLevelMem mip;
+        if (mip.Init(stream, PacARGB8888) != 0)
+        {
+            return;
+        }
+        const int next = stream.tellg();
+        mip.SeekLevel(stream);
+        stream.seekg(4, QIOS::cur);
+        const int size = fgeti24(stream);
+        if (level > 0 && size < mip._w * mip._h * 4 - mip._w * 2)
+        {
+            dds.mipmaps.resize(level);
+            return;
+        }
+        stream.seekg(next, QIOS::beg);
+    }
+}
+
 ORACLE_OP(render_paa_dds)
 {
-    DumpDds(out, DDSConverter::PAAFileToDDS(in.path));
+    DDSFile dds = DDSConverter::PAAFileToDDS(in.path);
+    StopAtShortData(in, dds);
+    DumpDds(out, dds);
 }
 
 ORACLE_OP(render_pac_dds)
