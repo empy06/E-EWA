@@ -293,7 +293,10 @@ mod tests {
         let bytes = session.bytes();
         assert_eq!(SessionPacket::read(&bytes), Some(session.clone()));
         let short = SessionPacket::read(&bytes[..SESSION_PACKET_2]).unwrap();
-        assert_eq!((short.mods.len(), short.version_tag.len(), short.equal_mod_required), (0, 0, 0));
+        assert_eq!(
+            (short.mods.len(), short.version_tag.len(), short.equal_mod_required),
+            (0, 0, 0)
+        );
         assert_eq!(SessionPacket::read(&bytes[..SESSION_PACKET_1]), None);
     }
 

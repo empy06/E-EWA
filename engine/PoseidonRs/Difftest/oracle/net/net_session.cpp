@@ -24,6 +24,7 @@
 #include <cstdarg>
 #include <memory>
 #include <unistd.h>
+#include <unordered_map>
 #include <vector>
 
 using namespace Poseidon;
@@ -212,6 +213,17 @@ struct Stage
     const int home;
     uint32_t contents = 0;
     std::string password;
+    std::unordered_map<uint64_t, unsigned> idSeq;
+    unsigned nextIdSeq = 0;
+
+    unsigned Seq(bool isServer, DWORD id)
+    {
+        const uint64_t key = (static_cast<uint64_t>(isServer ? 1 : 0) << 32) | static_cast<uint32_t>(id);
+        auto [it, inserted] = idSeq.emplace(key, 0);
+        if (inserted)
+            it->second = ++nextIdSeq;
+        return it->second;
+    }
 
     explicit Stage(Script& s) : script(s), home(s.Below(4) ? ClientComputer : ServerComputer) {}
 
@@ -350,7 +362,9 @@ struct Stage
     // The numbers of messages are only good for being compared with those that sending gave.
     static void Sent(DWORD id, bool arrived, void* who)
     {
-        Note(Text("%s sent %u: %d", static_cast<const char*>(who), static_cast<unsigned>(id), arrived));
+        auto& ctx = *static_cast<std::pair<Stage*, const char*>*>(who);
+        const bool isServer = ctx.second[0] == 's';
+        Note(Text("%s sent %u: %d", ctx.second, ctx.first->Seq(isServer, id), arrived));
     }
     static void NewPlayer(int player, bool bot, const char* name, const char* mod, void* stage)
     {
@@ -369,13 +383,15 @@ struct Stage
         if (server)
         {
             server->ProcessPlayers(NewPlayer, PlayerGone, this);
-            server->ProcessSendComplete(Sent, const_cast<char*>("server"));
+            std::pair<Stage*, const char*> serverTag{this, "server"};
+            server->ProcessSendComplete(Sent, &serverTag);
             server->ProcessRawMagicMessages(ServerRaw, nullptr);
             server->ProcessUserMessages(ServerMessage, nullptr);
         }
         if (client)
         {
-            client->ProcessSendComplete(Sent, const_cast<char*>("client"));
+            std::pair<Stage*, const char*> clientTag{this, "client"};
+            client->ProcessSendComplete(Sent, &clientTag);
             client->ProcessRawMagicMessages(ClientRaw, nullptr);
             client->ProcessUserMessages(ClientMessage, nullptr);
         }
@@ -405,7 +421,7 @@ struct Stage
         const auto flags = static_cast<NetMsgFlags>(script.Below(8));
         const bool sent =
             server->SendMsg(to, reinterpret_cast<BYTE*>(data.data()), static_cast<int>(data.size()), id, flags);
-        Note(Text("server sends %d %zu %d: %d %u", to, data.size(), flags, sent, static_cast<unsigned>(id)));
+        Note(Text("server sends %d %zu %d: %d %u", to, data.size(), flags, sent, sent ? Seq(true, id) : 0u));
     }
 
     void ClientSends()
@@ -415,7 +431,7 @@ struct Stage
         const auto flags = static_cast<NetMsgFlags>(script.Below(8));
         const bool sent =
             client->SendMsg(reinterpret_cast<BYTE*>(data.data()), static_cast<int>(data.size()), id, flags);
-        Note(Text("client sends %zu %d: %d %u", data.size(), flags, sent, static_cast<unsigned>(id)));
+        Note(Text("client sends %zu %d: %d %u", data.size(), flags, sent, sent ? Seq(false, id) : 0u));
     }
 
     void GuestDoes()
