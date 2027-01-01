@@ -4,9 +4,9 @@ How the fourth step of the port is divided, and how each piece is checked. [PORT
 for every step, and [STEP3.md](STEP3.md) how modules with state meet C++. This file adds what is different here:
 threads, time, loss, and input from strangers.
 
-**State:** round 0 and round 1 are done. N0: the checks of voice packets, the fake network, and the faults it found in
-the C++. N1 (messages), N2 (packets) and N4 (services) are ported, reviewed and merged, after faults in the C++ that
-their porters and reviewers found were fixed there first. Next is round 2: N3, N5, N6.
+**State:** rounds 0, 1 and 2 are done. N0: the checks of voice packets, the fake network, and the faults it found in
+the C++. N1 (messages), N2 (packets) and N4 (services) were ported in round 1. N3 (sessions), N5 (voice) and N6 (rules)
+were ported, independently reviewed, and merged in round 2. Next is real-game multiplayer testing.
 
 ## What the 58,000 lines are
 
@@ -202,6 +202,16 @@ N3, sessions (for the porter; the C++ does this since the corrections before rou
   game itself never reconnects.
 - A server that is going away does not open its port again.
 - `rcvCs` of the server may be entered inside `usrCs`, not the other way round.
+- Rust channels use monotonic ids rather than pointer addresses; after a rapid disconnect and reconnect from the same
+  address, stale queued messages for the previous channel are dropped rather than reattributed.
 
-To be filled by the porters. Problems that others in a game could exploit are reported to the coordinator and fixed
-in both languages soon after the port of the piece, before this file describes them.
+N5, voice:
+- `VoNSystem` and `VoNDataPacket` layout stay in C++; codec and microphone stay in C++ through function tables.
+- All `prs_von_client_*` calls are serialized under `_replayerLock`, with notes and callbacks executed after releasing
+  the lock.
+
+N6, rules:
+- The 46 test-only helpers in `NetworkMissionTransfer.hpp` stay unported (listed in `Net/src/rules/mod.rs`).
+- `NetworkClient::RequestMissingMissionRawSegments` and `NetworkClient::GetTransferStats` query the Rust receiver handle
+  under `POSEIDON_USE_RUST`.
+- `Votings::Check` copies and removes a satisfied vote before invoking the apply callback.

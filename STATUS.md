@@ -15,7 +15,7 @@ next to it.
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
 | 3. Sound, input and graphics | 65,000 | Ported and connected; the test with the real game is due. The window, the start-up and a few parts that belong to later steps stay C++, see [STEP3.md](engine/PoseidonRs/STEP3.md) |
-| 4. Networking | 58,000 | Started, see [STEP4.md](engine/PoseidonRs/STEP4.md): messages, packets and services are in Rust (round 1). Round 2 (joining games, voice, rules) was started and handed over, see [Paused work](#paused-work) 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
+| 4. Networking | 58,000 | Rounds 0, 1 and 2 ported and merged, see [STEP4.md](engine/PoseidonRs/STEP4.md): messages, packets, services, sessions, voice chat and network rules are in Rust; ready for real-game multiplayer testing. 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
 
@@ -101,8 +101,7 @@ All drawing is in Rust and gives the right pictures (see `ddbd76f` above). Not t
   where the 3 to 4% of `efb3fe3` come from.
 - **`--strict`** in a mission: a logged error that C++ does not log ends the game.
 
-**Networking** (from `bafbb11` on): how messages are packed and how packets are delivered now run in Rust, as do the
-server list, squad files and bans. Joining and leaving are still C++. With a Windows build that has passed:
+**Networking** (rounds 0, 1 and 2): messages, packets, services, sessions (joining/leaving/splitting), voice chat (`VonApp`/`VonNet`), and network rules (paths, segments, votes, auth, bandwidth) now run in Rust with `POSEIDON_USE_RUST` on. With a Windows build that has passed:
 
 - Host a game and join it from a second copy on the same PC (or a second PC on the network), with the Rust option on
   in both. Play ten minutes: soldiers and vehicles that move smoothly for the other player, chat, and leaving and
@@ -141,26 +140,17 @@ README, and `MODEL_BRIEF.md` for how to prepare models. Props, buildings, rifles
 work. Still missing: bones and animations, walkable floors, paths for computer players, and
 separate shapes for bullets and sight.
 
-## Paused work
+## Round 2 completed
 
-Round 2 of step 4 was paused on 2027-01-01 and handed to another session, which goes on with it. What was done:
+Round 2 of step 4 (N3 sessions, N5 voice, N6 rules) was resumed, ported in parallel, independently reviewed, fixed for review findings, and merged into `claude/kind-heisenberg-ti7pxa`:
 
-- This branch holds everything that passed: rounds 0 and 1 of step 4, the empty files of round 2 (`723ee05`),
-  and corrections to the C++ that round 2 needed first (`78ef883` and the commit after it).
-- The three porters of round 2 had only begun; their unfinished work is not on GitHub. It was handed over
-  privately as a git bundle, with a branch for each piece: `wt/session` (N3, joining games: layouts of packets,
-  rate limit, the table of players; not built), `wt/voice` (N5: the Rust of `VonApp` and its C interface, with
-  unit tests that pass; not connected, not compared) and `wt/rules` (N6: paths, pieces of files and the checks of
-  `NetworkServerAuth`; not built). None of it has been reviewed. Each is one commit on top of `78ef883`.
-- The corrections to the C++ that were due before round 2 goes on are made, with a test for each that can have one
-  (`tests/unit/engine/Poseidon/Network/test_net_sessions.cpp`). The porters start from the commit that has them.
-- How the round was run: briefs for porters and reviewers, at most three porters, a reviewer who does not see the
-  porter's report, merge only after 0 DIFFERENT and all tests. The briefs and the helper scripts of the cloud
-  machine were handed over with the bundle.
+- **N3 sessions** (`Net/src/session`, `Ffi/src/net/session.rs`, `NetSession.h`, `NetTransportNet.cpp`): message splitting/merging (65511 bytes / 4096 parts), rate limit, player map, browser, client, server, and pool. Voice routing, targets, speakers (capped at `VoNClient::MAX_CHANNELS`), and `_voiceGone` draining stay in the C++ shell.
+- **N5 voice** (`Audio/src/voice/net`, `Ffi/src/audio/voice_net.rs`, `VoiceNet.h`, `VonApp.*`, `VonNet.hpp`): `VoNRecorder`, `VoNReplayer`, `VoNClient`, `VoNServer` with codec and microphone remaining C++ via function tables, all Rust client calls guarded by `_replayerLock` with notes and callbacks executed outside locks.
+- **N6 rules** (`Net/src/rules`, `Ffi/src/net/rules.rs`, `NetRules.h`, switches in `NetworkMisc.cpp`, `NetworkMissionTransfer.cpp`, `NetworkClient*.cpp`, `NetworkServer*.cpp`): paths, segments (with bounded unfinished upload limits), votes, remote exec, mission transfer checks, bandwidth estimates, and dispatch auth.
 
 ## Next
 
-1. Round 2 of step 4: N3, N5 and N6, from the paused work above.
+1. Real-game multiplayer test of step 4 (rounds 0–2) with voice, in the four pairings of C++ and Rust.
 2. The test of step 3 with the real game, see [To try next](#to-try-next).
 3. The rest of the look at the Windows build: options pages, languages, the editor.
 4. The exporter, from what the first models showed: turn weapons by 90 degrees (the original soldiers
