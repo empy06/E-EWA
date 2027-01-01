@@ -546,6 +546,14 @@ ORACLE_OP(rules)
                 B(out, "rcv_has", receiver.HasSegment(fullPath, seg));
                 B(out, "rcv_is", receiver.IsReceiving(fullPath));
                 out.Int("rcv_unfin", receiver.UnfinishedBytes("", userDir));
+                int32_t progR = 0, progT = 0;
+                if (!receiver.files.empty())
+                {
+                    progR = receiver.files.back().received;
+                    progT = static_cast<int32_t>(receiver.files.back().data.size());
+                }
+                out.Int("rcv_prog_r", progR);
+                out.Int("rcv_prog_t", progT);
                 break;
             }
             case 3:
@@ -580,7 +588,22 @@ ORACLE_OP(rules)
                     return;
                 const std::string path = UntilNul(pathRaw);
                 const int32_t maxSeg = off <= 0 ? 1024 : std::min(off, 4096);
-                out.Int("seg_cnt", Poseidon::GetNetworkFileTransferSegmentCount(totSize, maxSeg));
+                const int32_t sc = Poseidon::GetNetworkFileTransferSegmentCount(totSize, maxSeg);
+                out.Int("seg_cnt", sc);
+                if (sc > 0 && seg >= 0 && seg < sc)
+                {
+                    const int32_t so = seg * maxSeg;
+                    const int32_t ss = std::min(maxSeg, totSize - so);
+                    out.Int("seg_off", so);
+                    out.Int("seg_sz", ss);
+                    bool got = false;
+                    int rcvB = 0;
+                    int rem = 2;
+                    const bool done = Poseidon::ApplyReceivedNetworkFileTransferSegment(got, ss, rcvB, rem);
+                    B(out, "seg_app_done", done);
+                    out.Int("seg_app_b", rcvB);
+                    out.Int("seg_app_rem", rem);
+                }
                 struct SegMsg
                 {
                     RString path;
@@ -772,6 +795,8 @@ ORACLE_OP(rules)
                 const std::string e2 = UntilNul(e2Raw);
                 const uint64_t fileSize = (uint64_t(uint32_t(fsH)) << 32) | uint32_t(fsL);
                 B(out, "m_match", Poseidon::DoesNetworkMissionFileMatchHeader(fileSize, crc, fsL, fsH, crc));
+                B(out, "m_mismatch_sz", Poseidon::DoesNetworkMissionFileMatchHeader(fileSize + 1, crc, fsL, fsH, crc));
+                B(out, "m_mismatch_crc", Poseidon::DoesNetworkMissionFileMatchHeader(fileSize, crc + 1, fsL, fsH, crc));
                 out.Int("m_size", Poseidon::NetworkMissionHeaderTransferSize(fsL, fsH));
                 B(out, "m_reset", Poseidon::ShouldResetNetworkMissionTransferBank(off));
                 Poseidon::RemoteExecTargetSelector selScalar;
@@ -785,6 +810,22 @@ ORACLE_OP(rules)
                 selObj.id = NetworkId(scalar, 0);
                 B(out, "m_re_obj",
                   Poseidon::RemoteExecTargetSelectorReplaysTo(selObj, dpnid,
+                                                              [owner](const NetworkId&) { return owner; }));
+                Poseidon::RemoteExecTargetSelector selGrp;
+                selGrp.kind = Poseidon::RemoteExecTargetKind::Group;
+                selGrp.id = NetworkId(scalar, 0);
+                B(out, "m_re_grp",
+                  Poseidon::RemoteExecTargetSelectorReplaysTo(selGrp, dpnid,
+                                                              [owner](const NetworkId&) { return owner; }));
+                Poseidon::RemoteExecTargetSelector selArr;
+                selArr.kind = Poseidon::RemoteExecTargetKind::Array;
+                Poseidon::RemoteExecTargetSelector selSkip;
+                selSkip.kind = Poseidon::RemoteExecTargetKind::Scalar;
+                selSkip.scalar = 2;
+                selArr.items.Add(selSkip);
+                selArr.items.Add(selGrp);
+                B(out, "m_re_arr",
+                  Poseidon::RemoteExecTargetSelectorReplaysTo(selArr, dpnid,
                                                               [owner](const NetworkId&) { return owner; }));
                 T(out, "m_brief", Poseidon::BuildNetworkMissionBriefingErrorMessage(e1.c_str(), e2.c_str()));
                 FindArrayRStringCI missing;

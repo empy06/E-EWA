@@ -263,6 +263,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 b(out, "rcv_has", receiver.has_segment(&full_path, seg));
                 b(out, "rcv_is", receiver.is_receiving(&full_path));
                 out.int("rcv_unfin", receiver.unfinished_bytes(b"", user_dir));
+                let (pr, pt) = receiver.progress().unwrap_or((0, 0));
+                out.int("rcv_prog_r", pr as i64);
+                out.int("rcv_prog_t", pt as i64);
             }
             // 3: receiver drop unfinished & server upload limit check
             3 => {
@@ -300,7 +303,20 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 };
                 let path = until_nul(path);
                 let max_seg = if off <= 0 { 1024 } else { off.min(4096) };
-                out.int("seg_cnt", segments::segment_count(tot_size, max_seg) as i64);
+                let sc = segments::segment_count(tot_size, max_seg);
+                out.int("seg_cnt", sc as i64);
+                if sc > 0 && seg >= 0 && seg < sc {
+                    let (so, ss) = segments::segment(tot_size, max_seg, seg);
+                    out.int("seg_off", so as i64);
+                    out.int("seg_sz", ss as i64);
+                    let mut got = false;
+                    let mut rcv_b = 0;
+                    let mut rem = 2;
+                    let done = segments::apply_received_segment(&mut got, ss, &mut rcv_b, &mut rem);
+                    b(out, "seg_app_done", done);
+                    out.int("seg_app_b", rcv_b as i64);
+                    out.int("seg_app_rem", rem as i64);
+                }
                 let piece = Piece {
                     total_size: tot_size,
                     total_segments: tot_seg,
@@ -409,6 +425,28 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 let (e1, e2) = (until_nul(e1), until_nul(e2));
                 let file_size = (u64::from(fs_h as u32) << 32) | u64::from(fs_l as u32);
                 b(out, "m_match", mission::does_file_match_header(file_size, crc, fs_l, fs_h, crc));
+                b(
+                    out,
+                    "m_mismatch_sz",
+                    mission::does_file_match_header(
+                        file_size.wrapping_add(1),
+                        crc,
+                        fs_l,
+                        fs_h,
+                        crc,
+                    ),
+                );
+                b(
+                    out,
+                    "m_mismatch_crc",
+                    mission::does_file_match_header(
+                        file_size,
+                        crc.wrapping_add(1),
+                        fs_l,
+                        fs_h,
+                        crc,
+                    ),
+                );
                 out.int("m_size", mission::header_transfer_size(fs_l, fs_h) as i64);
                 b(out, "m_reset", mission::should_reset_bank(off));
                 b(
@@ -430,6 +468,25 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                         AI_PLAYER,
                         &|_| owner,
                     ),
+                );
+                b(
+                    out,
+                    "m_re_grp",
+                    mission::remote_exec_target_replays_to(
+                        &RemoteExecTarget::Group(scalar),
+                        dpnid,
+                        AI_PLAYER,
+                        &|_| owner,
+                    ),
+                );
+                let arr = RemoteExecTarget::Array(vec![
+                    RemoteExecTarget::Scalar(2),
+                    RemoteExecTarget::Group(scalar),
+                ]);
+                b(
+                    out,
+                    "m_re_arr",
+                    mission::remote_exec_target_replays_to(&arr, dpnid, AI_PLAYER, &|_| owner),
                 );
                 out.text("m_brief", mission::mission_briefing_error_message(e1, e2));
                 out.text("m_miss", &mission::mission_missing_addon_message(e1, &[e2]));

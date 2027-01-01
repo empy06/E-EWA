@@ -166,6 +166,92 @@ pub unsafe extern "C" fn prs_rules_receiver_drop_unfinished(
     receiver.drop_unfinished(prefix, user_dir);
 }
 
+/// # Safety
+/// `receiver` must be valid or null; output pointers must be valid or null.
+#[no_mangle]
+pub unsafe extern "C" fn prs_rules_receiver_progress(
+    receiver: *const RulesReceiver,
+    out_received: *mut i32,
+    out_total: *mut i32,
+) -> bool {
+    if receiver.is_null() {
+        return false;
+    }
+    // SAFETY: promised by the caller.
+    let receiver = unsafe { &(*receiver).0 };
+    let Some((received, total)) = receiver.progress() else { return false };
+    if !out_received.is_null() {
+        // SAFETY: promised by the caller.
+        unsafe { *out_received = received };
+    }
+    if !out_total.is_null() {
+        // SAFETY: promised by the caller.
+        unsafe { *out_total = total };
+    }
+    true
+}
+
+/// # Safety
+/// `receiver` and `path` must be valid; output pointers must be valid or null.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn prs_rules_receiver_missing_request(
+    receiver: *const RulesReceiver,
+    path: RulesText,
+    now: u32,
+    first_segment_time: u32,
+    last_segment_time: u32,
+    last_request_time: u32,
+    highest_received: i32,
+    last_request_first: i32,
+    last_request_count: i32,
+    out_total_segments: *mut i32,
+    out_first_missing: *mut i32,
+    out_missing_count: *mut i32,
+    out_delay: *mut u32,
+) -> bool {
+    if receiver.is_null() {
+        return false;
+    }
+    // SAFETY: promised by the caller.
+    let receiver = unsafe { &(*receiver).0 };
+    // SAFETY: promised by the caller.
+    let path = unsafe { path.get() };
+    let Some(file) = receiver.file(path) else { return false };
+    let times = segments::BulkTimes {
+        now,
+        first_segment_time,
+        last_segment_time,
+        last_request_time,
+        highest_received,
+        last_request_first,
+        last_request_count,
+    };
+    let Some((first_missing, missing_count, delay)) =
+        segments::bulk_missing_request(&file.segments, &times)
+    else {
+        return false;
+    };
+    let total_segments = i32::try_from(file.segments.len()).unwrap_or(i32::MAX);
+    if !out_total_segments.is_null() {
+        // SAFETY: promised by the caller.
+        unsafe { *out_total_segments = total_segments };
+    }
+    if !out_first_missing.is_null() {
+        // SAFETY: promised by the caller.
+        unsafe { *out_first_missing = first_missing };
+    }
+    if !out_missing_count.is_null() {
+        // SAFETY: promised by the caller.
+        unsafe { *out_missing_count = missing_count };
+    }
+    if !out_delay.is_null() {
+        // SAFETY: promised by the caller.
+        unsafe { *out_delay = delay };
+    }
+    true
+}
+
 #[no_mangle]
 pub extern "C" fn prs_rules_server_upload_unfinished_allowed(
     is_receiving: bool,
@@ -189,6 +275,9 @@ pub struct RulesVote {
     value: RulesText,
 }
 
+/// Builds a `Voting` from raw C++ `Vote` entries.
+/// Invariant: `Voting::add` enforces one vote per player ID (if a duplicate player ID is passed,
+/// the later entry replaces the earlier one, matching `Voting::Add` in C++).
 unsafe fn build_voting(
     votes: *const RulesVote,
     vote_count: usize,

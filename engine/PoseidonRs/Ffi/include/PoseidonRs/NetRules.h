@@ -34,6 +34,18 @@ extern "C"
     void prs_rules_receiver_drop_unfinished(prs_rules_receiver* receiver, prs_rules_text prefix,
                                             prs_rules_text user_dir);
 
+    /* Writes received bytes and total bytes of the last in-flight file; returns false if none. */
+    bool prs_rules_receiver_progress(const prs_rules_receiver* receiver, int32_t* out_received, int32_t* out_total);
+
+    /* Computes a bulk mission resend request from the in-flight file at `path`. Returns true if a request should
+     * be sent now, filling `out_total_segments`, `out_first_missing`, `out_missing_count`, and `out_delay`. */
+    bool prs_rules_receiver_missing_request(const prs_rules_receiver* receiver, prs_rules_text path, uint32_t now,
+                                            uint32_t first_segment_time, uint32_t last_segment_time,
+                                            uint32_t last_request_time, int32_t highest_received,
+                                            int32_t last_request_first, int32_t last_request_count,
+                                            int32_t* out_total_segments, int32_t* out_first_missing,
+                                            int32_t* out_missing_count, uint32_t* out_delay);
+
     bool prs_rules_server_upload_unfinished_allowed(bool is_receiving, bool has_upload_dir, int64_t unfinished_bytes,
                                                     int32_t total_size, int64_t max_custom_file_size);
 

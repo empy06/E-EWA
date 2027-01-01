@@ -11,6 +11,9 @@
 #include <Poseidon/Network/NetworkConfig.hpp>
 #include <Poseidon/Network/NetworkCustomAssets.hpp>
 #include <Poseidon/Network/NetworkMissionTransfer.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetRules.h>
+#endif
 #include <Poseidon/Network/WireBounds.hpp>
 #include <Poseidon/Core/Global.hpp>
 // #include "strIncl.hpp"
@@ -946,6 +949,41 @@ void NetworkClient::RequestMissingMissionRawSegments()
         return;
     }
 
+#if POSEIDON_USE_RUST
+    int32_t totalSegments = 0;
+    int32_t firstMissing = -1;
+    int32_t missingCount = 0;
+    uint32_t delay = 0;
+    const prs_rules_text pathText{reinterpret_cast<const uint8_t*>(transferPath.Data()),
+                                  static_cast<size_t>(transferPath.GetLength())};
+    if (!prs_rules_receiver_missing_request(_rustReceiver, pathText, now, _missionRawFirstSegmentTime,
+                                            _missionRawLastSegmentTime, _missionRawLastRequestTime,
+                                            _missionRawHighestReceivedSegment, _missionRawLastRequestFirstSegment,
+                                            _missionRawLastRequestSegmentCount, &totalSegments, &firstMissing,
+                                            &missingCount, &delay))
+    {
+        return;
+    }
+
+    AutoArray<char> payload;
+    if (Poseidon::EncodeNetworkMissionBulkRawRequest(firstMissing, missingCount, _missionRawExpectedSize, payload))
+    {
+        _missionRawLastRequestTime = now;
+        _missionRawLastRequestFirstSegment = firstMissing;
+        _missionRawLastRequestSegmentCount = missingCount;
+        ++_missionRawRequestCount;
+        const int newlyRequested = Poseidon::MarkNetworkMissionBulkRequestedRange(
+            _missionRawRequestedSegmentMap, totalSegments, firstMissing, missingCount);
+        _missionRawRequestedSegments += newlyRequested;
+        LOG_DEBUG(Network,
+                  "[NMTTransferMission] requesting raw resend firstSegment={} count={} size={} delay={} "
+                  "newSegments={}",
+                  firstMissing, missingCount, _missionRawExpectedSize, delay, newlyRequested);
+        _client->SendRawMagic(Poseidon::NetworkMissionBulkRawMagic, reinterpret_cast<BYTE*>(payload.Data()),
+                              payload.Size());
+    }
+    return;
+#else
     for (int fileIndex = 0; fileIndex < _files.Size(); ++fileIndex)
     {
         ReceivingFile& file = _files[fileIndex];
@@ -1019,6 +1057,7 @@ void NetworkClient::RequestMissingMissionRawSegments()
         }
         return;
     }
+#endif
 }
 
 void NetworkClient::RemoveSystemMessages()

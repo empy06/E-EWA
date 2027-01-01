@@ -19,6 +19,9 @@ using namespace Poseidon;
 #include <Poseidon/Network/NetworkServerDispatch.hpp>
 #include <Poseidon/Network/NetworkScriptValueCodec.hpp>
 #include <Poseidon/Network/WireBounds.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetRules.h>
+#endif
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -855,6 +858,17 @@ void NetworkServer::OnMessage(int from, NetworkMessage* msg, NetworkMessageType 
 
             transfer.path = Poseidon::NormalizeNetworkServerPlayerUploadPath(transfer.path, GetServerTmpDir(), from);
             {
+#if POSEIDON_USE_RUST
+                const RString uploads = Poseidon::BuildNetworkServerPlayerUploadDir(GetServerTmpDir(), from);
+                if (!prs_rules_server_upload_unfinished_allowed(IsReceivingFile(transfer.path),
+                                                                uploads.GetLength() > 0, UnfinishedFileBytes(uploads),
+                                                                transfer.totSize, MaxCustomFileSize))
+                {
+                    LOG_DEBUG(Network, "Transfer file {} ignored, too many unfinished files of the sender",
+                              (const char*)transfer.path);
+                    break;
+                }
+#else
                 // A player's files that are not received whole take at most 64 of the largest.
                 const int64_t maxUnfinished = int64_t(64) * MaxCustomFileSize;
                 const RString uploads = Poseidon::BuildNetworkServerPlayerUploadDir(GetServerTmpDir(), from);
@@ -865,6 +879,7 @@ void NetworkServer::OnMessage(int from, NetworkMessage* msg, NetworkMessageType 
                               (const char*)transfer.path);
                     break;
                 }
+#endif
             }
             ReceiveFileSegment(transfer);
         }

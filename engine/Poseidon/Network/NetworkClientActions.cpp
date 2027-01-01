@@ -2172,11 +2172,15 @@ void NetworkClient::GetTransferStats(int& curBytes, int& totBytes)
 {
     curBytes = 0;
     totBytes = 0;
+#if POSEIDON_USE_RUST
+    prs_rules_receiver_progress(_rustReceiver, &curBytes, &totBytes);
+#else
     for (int i = 0; i < _files.Size(); i++)
     {
         curBytes = _files[i].received;
         totBytes = _files[i].fileData.Size();
     }
+#endif
     if (totBytes <= 0 && _state == NGSTransferMission && !_missionFileValid)
     {
         totBytes = Poseidon::NetworkMissionHeaderTransferSize(_missionHeader.fileSizeL, _missionHeader.fileSizeH);
