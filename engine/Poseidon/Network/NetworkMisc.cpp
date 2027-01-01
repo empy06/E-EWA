@@ -676,19 +676,8 @@ void Votings::Add(NetworkServer* server, char* id, int idSize, float threshold, 
 
 void Votings::Check(NetworkServer* server)
 {
-    for (int i = 0; i < Size();)
-    {
-        Voting& voting = Set(i);
-        if (voting.Check(*server->GetIdentities()))
-        {
-            server->ApplyVoting(voting.GetID(), voting.GetValue());
-            Delete(i);
-        }
-        else
-        {
-            i++;
-        }
-    }
+    Check(*server->GetIdentities(),
+          [server](const AutoArray<char>& id, const AutoArray<char>* value) { server->ApplyVoting(id, value); });
 }
 
 // Network Components

@@ -127,6 +127,25 @@ void NetPool::deleteChannel(NetChannel* channel)
     channels.remove(channel);
 }
 
+NetStatus NetPool::moveChannel(NetChannel* channel, struct sockaddr_in& distant)
+{
+    // The routing table finds channels by their address, so it has to change with it.
+    struct sockaddr_in before;
+    channel->getDistantAddress(before);
+    RefD<NetChannel> keep = channel;
+    const bool routed = findChannel(before) == channel;
+    if (routed)
+    {
+        channels.remove(channel);
+    }
+    const NetStatus result = channel->reconnect(distant);
+    if (routed)
+    {
+        channels.put(channel);
+    }
+    return result;
+}
+
 NetPool::~NetPool()
 {
 #ifdef NET_LOG_DESTRUCTOR

@@ -315,6 +315,52 @@ Ref<NetMessage> mergeMessageList(NetMessage* msg)
     return composite;
 }
 
+Ref<NetMessage> MessageParts::Add(NetMessage* msg, bool closing)
+{
+    if (_dropping)
+    {
+        _dropping = !closing;
+        return nullptr;
+    }
+    if (closing && !_first)
+    { // closing fragment with no opener
+        return nullptr;
+    }
+    if (_length + msg->getLength() > MAX_LENGTH || _count >= MAX_PARTS)
+    {
+        Clear();
+        _dropping = !closing;
+        return nullptr;
+    }
+    if (_first)
+    {
+        _last->next = msg;
+    }
+    else
+    {
+        _first = msg;
+    }
+    _last = msg;
+    msg->next = nullptr;
+    _length += msg->getLength();
+    _count++;
+    if (!closing)
+    {
+        return nullptr;
+    }
+    Ref<NetMessage> whole = mergeMessageList(_first);
+    Clear();
+    return whole;
+}
+
+void MessageParts::Clear()
+{
+    _first = nullptr;
+    _last = nullptr;
+    _length = _count = 0;
+    _dropping = false;
+}
+
 // Regular data received by the NetServer...
 NetStatus serverReceive(NetMessage* msg, NetStatus event, void* data)
 {
@@ -406,63 +452,18 @@ NetStatus serverReceive(NetMessage* msg, NetStatus event, void* data)
 #endif
     _server->enterRcv();
     // merge partial messages:
+    Ref<NetMessage> whole;
     if (flags & MSG_PART_FLAG)
     {
-        bool closing = (flags & MSG_CLOSING_FLAG) > 0;
         ChannelSupport* sup = _server->m_support.get(sockaddrKey(dist));
-        NET_ERROR(sup);
-        if (flags & MSG_URGENT_FLAG)
+        if (sup)
         {
-            if (closing)
-            { // the last message-part to be merged..
-                if (!sup->m_splitUrgent || !sup->m_lastSplitUrgent)
-                { // closing fragment with no opener — drop it, don't deref null
-                    _server->leaveRcv();
-                    return nsNoMoreCallbacks;
-                }
-                sup->m_lastSplitUrgent->next = msg;
-                msg->next = nullptr;
-                msg = mergeMessageList(sup->m_splitUrgent);
-                sup->m_splitUrgent = nullptr;
-            }
-            else
-            { // another message-part => remember it!
-                if (!sup->m_splitUrgent)
-                {
-                    sup->m_splitUrgent = msg;
-                }
-                else
-                {
-                    sup->m_lastSplitUrgent->next = msg;
-                }
-                (sup->m_lastSplitUrgent = msg)->next = nullptr;
-                _server->leaveRcv();
-                return nsNoMoreCallbacks;
-            }
+            MessageParts& parts = (flags & MSG_URGENT_FLAG) ? sup->m_urgentParts : sup->m_parts;
+            whole = parts.Add(msg, (flags & MSG_CLOSING_FLAG) != 0);
         }
-        else if (closing)
-        { // the last message-part to be merged..
-            if (!sup->m_split || !sup->m_lastSplit)
-            { // closing fragment with no opener — drop it, don't deref null
-                _server->leaveRcv();
-                return nsNoMoreCallbacks;
-            }
-            sup->m_lastSplit->next = msg;
-            msg->next = nullptr;
-            msg = mergeMessageList(sup->m_split);
-            sup->m_split = nullptr;
-        }
-        else
-        { // another message-part => remember it!
-            if (!sup->m_split)
-            {
-                sup->m_split = msg;
-            }
-            else
-            {
-                sup->m_lastSplit->next = msg;
-            }
-            (sup->m_lastSplit = msg)->next = nullptr;
+        msg = whole;
+        if (!msg)
+        {
             _server->leaveRcv();
             return nsNoMoreCallbacks;
         }
@@ -648,7 +649,9 @@ NetStatus ctrlReceive(NetMessage* msg, NetStatus event, void* data)
                             _server->users.put(player, ch);
                             ChannelSupport sup;
                             sup.m_id = player;
+                            _server->enterRcv();
                             _server->m_support.put(sockaddrKey(distant), sup);
+                            _server->leaveRcv();
                             //_server->logUsers();
                             NET_ERROR(_server->users.checkIntegrity());
                             int index = _server->_createPlayers.Add();
@@ -709,10 +712,24 @@ NetStatus ctrlReceive(NetMessage* msg, NetStatus event, void* data)
                 _server->enterUsr();
                 RefD<NetChannel> ch;
                 ConnectResult result = CRError;
-                if (_server->users.get(rpp->playerNo, ch) && // player with this ID exists => reconnect it
-                    ch->reconnect(distant) == nsOK)
+                if (_server->users.get(rpp->playerNo, ch)) // player with this ID exists => reconnect it
                 {
-                    result = CROK;
+                    poolLock.enter();
+                    // An address that another player has stays with that player, and a player who can
+                    // be heard has no need of another address.
+                    NetChannel* there = getServerPeer()->findChannel(distant);
+                    const bool silent = getSystemTime() >= ch->getLastMessageArrival() + 1000ull * RECONNECT_SILENCE;
+                    if (there == ch || (!there && silent))
+                    {
+                        struct sockaddr_in before;
+                        ch->getDistantAddress(before);
+                        if (getPool()->moveChannel(ch, distant) == nsOK)
+                        {
+                            result = CROK;
+                            _server->moveSupport(before, distant);
+                        }
+                    }
+                    poolLock.leave();
                 }
                 _server->leaveUsr();
                 // .. send either acknowledgement back to the user
@@ -867,8 +884,6 @@ NetClient::NetClient() : LockInit(sndCs, "NetClient::sndCs", true), LockInit(rcv
     channel = nullptr;
     // to be sure:
     received = nullptr;
-    split = lastSplit = nullptr;
-    splitUrgent = lastSplitUrgent = nullptr;
     sent = nullptr;
     rawMagicSerial = 0x70000000;
     sessionTerminated = false;
@@ -1207,61 +1222,14 @@ NetStatus clientReceive(NetMessage* msg, NetStatus event, void* data)
 #endif
     _client->enterRcv();
     // merge partial messages:
+    Ref<NetMessage> whole;
     if (flags & MSG_PART_FLAG)
     {
-        bool closing = (flags & MSG_CLOSING_FLAG) > 0;
-        if (flags & MSG_URGENT_FLAG)
+        MessageParts& parts = (flags & MSG_URGENT_FLAG) ? _client->urgentParts : _client->parts;
+        whole = parts.Add(msg, (flags & MSG_CLOSING_FLAG) != 0);
+        msg = whole;
+        if (!msg)
         {
-            if (closing)
-            { // the last message-part to be merged..
-                if (!_client->splitUrgent || !_client->lastSplitUrgent)
-                { // closing fragment with no opener — drop it, don't deref null
-                    _client->leaveRcv();
-                    return nsNoMoreCallbacks;
-                }
-                _client->lastSplitUrgent->next = msg;
-                msg->next = nullptr;
-                msg = mergeMessageList(_client->splitUrgent);
-                _client->splitUrgent = nullptr;
-            }
-            else
-            { // another message-part => remember it!
-                if (!_client->splitUrgent)
-                {
-                    _client->splitUrgent = msg;
-                }
-                else
-                {
-                    _client->lastSplitUrgent->next = msg;
-                }
-                (_client->lastSplitUrgent = msg)->next = nullptr;
-                _client->leaveRcv();
-                return nsNoMoreCallbacks;
-            }
-        }
-        else if (closing)
-        { // the last message-part to be merged..
-            if (!_client->split || !_client->lastSplit)
-            { // closing fragment with no opener — drop it, don't deref null
-                _client->leaveRcv();
-                return nsNoMoreCallbacks;
-            }
-            _client->lastSplit->next = msg;
-            msg->next = nullptr;
-            msg = mergeMessageList(_client->split);
-            _client->split = nullptr;
-        }
-        else
-        { // another message-part => remember it!
-            if (!_client->split)
-            {
-                _client->split = msg;
-            }
-            else
-            {
-                _client->lastSplit->next = msg;
-            }
-            (_client->lastSplit = msg)->next = nullptr;
             _client->leaveRcv();
             return nsNoMoreCallbacks;
         }
@@ -1311,6 +1279,7 @@ ConnectResult NetClient::ReInit()
             Ref<NetMessage> msg = NetMessagePool::pool()->newMessage(sizeof(packet), channel);
             if (!msg)
             {
+                leaveSnd();
                 return CRError;
             }
             msg->setFlags(MSG_ALL_FLAGS, MSG_TO_BCAST_FLAG | MSG_MAGIC_FLAG);
@@ -2297,7 +2266,9 @@ void NetServer::finishDestroyPlayer(int player)
     _voiceGone.push_back(player);
     struct sockaddr_in daddr;
     ch->getDistantAddress(daddr);
+    enterRcv();
     m_support.remove(sockaddrKey(daddr));
+    leaveRcv();
     NET_ERROR(users.checkIntegrity());
     getPool()->deleteChannel(ch);
     int index;
@@ -2317,6 +2288,24 @@ void NetServer::finishDestroyPlayer(int player)
     RptF("NetServer:finishDestroyPlayer (waiting for ProcessPlayers) - session.numPlayers=%d, playerId=%d, |users|=%u",
          session.numPlayers, info.player, users.card());
     leaveUsr();
+}
+
+void NetServer::moveSupport(const struct sockaddr_in& from, const struct sockaddr_in& to)
+{
+    const unsigned64 before = sockaddrKey(from);
+    const unsigned64 after = sockaddrKey(to);
+    if (before == after)
+    {
+        return;
+    }
+    enterRcv();
+    ChannelSupport sup;
+    if (m_support.get(before, sup))
+    {
+        m_support.remove(before);
+        m_support.put(after, sup);
+    }
+    leaveRcv();
 }
 
 void NetServer::KickOff(int player, NetTerminationReason reason)
@@ -2622,7 +2611,7 @@ bool NetServer::SendMsg(int to, BYTE* buffer, int bufferSize, DWORD& msgID, NetM
                 msg = NetMessagePool::pool()->newMessage(packet, channel);
                 if (!msg)
                 {
-                    leaveSnd();
+                    leaveUsr();
                     RptF("NetServer: pool()->newMessage failed when sending to %d", to);
                     return false;
                 }
@@ -2681,9 +2670,9 @@ bool NetServer::SendRawMagic(int to, int magic, BYTE* buffer, int bufferSize)
 void NetServer::CancelAllMessages()
 {
     poolLock.enter();
-    if (getServerPeer())
-    {
-        getServerPeer()->cancelAllMessages();
+    if (serverPeer)
+    { // not getServerPeer(), which would open the port again when the server is going away
+        serverPeer->cancelAllMessages();
     }
     poolLock.leave();
 }
@@ -2809,11 +2798,9 @@ void NetServer::ProcessUserMessages(UserMessageServerCallback* callback, void* c
         msg = received;
         received = msg->next;
         msg->next = nullptr;
-        // process the "msg" message:
-        enterUsr();
-        int player = channelToPlayer(msg->getChannel());
-        leaveUsr();
         leaveRcv();
+        // process the "msg" message:
+        int player = channelToPlayer(msg->getChannel());
         if (player == -1)
         {
             RptF("No player found for channel %u - message ignored", (unsigned)(uintptr_t)msg->getChannel());

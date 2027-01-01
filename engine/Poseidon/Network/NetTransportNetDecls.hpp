@@ -70,6 +70,9 @@ namespace Poseidon
 #define ACK_PLAYER_TIMEOUT 8000
 // Re-send time for MAGIC_CREATE_PLAYER and MAGIC_RECONNECT_PLAYER (in milliseconds).
 #define CREATE_PLAYER_RESEND 2000
+// Time without a message from a player before the player may go on from another address (in
+// milliseconds). A client asks for ACK_PLAYER_TIMEOUT.
+#define RECONNECT_SILENCE 3000
 // Time interval to check network response (NetClient::Init(), in milliseconds).
 #define NET_CHECK_WAIT 100
 // Time to wait in network destructors (for last message departure, in milliseconds).
@@ -339,6 +342,31 @@ class NetSessionEnum : public NetTranspSessionEnum
     void GetSessions(AutoArray<SessionInfo>& sessions) override;
 };
 
+// The parts of a message that was split by the sender, until the last one is there.
+class MessageParts
+{
+  public:
+    // The longest message that fits the length in its header.
+    static constexpr unsigned MAX_LENGTH = 0xffff - sizeof(MsgHeader);
+    // Many more than the longest message has with the smallest packets that are of use.
+    static constexpr unsigned MAX_PARTS = 4096;
+
+    // Takes the next part. Returns the whole message when msg is the last part, otherwise
+    // nullptr. A message with a limit exceeded or without a first part is dropped.
+    Ref<NetMessage> Add(NetMessage* msg, bool closing);
+
+    unsigned Length() const { return _length; }
+
+  private:
+    void Clear();
+
+    Ref<NetMessage> _first;
+    NetMessage* _last = nullptr;
+    unsigned _length = 0;
+    unsigned _count = 0;
+    bool _dropping = false; // up to the closing part
+};
+
 // Interface for network transport client class.
 class NetClient : public NetTranspClient
 {
@@ -371,17 +399,9 @@ class NetClient : public NetTranspClient
     // Inserts a new received message into 'received' sorted list..
     void insertReceived(NetMessage* msg);
 
-    // Linked list of received message-parts to be merged.
-    Ref<NetMessage> split;
-
-    // -> last received split message-part.
-    NetMessage* lastSplit;
-
-    // Linked list of received message-parts to be merged.
-    Ref<NetMessage> splitUrgent;
-
-    // -> last received split message-part.
-    NetMessage* lastSplitUrgent;
+    // Received parts of messages that are not complete yet.
+    MessageParts parts;
+    MessageParts urgentParts;
 
     // Critical section for received.
     PoCriticalSection rcvCs;
@@ -519,32 +539,11 @@ class ChannelSupport
     // Player (channel) id.
     int m_id;
 
-    // Linked list of received message-parts to be merged.
-    Ref<NetMessage> m_split;
+    // Received parts of messages that are not complete yet.
+    MessageParts m_parts;
+    MessageParts m_urgentParts;
 
-    // -> last received split message-part.
-    NetMessage* m_lastSplit;
-
-    // Linked list of received urgent message-parts to be merged.
-    Ref<NetMessage> m_splitUrgent;
-
-    // -> last received urgent split message-part.
-    NetMessage* m_lastSplitUrgent;
-
-    ChannelSupport()
-    {
-        m_id = 0;
-        m_lastSplit = m_lastSplitUrgent = nullptr;
-    }
-
-    ChannelSupport(const ChannelSupport& from)
-    {
-        m_id = from.m_id;
-        m_split = from.m_split;
-        m_lastSplit = from.m_lastSplit;
-        m_splitUrgent = from.m_splitUrgent;
-        m_lastSplitUrgent = from.m_lastSplitUrgent;
-    }
+    ChannelSupport() { m_id = 0; }
 
     bool operator==(const ChannelSupport& sec) const { return (m_id == sec.m_id); }
 };
@@ -599,7 +598,8 @@ class NetServer : public NetTranspServer
     // Split lists for individual players, etc.
     ExplicitMap<unsigned64, ChannelSupport, true, MemAllocSafe> m_support;
 
-    // Critical section for received.
+    // Critical section for received messages and m_support. May be entered inside usrCs, not
+    // the other way round.
     PoCriticalSection rcvCs;
 
     // Enter the critical section for received messages.
@@ -653,6 +653,9 @@ class NetServer : public NetTranspServer
 
     // Complete player-destroy sequence (with notification message to the player).
     void destroyPlayer(NetChannel* ch, NetTerminationReason reason);
+
+    // The parts a player has sent so far follow the player to another address.
+    void moveSupport(const struct sockaddr_in& from, const struct sockaddr_in& to);
 
     // Final player-destroying (w/o notification message to the player).
     void finishDestroyPlayer(int player);

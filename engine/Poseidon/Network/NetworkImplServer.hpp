@@ -370,6 +370,25 @@ class Votings : public AutoArray<Voting>
 
     // Check all votings (apply if satisfied)
     void Check(NetworkServer* server);
+
+    // The same with apply(id, value), which may also clear the votings.
+    template <class Apply>
+    void Check(const AutoArray<PlayerIdentity>& identities, Apply&& apply)
+    {
+        for (int i = 0; i < Size();)
+        {
+            if (Get(i).Check(identities))
+            {
+                const Voting voting = Get(i);
+                Delete(i);
+                apply(voting.GetID(), voting.GetValue());
+            }
+            else
+            {
+                i++;
+            }
+        }
+    }
 };
 
 // pending download of squad information

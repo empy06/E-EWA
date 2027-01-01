@@ -393,6 +393,9 @@ class NetPool : public Poseidon::Foundation::RefCountSafe
     // Destroy a net-channel (not broadcast channels); pending operations are cancelled.
     virtual void deleteChannel(NetChannel* channel);
 
+    // Reconnects a net-channel to another address, under which it is found from then on.
+    virtual NetStatus moveChannel(NetChannel* channel, struct sockaddr_in& distant);
+
     // Tears down all network communication; call only during shutdown.
     ~NetPool() override;
 };

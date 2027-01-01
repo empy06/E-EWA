@@ -277,6 +277,15 @@ NetMessage::~NetMessage()
     NetLog("~NetMessage[%08x]: serial=%4u, flags=%04x, len=(%3u,%3u)", (unsigned)this, header->serial, header->flags,
            header->length, totalLen);
 #endif
+    // The rest of a list goes message by message, not each inside the destructor of the one before.
+    Ref<NetMessage> rest = next;
+    next = nullptr;
+    while (rest && rest->RefCounter() == 1)
+    {
+        Ref<NetMessage> after = rest->next;
+        rest->next = nullptr;
+        rest = after;
+    }
     init();
     if (data)
     {
@@ -448,9 +457,7 @@ void NetMessagePool::recycleMessage(NetMessage* msg)
         msg->init();
         if (msg->totalLen - MSG_HEADER_LEN < MAX_RECYCLED_MESSAGE_SIZE)
         {
-            // SAFETY: the recycled map must own a reference. AddRef before removing from
-            // 'used' so the message survives the transfer between the two maps.
-            msg->AddRef();
+            // 'recycled' holds its own reference before 'used' gives up the other one.
             RefD<NetMessage> old;
             recycled.put(msg, &old);
             msg->next = old;
@@ -462,14 +469,13 @@ void NetMessagePool::recycleMessage(NetMessage* msg)
             used.remove(msg);
         }
     }
-    else
-    {
 #ifdef NET_LOG_RECYCLE_MESSAGE
+    else
+    { // recycled already, or not from this pool: its holders will let it go
         NetLog("NetMessagePool::recycleMessage: UNKNOWN MESSAGE len=%3u, serial=%4u", msg->getLength(),
                msg->getSerial());
-#endif
-        msg->Release();
     }
+#endif
     leave();
 }
 
