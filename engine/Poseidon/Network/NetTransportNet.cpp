@@ -1,4 +1,8 @@
 #include <Poseidon/Network/NetTransportNetDecls.hpp>
+#if POSEIDON_USE_RUST
+#include <Poseidon/Network/Legacy/UdpPort.hpp>
+#include <PoseidonRs/NetSession.h>
+#endif
 #include <Poseidon/Network/NetTransportNetInternal.hpp>
 #include <Poseidon/Network/NetTransportClientVoiceInit.hpp>
 #include <Poseidon/Network/NetTransportPlayerValidationPolicy.hpp>
@@ -3087,6 +3091,1051 @@ template class ExplicitMap<unsigned64, ChannelSupport, true, MemAllocSafe>;
 
 // Transport factory functions (declared in NetTransport.hpp). Defined here, in one
 // TU, so NetTransportNetDecls.hpp can be included from several translation units.
+#if POSEIDON_USE_RUST
+namespace
+{
+std::vector<uint16_t> RustCollectPorts(bool server)
+{
+    std::vector<uint16_t> ports;
+    if (!server && IsDedicatedServer())
+    {
+        ports.push_back(0);
+        return ports;
+    }
+    int port = GetNetworkPort() + (server ? 0 : 2);
+    if (server && ::Poseidon::GetPidFileName().GetLength())
+    {
+        ports.push_back(static_cast<uint16_t>(port));
+    }
+    else
+    {
+        for (int i = 0; i < NUM_PORTS_TO_TRY; ++i, port += PORT_INTERVAL)
+        {
+            ports.push_back(static_cast<uint16_t>(port));
+        }
+    }
+    return ports;
+}
+
+PoCriticalSection LockDecl(gRustUdpPortsLock, "RustUdpPorts");
+std::unordered_map<void*, std::unique_ptr<Poseidon::Rust::UdpPort>> gRustUdpPorts;
+std::unordered_map<void*, void (*)(void*)> gRustUdpFinish;
+
+void RustUdpFinishAndFree(void* port)
+{
+    void (*finish)(void*) = nullptr;
+    std::unique_ptr<Poseidon::Rust::UdpPort> owned;
+    gRustUdpPortsLock.enter();
+    auto it = gRustUdpFinish.find(port);
+    if (it != gRustUdpFinish.end())
+    {
+        finish = it->second;
+        gRustUdpFinish.erase(it);
+    }
+    auto pit = gRustUdpPorts.find(port);
+    if (pit != gRustUdpPorts.end())
+    {
+        owned = std::move(pit->second);
+        gRustUdpPorts.erase(pit);
+    }
+    gRustUdpPortsLock.leave();
+    if (finish)
+    {
+        finish(port);
+    }
+}
+
+uint64_t RustHostNowUs()
+{
+    return getSystemTime();
+}
+
+uint32_t RustHostTickMs()
+{
+    return static_cast<uint32_t>(GetTickCount());
+}
+
+void RustHostSleepMs(uint32_t ms)
+{
+    SLEEP_MS(ms);
+}
+
+bool RustHostLocalAddress(uint16_t port, prs_net_address* out)
+{
+    struct sockaddr_in addr
+    {
+    };
+    if (!getLocalAddress(addr, port))
+    {
+        return false;
+    }
+    out->ip = ntohl(addr.sin_addr.s_addr);
+    out->port = ntohs(addr.sin_port);
+    return true;
+}
+
+bool RustHostLocalName(uint8_t* buf, size_t cap, size_t* outLen)
+{
+    char local[128] = {};
+    if (!getLocalName(local, static_cast<int>(std::min(cap, sizeof(local)))))
+    {
+        return false;
+    }
+    size_t len = strnlen(local, cap);
+    if (len > 0)
+    {
+        memcpy(buf, local, len);
+    }
+    *outLen = len;
+    return true;
+}
+
+bool RustHostAddress(const uint8_t* ip, size_t ipLen, uint16_t port, prs_net_address* out)
+{
+    struct sockaddr_in addr
+    {
+    };
+    std::string ipStr;
+    const char* name = nullptr;
+    if (ip != nullptr)
+    {
+        ipStr.assign(reinterpret_cast<const char*>(ip), ipLen);
+        name = ipStr.c_str();
+    }
+    if (!getHostAddress(addr, name, port))
+    {
+        return false;
+    }
+    out->ip = ntohl(addr.sin_addr.s_addr);
+    out->port = ntohs(addr.sin_port);
+    return true;
+}
+
+bool RustHostOpenUdp(const uint16_t* ports, size_t count, prs_net_udp* outUdp, uint16_t* outPort)
+{
+    BitMask mask;
+    mask.empty();
+    for (size_t i = 0; i < count; ++i)
+    {
+        mask.on(ports[i]);
+    }
+    auto udp = Poseidon::Rust::UdpPort::Open(mask);
+    if (!udp)
+    {
+        return false;
+    }
+    prs_net_udp calls = udp->Calls();
+    *outPort = udp->Port();
+    gRustUdpPortsLock.enter();
+    gRustUdpFinish[calls.port] = calls.finish;
+    gRustUdpPorts[calls.port] = std::move(udp);
+    gRustUdpPortsLock.leave();
+    calls.finish = RustUdpFinishAndFree;
+    *outUdp = calls;
+    return true;
+}
+
+void EnsureRustSessionHost()
+{
+    static const bool initialized = []()
+    {
+        prs_net_host host{};
+        host.now_us = RustHostNowUs;
+        host.tick_ms = RustHostTickMs;
+        host.sleep_ms = RustHostSleepMs;
+        host.local_address = RustHostLocalAddress;
+        host.local_name = RustHostLocalName;
+        host.host_address = RustHostAddress;
+        host.open_udp = RustHostOpenUdp;
+        prs_net_session_set_host(&host);
+        return true;
+    }();
+    (void)initialized;
+}
+
+RString RustBytesToRString(const uint8_t* ptr, size_t len)
+{
+    if (!ptr || len == 0)
+    {
+        return RString();
+    }
+    std::string s(reinterpret_cast<const char*>(ptr), len);
+    return RString(s.c_str());
+}
+
+prs_net_version_info ToRustVersion(const MPVersionInfo& v)
+{
+    prs_net_version_info out{};
+    out.version_actual = v.versionActual;
+    out.version_required = v.versionRequired;
+    out.mod_ptr = reinterpret_cast<const uint8_t*>(v.mod);
+    out.mod_len = strnlen(v.mod, sizeof(v.mod));
+    out.tag_ptr = reinterpret_cast<const uint8_t*>(v.versionTag);
+    out.tag_len = strnlen(v.versionTag, sizeof(v.versionTag));
+    return out;
+}
+
+class RustVoNSound3DBuffer : public NetTranspSound3DBuffer
+{
+  public:
+    explicit RustVoNSound3DBuffer(VoNSpeaker* spk) : _spk(spk) {}
+    void SetPosition(float x, float y, float z) override
+    {
+        if (_spk)
+        {
+            _spk->setPosition(x, y, z);
+        }
+    }
+
+  private:
+    VoNSpeaker* _spk;
+};
+
+class RustSessionEnum : public NetTranspSessionEnum
+{
+  public:
+    RustSessionEnum()
+    {
+        EnsureRustSessionHost();
+        auto ports = RustCollectPorts(false);
+        _inner = prs_net_browser_new(ports.data(), ports.size());
+    }
+    ~RustSessionEnum() override
+    {
+        prs_net_browser_free(_inner);
+        _inner = nullptr;
+    }
+    bool Init(int magic = 0) override
+    {
+        auto ports = RustCollectPorts(false);
+        prs_net_browser_init(_inner, magic, ports.data(), ports.size());
+        return true;
+    }
+    RString IPToGUID(RString ip, int port) override
+    {
+        char buffer[256];
+        snprintf(buffer, sizeof(buffer), "%s:%d", (const char*)ip, port);
+        return buffer;
+    }
+    bool RunningEnumHosts() override { return prs_net_browser_is_running(_inner); }
+    bool StartEnumHosts(RString ip, int port, AutoArray<RemoteHostAddress>* hosts) override
+    {
+        std::vector<prs_net_remote_host> remote;
+        if (hosts)
+        {
+            remote.reserve(hosts->Size());
+            for (int i = 0; i < hosts->Size(); ++i)
+            {
+                const RemoteHostAddress& h = hosts->Get(i);
+                prs_net_remote_host rh{};
+                rh.ip_ptr = reinterpret_cast<const uint8_t*>((const char*)h.ip);
+                rh.ip_len = h.ip.GetLength();
+                rh.port = h.port;
+                remote.push_back(rh);
+            }
+        }
+        return prs_net_browser_start(_inner, reinterpret_cast<const uint8_t*>((const char*)ip), ip.GetLength(), port,
+                                     remote.empty() ? nullptr : remote.data(), remote.size());
+    }
+    void StopEnumHosts() override { prs_net_browser_stop(_inner); }
+    int NSessions() override { return prs_net_browser_count(_inner); }
+    void GetSessions(AutoArray<SessionInfo>& sessions) override
+    {
+        sessions.Clear();
+        prs_net_browser_get_sessions(
+            _inner,
+            [](const prs_net_session_info* info, void* ctx)
+            {
+                auto& out = *static_cast<AutoArray<SessionInfo>*>(ctx);
+                SessionInfo& dst = out[out.Add()];
+                dst.guid = RustBytesToRString(info->guid_ptr, info->guid_len);
+                dst.name = RustBytesToRString(info->name_ptr, info->name_len);
+                dst.lastTime = info->last_time;
+                dst.password = info->password;
+                dst.actualVersion = info->actual_version;
+                dst.requiredVersion = info->required_version;
+                dst.badActualVersion = false;
+                dst.badRequiredVersion = false;
+                dst.gameState = info->game_state;
+                dst.mission = RustBytesToRString(info->mission_ptr, info->mission_len);
+                dst.numPlayers = info->num_players;
+                dst.maxPlayers = info->max_players;
+                dst.ping = info->ping;
+                dst.timeleft = 0;
+                dst.mod = RustBytesToRString(info->mod_ptr, info->mod_len);
+                dst.versionTag = RustBytesToRString(info->tag_ptr, info->tag_len);
+                dst.equalModRequired = info->equal_mod_required;
+                dst.badMod = false;
+            },
+            &sessions);
+    }
+
+  private:
+    prs_net_browser* _inner = nullptr;
+};
+
+class RustClient : public NetTranspClient
+{
+  public:
+    RustClient()
+    {
+        EnsureRustSessionHost();
+        auto ports = RustCollectPorts(false);
+        _inner = prs_net_client_new(ports.data(), ports.size());
+    }
+    ~RustClient() override
+    {
+        for (auto& [ch, spk] : _vonSpeakers)
+        {
+            if (spk)
+            {
+                spk->destroy();
+            }
+        }
+        _vonSpeakers.clear();
+        _vonSystem.shutdown();
+        prs_net_client_free(_inner);
+        _inner = nullptr;
+        FreeMemory();
+    }
+
+    ConnectResult Init(RString address, RString password, bool botClient, int& port, RString player,
+                       MPVersionInfo& versionInfo, int magic = 0) override
+    {
+        int32_t p = port;
+        auto ver = ToRustVersion(versionInfo);
+        int32_t res = prs_net_client_init(
+            _inner, reinterpret_cast<const uint8_t*>((const char*)address), address.GetLength(),
+            reinterpret_cast<const uint8_t*>((const char*)password), password.GetLength(), botClient, &p,
+            reinterpret_cast<const uint8_t*>((const char*)player), player.GetLength(), &ver, magic);
+        port = p;
+        syncVoiceSenderId();
+        return static_cast<ConnectResult>(res);
+    }
+
+    bool InitVoice() override
+    {
+        _vonSystem.initClient();
+        auto* c = _vonSystem.client();
+        if (!c)
+        {
+            return false;
+        }
+        c->setCodecFactory([]() { return std::make_unique<OpusCodec>(); });
+        if (!c->openCapture(nullptr, 16000, 16000))
+        {
+            LOG_WARN(Network, "VoN: failed to open capture device - transmit disabled");
+        }
+        c->setPacketSink(
+            [this](const std::vector<uint8_t>& pkt)
+            {
+                DWORD msgID = 0;
+                SendMsg(const_cast<BYTE*>(pkt.data()), static_cast<int>(pkt.size()), msgID, NMFHighPriority);
+            });
+        int32_t pno = prs_net_client_player_no(_inner);
+        SetNetTransportClientVoiceSenderId([c]() { return c; }, static_cast<uint32_t>(pno));
+        LOG_INFO(Network, "VoN client initialized (player={})", pno);
+        return true;
+    }
+
+    bool IsVoicePlaying(int player) override
+    {
+        PumpVoiceSpeakers();
+        auto found = _vonSpeakers.find(static_cast<uint32_t>(player));
+        return found != _vonSpeakers.end() && found->second && found->second->active && found->second->level > 0.001f;
+    }
+
+    bool IsVoiceRecording() override
+    {
+        auto* c = _vonSystem.client();
+        return c && c->isTransmitting();
+    }
+
+    void GetVoiceSpeakers(AutoArray<NetVoiceSpeakerInfo, Poseidon::Foundation::MemAllocSA>& speakers) override
+    {
+        PumpVoiceSpeakers();
+        for (auto& [player, speaker] : _vonSpeakers)
+        {
+            if (!speaker)
+            {
+                continue;
+            }
+            NetVoiceSpeakerInfo info;
+            info.player = static_cast<int>(player);
+            const auto channel = _vonSpeakerChannels.find(player);
+            info.channel = channel != _vonSpeakerChannels.end() ? static_cast<int>(channel->second)
+                                                                : static_cast<int>(VoNChatChannel::Global);
+            info.active = speaker->active && speaker->level > 0.001f;
+            info.level = speaker->level;
+            speakers.Add(info);
+        }
+    }
+
+    NetTranspSound3DBuffer* Create3DSoundBuffer(int player) override
+    {
+        auto* c = _vonSystem.client();
+        if (!c)
+        {
+            return nullptr;
+        }
+        uint32_t ch = static_cast<uint32_t>(player);
+        c->createChannel(ch, {});
+        auto& spk = _vonSpeakers[ch];
+        if (!spk)
+        {
+            spk = std::make_unique<VoNSpeaker>();
+            spk->init();
+        }
+        _vonSpeakerChannels[ch] = VoNChatChannel::Direct;
+        spk->setChannel(VoNChatChannel::Direct);
+        return new RustVoNSound3DBuffer(spk.get());
+    }
+
+    void SetVoiceChannel(int channel) override
+    {
+        if (auto* c = _vonSystem.client())
+        {
+            c->setChatChannel(NetTransportChatChannelToVoN(channel));
+        }
+    }
+
+    void SetVoiceTransmit(bool on) override
+    {
+        if (auto* c = _vonSystem.client())
+        {
+            c->setTransmit(on);
+        }
+    }
+
+    int SendVoiceTestTone(int frames, int amplitude) override
+    {
+        auto* c = _vonSystem.client();
+        return c ? c->sendTestTone(frames, amplitude) : 0;
+    }
+
+    int GetVoiceTransmitHealth() override
+    {
+        auto* c = _vonSystem.client();
+        return c ? static_cast<int>(c->transmitHealth()) : static_cast<int>(VoNTransmitHealth::Off);
+    }
+
+    bool SendMsg(BYTE* buffer, int bufferSize, DWORD& msgID, NetMsgFlags flags) override
+    {
+        if (!buffer || bufferSize <= 0)
+        {
+            return false;
+        }
+        uint32_t id = 0;
+        bool ok =
+            prs_net_client_send_msg(_inner, buffer, static_cast<size_t>(bufferSize), &id, static_cast<uint32_t>(flags));
+        if (ok)
+        {
+            msgID = id;
+        }
+        return ok;
+    }
+
+    bool SendRawMagic(int magic, BYTE* buffer, int bufferSize) override
+    {
+        if (bufferSize < 0)
+        {
+            return false;
+        }
+        return prs_net_client_send_raw_magic(_inner, magic, buffer, static_cast<size_t>(bufferSize));
+    }
+
+    void GetSendQueueInfo(int& nMsg, int& nBytes, int& nMsgG, int& nBytesG) override
+    {
+        nMsg = nBytes = nMsgG = nBytesG = 0;
+    }
+
+    bool GetConnectionInfo(int& latencyMS, int& throughputBPS) override
+    {
+        int32_t lat = 0;
+        int32_t thr = 0;
+        if (!prs_net_client_get_connection_info(_inner, &lat, &thr))
+        {
+            return false;
+        }
+        latencyMS = lat;
+        throughputBPS = thr;
+        return true;
+    }
+
+    void SetNetworkParams(const ParamEntry& cfg) override
+    {
+        NetworkParams data;
+        LoadNetworkParams(data, cfg);
+        NetChannelBasic::setGlobalNetworkParams(data);
+        prs_net_session_set_params(&data);
+    }
+
+    float GetLastMsgAge() override { return prs_net_client_get_last_msg_age(_inner); }
+    float GetLastMsgAgeReliable() override { return GetLastMsgAge(); }
+    float GetLastMsgAgeReported() override { return prs_net_client_get_last_msg_age_reported(_inner); }
+    void LastMsgAgeReported() override { prs_net_client_mark_last_msg_age_reported(_inner); }
+    bool IsSessionTerminated() override { return prs_net_client_is_terminated(_inner); }
+    NetTerminationReason GetWhySessionTerminated() override
+    {
+        return static_cast<NetTerminationReason>(prs_net_client_why_terminated(_inner));
+    }
+
+    void ProcessUserMessages(UserMessageClientCallback* callback, void* context) override
+    {
+        if (!callback)
+        {
+            return;
+        }
+        syncVoiceSenderId();
+        struct Ctx
+        {
+            RustClient* self;
+            UserMessageClientCallback* cb;
+            void* ctx;
+        } ctx{this, callback, context};
+        prs_net_client_drain_user(
+            _inner,
+            [](const uint8_t* data, size_t len, void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                if (vonIsDataPacket(data, static_cast<int>(len)))
+                {
+                    auto* vc = c.self->_vonSystem.client();
+                    VoNDataPacket hdr;
+                    if (vc && vonReadDataPacket(data, static_cast<int>(len), hdr))
+                    {
+                        vc->onDataPacket(hdr, data + VoNDataPacket::HEADER_SIZE);
+                        if (c.self->_vonSpeakers.count(hdr.channel) ||
+                            c.self->_vonSpeakers.size() < VoNClient::MAX_CHANNELS)
+                        {
+                            c.self->_vonSpeakerChannels[hdr.channel] = hdr.chatChan;
+                            auto& spk = c.self->_vonSpeakers[hdr.channel];
+                            if (!spk)
+                            {
+                                spk = std::make_unique<VoNSpeaker>();
+                                spk->init();
+                            }
+                            spk->setChannel(hdr.chatChan);
+                        }
+                    }
+                }
+                else
+                {
+                    (*c.cb)(const_cast<char*>(reinterpret_cast<const char*>(data)), static_cast<int>(len), c.ctx);
+                }
+            },
+            &ctx);
+        if (auto* vc = _vonSystem.client())
+        {
+            vc->update();
+            PumpVoiceSpeakers();
+        }
+    }
+
+    void ProcessRawMagicMessages(RawMagicClientCallback* callback, void* context) override
+    {
+        if (!callback)
+        {
+            return;
+        }
+        struct Ctx
+        {
+            RawMagicClientCallback* cb;
+            void* ctx;
+        } ctx{callback, context};
+        prs_net_client_drain_raw_magic(
+            _inner,
+            [](int32_t magic, const uint8_t* data, size_t len, void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                (*c.cb)(magic, reinterpret_cast<const char*>(data), static_cast<int>(len), c.ctx);
+            },
+            &ctx);
+    }
+
+    void RemoveUserMessages() override { prs_net_client_remove_user(_inner); }
+
+    void ProcessSendComplete(SendCompleteCallback* callback, void* context) override
+    {
+        if (!callback)
+        {
+            return;
+        }
+        struct Ctx
+        {
+            SendCompleteCallback* cb;
+            void* ctx;
+        } ctx{callback, context};
+        prs_net_client_drain_send_complete(
+            _inner,
+            [](uint32_t id, bool wasSent, void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                (*c.cb)(static_cast<DWORD>(id), wasSent, c.ctx);
+            },
+            &ctx);
+    }
+
+    void RemoveSendComplete() override { prs_net_client_remove_send_complete(_inner); }
+
+    RString GetStatistics() override
+    {
+        uint8_t buf[256] = {};
+        prs_net_client_get_statistics(_inner, buf, sizeof(buf));
+        return RString(reinterpret_cast<const char*>(buf));
+    }
+
+    unsigned FreeMemory() override
+    {
+        if (!NetMessagePool::pool())
+        {
+            return 0;
+        }
+        unsigned ret = NetMessagePool::pool()->freeMemory();
+        SafeMemoryCleanUp();
+        return ret;
+    }
+
+  private:
+    void syncVoiceSenderId()
+    {
+        int32_t pno = 0;
+        if (prs_net_client_take_accepted_voice_player(_inner, &pno))
+        {
+            SetNetTransportClientVoiceSenderIdIfAccepted(
+                IsNetTransportClientVoiceAckAccepted(CROK), [this]() { return _vonSystem.client(); },
+                static_cast<uint32_t>(pno));
+        }
+    }
+
+    void PumpVoiceSpeakers()
+    {
+        auto* c = _vonSystem.client();
+        if (!c)
+        {
+            return;
+        }
+        DWORD now = GlobalTickCount();
+        if (_lastVoicePumpTime != 0 && now - _lastVoicePumpTime < 15)
+        {
+            return;
+        }
+        _lastVoicePumpTime = now;
+        for (auto& [ch, spk] : _vonSpeakers)
+        {
+            if (!spk)
+            {
+                continue;
+            }
+            const auto channel = _vonSpeakerChannels.find(ch);
+            spk->setChannel(channel != _vonSpeakerChannels.end() ? channel->second : VoNChatChannel::Global);
+            spk->feed(c, ch);
+        }
+    }
+
+    prs_net_client* _inner = nullptr;
+    VoNSystem _vonSystem;
+    std::unordered_map<uint32_t, std::unique_ptr<VoNSpeaker>> _vonSpeakers;
+    std::unordered_map<uint32_t, VoNChatChannel> _vonSpeakerChannels;
+    DWORD _lastVoicePumpTime = 0;
+};
+
+class RustServer : public NetTranspServer
+{
+  public:
+    RustServer()
+    {
+        EnsureRustSessionHost();
+        auto ports = RustCollectPorts(true);
+        uint16_t bound = 0;
+        _inner = prs_net_server_new(ports.data(), ports.size(), &bound);
+        _sessionPort = bound;
+    }
+    ~RustServer() override
+    {
+        prs_net_server_free(_inner);
+        _inner = nullptr;
+        RemoveVoicePlayers();
+        FreeMemory();
+    }
+
+    bool Init(int port, RString password, char* hostname, int maxPlayers, RString sessionNameInit,
+              RString sessionNameFormat, RString playerName, MPVersionInfo& versionInfo, bool equalModRequired,
+              int magic = 0) override
+    {
+        (void)port;
+        const char* hostPtr = hostname ? hostname : "";
+        auto ver = ToRustVersion(versionInfo);
+        bool ok = prs_net_server_init(
+            _inner, reinterpret_cast<const uint8_t*>((const char*)password), password.GetLength(),
+            reinterpret_cast<const uint8_t*>(hostPtr), strlen(hostPtr), maxPlayers,
+            reinterpret_cast<const uint8_t*>((const char*)sessionNameInit), sessionNameInit.GetLength(),
+            reinterpret_cast<const uint8_t*>((const char*)sessionNameFormat), sessionNameFormat.GetLength(),
+            reinterpret_cast<const uint8_t*>((const char*)playerName), playerName.GetLength(), &ver, equalModRequired,
+            magic);
+        if (ok)
+        {
+            uint8_t nameBuf[512] = {};
+            prs_net_server_session_name(_inner, nameBuf, sizeof(nameBuf));
+            _sessionName = RString(reinterpret_cast<const char*>(nameBuf));
+        }
+        return ok;
+    }
+
+    bool InitVoice() override
+    {
+        _vonSystem.initServer();
+        auto* srv = _vonSystem.server();
+        if (!srv)
+        {
+            return false;
+        }
+        srv->setForwarder(
+            [this](uint32_t target, const void* data, int size)
+            {
+                DWORD msgID = 0;
+                SendMsg(static_cast<int>(target), const_cast<BYTE*>(reinterpret_cast<const BYTE*>(data)), size, msgID,
+                        NMFHighPriority);
+            });
+        LOG_INFO(Network, "VoN server initialized");
+        return true;
+    }
+
+    void ProcessVoicePlayers(CreateVoicePlayerCallback* callback, void* context) override
+    {
+        for (auto& [sender, targets] : _vonTargets)
+        {
+            if (callback)
+            {
+                callback(sender, context);
+            }
+        }
+    }
+
+    void RemoveVoicePlayers() override
+    {
+        if (auto* srv = _vonSystem.server())
+        {
+            for (auto& [sender, targets] : _vonTargets)
+            {
+                srv->removePlayer(static_cast<uint32_t>(sender));
+            }
+        }
+        _vonTargets.clear();
+    }
+
+    void GetTransmitTargets(int from, AutoArray<int, MemAllocSA>& to) override
+    {
+        auto it = _vonTargets.find(from);
+        if (it == _vonTargets.end())
+        {
+            return;
+        }
+        for (int t : it->second)
+        {
+            to.Add(t);
+        }
+    }
+
+    void SetTransmitTargets(int from, AutoArray<int, MemAllocSA>& to, int channel) override
+    {
+        std::vector<uint32_t> targets;
+        targets.reserve(to.Size());
+        std::vector<int>& stored = _vonTargets[from];
+        stored.clear();
+        stored.reserve(to.Size());
+        for (int i = 0; i < to.Size(); ++i)
+        {
+            stored.push_back(to[i]);
+            targets.push_back(static_cast<uint32_t>(to[i]));
+        }
+        if (auto* srv = _vonSystem.server())
+        {
+            srv->setRouting(static_cast<uint32_t>(from), NetTransportChatChannelToVoN(channel), targets);
+        }
+    }
+
+    int GetSessionPort() override { return _sessionPort; }
+    RString GetSessionName() override { return _sessionName; }
+
+    bool SendMsg(int to, BYTE* buffer, int bufferSize, DWORD& msgID, NetMsgFlags flags) override
+    {
+        if (!buffer || bufferSize <= 0)
+        {
+            return false;
+        }
+        uint32_t id = 0;
+        bool ok = prs_net_server_send_msg(_inner, to, buffer, static_cast<size_t>(bufferSize), &id,
+                                          static_cast<uint32_t>(flags));
+        if (ok)
+        {
+            msgID = id;
+        }
+        return ok;
+    }
+
+    bool SendRawMagic(int to, int magic, BYTE* buffer, int bufferSize) override
+    {
+        if (bufferSize < 0)
+        {
+            return false;
+        }
+        return prs_net_server_send_raw_magic(_inner, to, magic, buffer, static_cast<size_t>(bufferSize));
+    }
+
+    void CancelAllMessages() override { prs_net_server_cancel_all(_inner); }
+
+    void GetSendQueueInfo(int to, int& nMsg, int& nBytes, int& nMsgG, int& nBytesG) override
+    {
+        int32_t a = 0, b = 0, c = 0, d = 0;
+        prs_net_server_get_send_queue_info(_inner, to, &a, &b, &c, &d);
+        nMsg = a;
+        nBytes = b;
+        nMsgG = c;
+        nBytesG = d;
+    }
+
+    bool GetConnectionInfo(int to, int& latencyMS, int& throughputBPS) override
+    {
+        int32_t lat = 0, thr = 0;
+        if (!prs_net_server_get_connection_info(_inner, to, &lat, &thr))
+        {
+            return false;
+        }
+        latencyMS = lat;
+        throughputBPS = thr;
+        return true;
+    }
+
+    void SetNetworkParams(const ParamEntry& cfg) override
+    {
+        NetworkParams data;
+        LoadNetworkParams(data, cfg);
+        NetChannelBasic::setGlobalNetworkParams(data);
+        prs_net_session_set_params(&data);
+    }
+
+    float GetLastMsgAgeReliable(int player) override
+    {
+        return prs_net_server_get_last_msg_age_reliable(_inner, player);
+    }
+
+    void UpdateSessionDescription(int state, RString mission) override
+    {
+        prs_net_server_update_description(_inner, state, reinterpret_cast<const uint8_t*>((const char*)mission),
+                                          mission.GetLength());
+    }
+
+    bool GetURL(char* address, DWORD addressLen) override
+    {
+        return prs_net_server_get_url(_inner, reinterpret_cast<uint8_t*>(address), addressLen);
+    }
+
+    void KickOff(int player, NetTerminationReason reason) override
+    {
+        prs_net_server_kick_off(_inner, player, static_cast<int32_t>(reason));
+    }
+
+    RString GetPlayerHostIP(int player) override
+    {
+        char buffer[24] = {};
+        if (!GetPlayerHostIP(player, buffer, sizeof(buffer)))
+        {
+            return RString();
+        }
+        return RString(buffer);
+    }
+
+    bool GetPlayerHostIP(int player, char* buffer, int bufferSize) override
+    {
+        if (!buffer || bufferSize <= 0)
+        {
+            return false;
+        }
+        return prs_net_server_get_player_host_ip(_inner, player, reinterpret_cast<uint8_t*>(buffer), bufferSize);
+    }
+
+    void ProcessUserMessages(UserMessageServerCallback* callback, void* context) override
+    {
+        if (!callback)
+        {
+            return;
+        }
+        struct Ctx
+        {
+            RustServer* self;
+            UserMessageServerCallback* cb;
+            void* ctx;
+        } ctx{this, callback, context};
+        prs_net_server_drain_user(
+            _inner,
+            [](int32_t from, const uint8_t* data, size_t len, void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                if (vonIsDataPacket(data, static_cast<int>(len)))
+                {
+                    auto* srv = c.self->_vonSystem.server();
+                    VoNDataPacket hdr;
+                    if (srv && vonReadDataPacket(data, static_cast<int>(len), hdr) &&
+                        hdr.channel == static_cast<uint32_t>(from))
+                    {
+                        srv->onDataPacket(data, static_cast<int>(len));
+                    }
+                }
+                else
+                {
+                    (*c.cb)(from, const_cast<char*>(reinterpret_cast<const char*>(data)), static_cast<int>(len), c.ctx);
+                }
+            },
+            &ctx);
+    }
+
+    void ProcessRawMagicMessages(RawMagicServerCallback* callback, void* context) override
+    {
+        if (!callback)
+        {
+            return;
+        }
+        struct Ctx
+        {
+            RawMagicServerCallback* cb;
+            void* ctx;
+        } ctx{callback, context};
+        prs_net_server_drain_raw_magic(
+            _inner,
+            [](int32_t from, int32_t magic, const uint8_t* data, size_t len, void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                (*c.cb)(from, magic, reinterpret_cast<const char*>(data), static_cast<int>(len), c.ctx);
+            },
+            &ctx);
+    }
+
+    void RemoveUserMessages() override { prs_net_server_remove_user(_inner); }
+
+    void ProcessSendComplete(SendCompleteCallback* callback, void* context) override
+    {
+        if (!callback)
+        {
+            return;
+        }
+        struct Ctx
+        {
+            SendCompleteCallback* cb;
+            void* ctx;
+        } ctx{callback, context};
+        prs_net_server_drain_send_complete(
+            _inner,
+            [](uint32_t id, bool wasSent, void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                (*c.cb)(static_cast<DWORD>(id), wasSent, c.ctx);
+            },
+            &ctx);
+    }
+
+    void RemoveSendComplete() override { prs_net_server_remove_send_complete(_inner); }
+
+    void ProcessPlayers(CreatePlayerCallback* callbackCreate, DeletePlayerCallback* callbackDelete,
+                        void* context) override
+    {
+        struct Ctx
+        {
+            CreatePlayerCallback* onCreate;
+            DeletePlayerCallback* onDelete;
+            void* ctx;
+            std::vector<int> voiceGone;
+        } ctx{callbackCreate, callbackDelete, context, {}};
+        prs_net_server_drain_players(
+            _inner,
+            [](int32_t player, void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                if (c.onDelete)
+                {
+                    c.onDelete(player, c.ctx);
+                }
+            },
+            [](int32_t player, bool bot, const uint8_t* name, size_t nameLen, const uint8_t* mod, size_t modLen,
+               void* raw)
+            {
+                auto& c = *static_cast<Ctx*>(raw);
+                if (c.onCreate)
+                {
+                    std::string n(reinterpret_cast<const char*>(name), nameLen);
+                    std::string m(reinterpret_cast<const char*>(mod), modLen);
+                    c.onCreate(player, bot, n.c_str(), m.c_str(), c.ctx);
+                }
+            },
+            [](int32_t player, void* raw) { static_cast<Ctx*>(raw)->voiceGone.push_back(player); }, &ctx);
+        if (auto* srv = _vonSystem.server())
+        {
+            for (int player : ctx.voiceGone)
+            {
+                srv->removePlayer(static_cast<uint32_t>(player));
+            }
+        }
+    }
+
+    void RemovePlayers() override { prs_net_server_remove_players(_inner); }
+
+    RString GetStatistics(int player) override
+    {
+        uint8_t buf[256] = {};
+        prs_net_server_get_statistics(_inner, player, buf, sizeof(buf));
+        return RString(reinterpret_cast<const char*>(buf));
+    }
+
+    unsigned FreeMemory() override
+    {
+        if (!NetMessagePool::pool())
+        {
+            return 0;
+        }
+        unsigned ret = NetMessagePool::pool()->freeMemory();
+        SafeMemoryCleanUp();
+        return ret;
+    }
+
+  private:
+    prs_net_server* _inner = nullptr;
+    int _sessionPort = 0;
+    RString _sessionName;
+    VoNSystem _vonSystem;
+    std::unordered_map<int, std::vector<int>> _vonTargets;
+};
+} // namespace
+
+NetTranspSessionEnum* CreateNetSessionEnum(const ParamEntry& cfg)
+{
+    EnsureRustSessionHost();
+    NetworkParams data;
+    LoadNetworkParams(data, cfg);
+    NetChannelBasic::setGlobalNetworkParams(data);
+    prs_net_session_set_params(&data);
+    return new RustSessionEnum;
+}
+
+NetTranspClient* CreateNetClient(const ParamEntry& cfg)
+{
+    EnsureRustSessionHost();
+    NetworkParams data;
+    LoadNetworkParams(data, cfg);
+    NetChannelBasic::setGlobalNetworkParams(data);
+    prs_net_session_set_params(&data);
+    return new RustClient;
+}
+
+NetTranspServer* CreateNetServer(const ParamEntry& cfg)
+{
+    EnsureRustSessionHost();
+    NetworkParams data;
+    LoadNetworkParams(data, cfg);
+    NetChannelBasic::setGlobalNetworkParams(data);
+    prs_net_session_set_params(&data);
+    return new RustServer;
+}
+#else
 NetTranspSessionEnum* CreateNetSessionEnum(const ParamEntry& cfg)
 {
     NetworkParams data;
@@ -3110,3 +4159,4 @@ NetTranspServer* CreateNetServer(const ParamEntry& cfg)
     NetChannelBasic::setGlobalNetworkParams(data);
     return new NetServer;
 }
+#endif
