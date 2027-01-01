@@ -180,9 +180,10 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
 
     let mut next_origin = 0u64;
     let mut next_flood_ch = 1u32;
+    let mut muted_mask = 0u32;
 
     while !script.done() {
-        let op = script.below(24);
+        let op = script.below(25);
         match op {
             0 => {
                 let kind = script.below(5);
@@ -294,7 +295,8 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 let orig = if script.below(6) == 0 { 0 } else { next_origin };
                 next_origin += FRAME as u64;
                 let hdr = DataHeader::new(ch, chat, orig, FRAME as u16, payload.len() as u16);
-                let ok = client.data_packet(&hdr, &payload, false);
+                let muted = (muted_mask & (1u32 << ch)) != 0;
+                let ok = client.data_packet(&hdr, &payload, muted);
                 let rx_callbacks = i32::from(ok);
                 if ok {
                     last_rx_ch = ch;
@@ -398,6 +400,16 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                     &format!("{} {}", b(replayer.is_playing()), replayer.buffered()),
                 );
             }
+            23 => {
+                let ch = script.below(6) as u32;
+                let muted = script.flag();
+                if muted {
+                    muted_mask |= 1u32 << ch;
+                } else {
+                    muted_mask &= !(1u32 << ch);
+                }
+                text(out, "cmute", &format!("{ch} {}", b(muted)));
+            }
             _ => {
                 if next_flood_ch > 1 {
                     next_flood_ch -= 1;
@@ -418,7 +430,9 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     // 10 flood bursts of 30 channels each (300 > MAX_CHANNELS=256)
     edge.resize(edge.len() + 10, 15);
     // Remove a few channels and create again
-    edge.extend_from_slice(&[23, 23, 15]);
+    edge.extend_from_slice(&[24, 24, 15]);
+    // Mute channel 2, receive on 2 (dropped), unmute 2, receive on 2 (accepted)
+    edge.extend_from_slice(&[23, 2, 1, 10, 2, 0, 0, 42, 0, 23, 2, 0, 10, 2, 0, 0, 42, 0]);
     // Pending overflow for sender 1, then removePlayer(1), then setRouting(1)
     edge.extend_from_slice(&[6, 1, 0, 7, 1, 2, 1, 0, 2, 2, 3]);
     // Pending overflow for sender 2, then setRouting(2) to flush

@@ -116,16 +116,35 @@ void SyncLogLevel(prs_von_notes* notes)
     prs_von_notes_set_level(notes, static_cast<uint8_t>(logger->level()));
 }
 
-void FlushNotes(prs_von_notes* notes)
+using NoteLine = std::pair<uint8_t, std::string>;
+
+std::vector<NoteLine> DrainNotes(prs_von_notes* notes)
 {
-    auto* logger = LogDetail::Get(::Poseidon::Foundation::LogCategory::Audio);
+    std::vector<NoteLine> out;
     uint8_t level = 0;
     size_t size = 0;
     while (const uint8_t* line = prs_von_notes_next(notes, &level, &size))
     {
-        auto spd = level <= 4 ? static_cast<spdlog::level::level_enum>(level) : spdlog::level::err;
-        logger->log(spdlog::source_loc{}, spd, std::string_view(reinterpret_cast<const char*>(line), size));
+        out.emplace_back(level, std::string(reinterpret_cast<const char*>(line), size));
     }
+    return out;
+}
+
+void EmitNotes(const std::vector<NoteLine>& lines)
+{
+    if (lines.empty())
+        return;
+    auto* logger = LogDetail::Get(::Poseidon::Foundation::LogCategory::Audio);
+    for (const auto& [level, text] : lines)
+    {
+        auto spd = level <= 4 ? static_cast<spdlog::level::level_enum>(level) : spdlog::level::err;
+        logger->log(spdlog::source_loc{}, spd, text);
+    }
+}
+
+void FlushNotes(prs_von_notes* notes)
+{
+    EmitNotes(DrainNotes(notes));
 }
 
 void* MakeCodecFromFactory(void* context)
@@ -239,53 +258,70 @@ VoNClient::~VoNClient()
 
 void VoNClient::setCodecFactory(std::function<std::unique_ptr<VoNCodec>()> factory)
 {
+    std::lock_guard<std::mutex> lk(_replayerLock);
     _codecFactory = std::move(factory);
     prs_von_client_set_factory(_rust, _codecFactory ? MakeCodecFromFactory : nullptr, &_codecFactory, &kCodecFns);
 }
 
 void VoNClient::setSenderId(uint32_t id)
 {
+    std::lock_guard<std::mutex> lk(_replayerLock);
     prs_von_client_set_sender(_rust, id);
 }
 
 void VoNClient::setChatChannel(VoNChatChannel ch)
 {
+    std::lock_guard<std::mutex> lk(_replayerLock);
     prs_von_client_set_chat(_rust, static_cast<uint8_t>(ch));
 }
 
 void VoNClient::setPacketSink(PacketSink sink)
 {
+    std::lock_guard<std::mutex> lk(_replayerLock);
     _sink = std::move(sink);
     prs_von_client_set_sink(_rust, static_cast<bool>(_sink));
 }
 
 bool VoNClient::openCapture(const char* device, int sampleRate, int bufferSamples)
 {
-    auto* notes = prs_von_client_notes(_rust);
-    SyncLogLevel(notes);
-    const prs_von_mic cmic = MakeMic(_capture);
-    const bool ok = prs_von_client_open_capture(_rust, &cmic, device, sampleRate, bufferSamples);
-    FlushNotes(notes);
+    bool ok = false;
+    std::vector<NoteLine> lines;
+    {
+        std::lock_guard<std::mutex> lk(_replayerLock);
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        const prs_von_mic cmic = MakeMic(_capture);
+        ok = prs_von_client_open_capture(_rust, &cmic, device, sampleRate, bufferSamples);
+        lines = DrainNotes(notes);
+    }
+    EmitNotes(lines);
     return ok;
 }
 
 void VoNClient::closeCapture()
 {
+    std::lock_guard<std::mutex> lk(_replayerLock);
     const prs_von_mic cmic = MakeMic(_capture);
     prs_von_client_close_capture(_rust, &cmic);
 }
 
 void VoNClient::setTransmit(bool on)
 {
-    auto* notes = prs_von_client_notes(_rust);
-    SyncLogLevel(notes);
-    const prs_von_mic cmic = MakeMic(_capture);
-    prs_von_client_set_transmit(_rust, &cmic, on, NowNs(std::chrono::steady_clock::now()));
-    FlushNotes(notes);
+    std::vector<NoteLine> lines;
+    {
+        std::lock_guard<std::mutex> lk(_replayerLock);
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        const prs_von_mic cmic = MakeMic(_capture);
+        prs_von_client_set_transmit(_rust, &cmic, on, NowNs(std::chrono::steady_clock::now()));
+        lines = DrainNotes(notes);
+    }
+    EmitNotes(lines);
 }
 
 bool VoNClient::isTransmitting() const
 {
+    std::lock_guard<std::mutex> lk(_replayerLock);
     return prs_von_client_is_transmitting(_rust);
 }
 
@@ -296,6 +332,7 @@ VoNTransmitHealth VoNClient::transmitHealth() const
 
 VoNTransmitHealth VoNClient::transmitHealthAt(std::chrono::steady_clock::time_point now) const
 {
+    std::lock_guard<std::mutex> lk(_replayerLock);
     const prs_von_mic cmic = MakeMic(const_cast<VoNCapture&>(_capture));
     return static_cast<VoNTransmitHealth>(prs_von_client_health(_rust, &cmic, NowNs(now)));
 }
@@ -304,13 +341,15 @@ void VoNClient::onDataPacket(const VoNDataPacket& pkt, const uint8_t* payload)
 {
     const bool muted = IsVoiceMuted(static_cast<int>(pkt.channel));
     bool accepted = false;
+    std::vector<NoteLine> lines;
     {
         std::lock_guard<std::mutex> lk(_replayerLock);
         auto* notes = prs_von_client_notes(_rust);
         SyncLogLevel(notes);
         accepted = prs_von_client_data(_rust, reinterpret_cast<const uint8_t*>(&pkt), payload, muted);
-        FlushNotes(notes);
+        lines = DrainNotes(notes);
     }
+    EmitNotes(lines);
     if (accepted && gVonReceiveCallback)
         gVonReceiveCallback(pkt.channel, 1);
 }
@@ -318,77 +357,112 @@ void VoNClient::onDataPacket(const VoNDataPacket& pkt, const uint8_t* payload)
 void VoNClient::update()
 {
     std::vector<std::vector<uint8_t>> packets;
+    std::vector<NoteLine> lines;
     {
+        std::lock_guard<std::mutex> lk(_replayerLock);
         auto* notes = prs_von_client_notes(_rust);
         SyncLogLevel(notes);
         const prs_von_mic cmic = MakeMic(_capture);
         const size_t count = prs_von_client_update(_rust, &cmic, NowNs(std::chrono::steady_clock::now()));
-        FlushNotes(notes);
+        lines = DrainNotes(notes);
         packets.reserve(count);
         for (size_t i = 0; i < count; ++i)
         {
             size_t size = 0;
             const uint8_t* data = prs_von_client_sent(_rust, i, &size);
-            packets.emplace_back(data, data + size);
+            if (data && size > 0)
+                packets.emplace_back(data, data + size);
         }
     }
+    EmitNotes(lines);
     for (const auto& packet : packets)
     {
-        if (_sink)
-            _sink(packet);
+        PacketSink sink;
+        {
+            std::lock_guard<std::mutex> lk(_replayerLock);
+            if (!_sink || !prs_von_client_is_transmitting(_rust))
+                break;
+            sink = _sink;
+        }
+        sink(packet);
     }
 }
 
 int VoNClient::sendTestTone(int frames, int amplitude)
 {
     std::vector<std::vector<uint8_t>> packets;
+    std::vector<NoteLine> lines;
     {
+        std::lock_guard<std::mutex> lk(_replayerLock);
         auto* notes = prs_von_client_notes(_rust);
         SyncLogLevel(notes);
         const size_t count = prs_von_client_test_tone(_rust, frames, amplitude);
-        FlushNotes(notes);
+        lines = DrainNotes(notes);
         packets.reserve(count);
         for (size_t i = 0; i < count; ++i)
         {
             size_t size = 0;
             const uint8_t* data = prs_von_client_sent(_rust, i, &size);
-            packets.emplace_back(data, data + size);
+            if (data && size > 0)
+                packets.emplace_back(data, data + size);
         }
     }
+    EmitNotes(lines);
+    int sent = 0;
     for (const auto& packet : packets)
     {
-        if (_sink)
-            _sink(packet);
+        PacketSink sink;
+        {
+            std::lock_guard<std::mutex> lk(_replayerLock);
+            if (!_sink)
+                break;
+            sink = _sink;
+        }
+        sink(packet);
+        ++sent;
     }
-    return static_cast<int>(packets.size());
+    return sent;
 }
 
 int VoNClient::pullSpeaker(uint32_t channel, int16_t* out, int maxSamples)
 {
-    std::lock_guard<std::mutex> lk(_replayerLock);
-    auto* notes = prs_von_client_notes(_rust);
-    SyncLogLevel(notes);
-    const int n = prs_von_client_pull(_rust, channel, out, maxSamples);
-    FlushNotes(notes);
+    int n = 0;
+    std::vector<NoteLine> lines;
+    {
+        std::lock_guard<std::mutex> lk(_replayerLock);
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        n = prs_von_client_pull(_rust, channel, out, maxSamples);
+        lines = DrainNotes(notes);
+    }
+    EmitNotes(lines);
     return n;
 }
 
 void VoNClient::createChannel(uint32_t channel, const std::vector<uint8_t>& /*codecInfo*/)
 {
-    std::lock_guard<std::mutex> lk(_replayerLock);
-    auto* notes = prs_von_client_notes(_rust);
-    SyncLogLevel(notes);
-    prs_von_client_create_channel(_rust, channel);
-    FlushNotes(notes);
+    std::vector<NoteLine> lines;
+    {
+        std::lock_guard<std::mutex> lk(_replayerLock);
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        prs_von_client_create_channel(_rust, channel);
+        lines = DrainNotes(notes);
+    }
+    EmitNotes(lines);
 }
 
 void VoNClient::removeChannel(uint32_t channel)
 {
-    std::lock_guard<std::mutex> lk(_replayerLock);
-    auto* notes = prs_von_client_notes(_rust);
-    SyncLogLevel(notes);
-    prs_von_client_remove_channel(_rust, channel);
-    FlushNotes(notes);
+    std::vector<NoteLine> lines;
+    {
+        std::lock_guard<std::mutex> lk(_replayerLock);
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        prs_von_client_remove_channel(_rust, channel);
+        lines = DrainNotes(notes);
+    }
+    EmitNotes(lines);
 }
 
 bool VoNClient::hasChannel(uint32_t channel) const
@@ -430,6 +504,7 @@ void VoNServer::setRouting(uint32_t sender, VoNChatChannel ch, const std::vector
 {
     std::vector<uint32_t> outTargets;
     std::vector<std::vector<uint8_t>> packets;
+    std::vector<NoteLine> lines;
     ForwardFunc forward;
     {
         std::lock_guard<std::mutex> lk(_routeLock);
@@ -437,7 +512,7 @@ void VoNServer::setRouting(uint32_t sender, VoNChatChannel ch, const std::vector
         SyncLogLevel(notes);
         const size_t pktCount =
             prs_von_server_set_routing(_rust, sender, static_cast<uint8_t>(ch), targets.data(), targets.size());
-        FlushNotes(notes);
+        lines = DrainNotes(notes);
         if (pktCount > 0)
         {
             for (uint32_t target : targets)
@@ -450,11 +525,13 @@ void VoNServer::setRouting(uint32_t sender, VoNChatChannel ch, const std::vector
             {
                 size_t size = 0;
                 const uint8_t* data = prs_von_server_packet(_rust, i, &size);
-                packets.emplace_back(data, data + size);
+                if (data && size > 0)
+                    packets.emplace_back(data, data + size);
             }
         }
         forward = _forward;
     }
+    EmitNotes(lines);
     if (forward)
     {
         for (const auto& packet : packets)
@@ -468,13 +545,14 @@ void VoNServer::setRouting(uint32_t sender, VoNChatChannel ch, const std::vector
 void VoNServer::onDataPacket(const void* raw, int rawSize)
 {
     std::vector<uint32_t> outTargets;
+    std::vector<NoteLine> lines;
     ForwardFunc forward;
     {
         std::lock_guard<std::mutex> lk(_routeLock);
         auto* notes = prs_von_server_notes(_rust);
         SyncLogLevel(notes);
         const size_t count = prs_von_server_data(_rust, static_cast<const uint8_t*>(raw), rawSize);
-        FlushNotes(notes);
+        lines = DrainNotes(notes);
         if (count > 0)
         {
             const uint32_t* t = prs_von_server_targets(_rust);
@@ -482,6 +560,7 @@ void VoNServer::onDataPacket(const void* raw, int rawSize)
         }
         forward = _forward;
     }
+    EmitNotes(lines);
     if (forward)
     {
         for (uint32_t target : outTargets)
@@ -491,11 +570,15 @@ void VoNServer::onDataPacket(const void* raw, int rawSize)
 
 void VoNServer::removePlayer(uint32_t channel)
 {
-    std::lock_guard<std::mutex> lk(_routeLock);
-    auto* notes = prs_von_server_notes(_rust);
-    SyncLogLevel(notes);
-    prs_von_server_remove_player(_rust, channel);
-    FlushNotes(notes);
+    std::vector<NoteLine> lines;
+    {
+        std::lock_guard<std::mutex> lk(_routeLock);
+        auto* notes = prs_von_server_notes(_rust);
+        SyncLogLevel(notes);
+        prs_von_server_remove_player(_rust, channel);
+        lines = DrainNotes(notes);
+    }
+    EmitNotes(lines);
 }
 
 #else

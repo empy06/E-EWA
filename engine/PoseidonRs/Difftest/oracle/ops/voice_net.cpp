@@ -3,6 +3,7 @@
 #include <Poseidon/Audio/Voice/VonApp.hpp>
 #include <Poseidon/Audio/Voice/VonCodec.hpp>
 #include <Poseidon/Audio/Voice/VonNet.hpp>
+#include <Poseidon/Core/PlayerMuteIgnore.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -128,6 +129,7 @@ void DumpClientChannels(Oracle::Dump& out, const VoNClient& client)
 ORACLE_OP(voice_net)
 {
     Script script(in.data);
+    ClearMuteIgnore();
 
     VoNServer server;
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> forwarded;
@@ -157,7 +159,7 @@ ORACLE_OP(voice_net)
 
     while (!script.Done())
     {
-        const int op = script.Below(24);
+        const int op = script.Below(25);
         switch (op)
         {
             case 0: // packet helpers
@@ -414,6 +416,14 @@ ORACLE_OP(voice_net)
                 out.Text("rreset", std::to_string(replayer.isPlaying()) + " " + std::to_string(replayer.buffered()));
                 break;
             }
+            case 23: // SetVoiceMuted
+            {
+                const int ch = script.Below(6);
+                const bool muted = script.Flag();
+                SetVoiceMuted(ch, muted);
+                out.Text("cmute", std::to_string(ch) + " " + std::to_string(muted));
+                break;
+            }
             default: // client removeChannel on flood channels
             {
                 if (nextFloodCh > 1)
@@ -424,5 +434,6 @@ ORACLE_OP(voice_net)
         }
     }
 
+    ClearMuteIgnore();
     gVonReceiveCallback = nullptr;
 }

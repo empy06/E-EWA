@@ -489,13 +489,17 @@ pub extern "C" fn prs_von_client_test_tone(
 }
 
 /// A packet of the last call that made some; valid until the next such call.
+/// Returns null with `*size = 0` if `index` is out of range.
 #[no_mangle]
 pub extern "C" fn prs_von_client_sent(
     client: &VoiceClient,
     index: usize,
     size: &mut usize,
 ) -> *const u8 {
-    let packet = &client.sent[index];
+    let Some(packet) = client.sent.get(index) else {
+        *size = 0;
+        return null();
+    };
     *size = packet.len();
     packet.as_ptr()
 }
@@ -623,13 +627,17 @@ pub extern "C" fn prs_von_server_targets(server: &VoiceServer) -> *const u32 {
 }
 
 /// A kept packet of the last call; valid until the next.
+/// Returns null with `*size = 0` if `index` is out of range.
 #[no_mangle]
 pub extern "C" fn prs_von_server_packet(
     server: &VoiceServer,
     index: usize,
     size: &mut usize,
 ) -> *const u8 {
-    let packet = &server.packets[index];
+    let Some(packet) = server.packets.get(index) else {
+        *size = 0;
+        return null();
+    };
     *size = packet.len();
     packet.as_ptr()
 }
