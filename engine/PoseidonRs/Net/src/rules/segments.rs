@@ -162,6 +162,11 @@ impl Receiver {
         self.files.iter().any(|file| file.name == path)
     }
 
+    /// Bytes received so far for the in-flight file with exact name `path`, if present.
+    pub fn pending_bytes(&self, path: &[u8]) -> Option<i32> {
+        self.files.iter().find(|file| file.name == path).map(|file| file.received)
+    }
+
     /// Drops all unfinished files whose names start with `prefix` (ASCII case-insensitive), matching either
     /// directly or under `user_dir`.
     pub fn drop_unfinished(&mut self, prefix: &[u8], user_dir: &[u8]) {

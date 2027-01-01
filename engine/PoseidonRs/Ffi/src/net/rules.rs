@@ -147,6 +147,23 @@ pub unsafe extern "C" fn prs_rules_receiver_is_receiving(
 }
 
 /// # Safety
+/// `receiver` must be valid or null; `path` must be valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn prs_rules_receiver_pending_bytes(
+    receiver: *const RulesReceiver,
+    path: RulesText,
+) -> i32 {
+    if receiver.is_null() {
+        return -1;
+    }
+    // SAFETY: promised by the caller.
+    let receiver = unsafe { &(*receiver).0 };
+    // SAFETY: promised by the caller.
+    let path = unsafe { path.get() };
+    receiver.pending_bytes(path).unwrap_or(-1)
+}
+
+/// # Safety
 /// `receiver` must be valid or null; texts must be valid for the call.
 #[no_mangle]
 pub unsafe extern "C" fn prs_rules_receiver_drop_unfinished(

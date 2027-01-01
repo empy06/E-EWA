@@ -25,6 +25,9 @@
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetRules.h>
+#endif
 
 namespace
 {
@@ -38,6 +41,11 @@ class TestNetworkComponent : public NetworkComponent
 
     int PendingReceivedBytes(const RString& path) const
     {
+#if POSEIDON_USE_RUST
+        const prs_rules_text text{reinterpret_cast<const uint8_t*>(static_cast<const char*>(path)),
+                                  static_cast<size_t>(path.GetLength())};
+        return prs_rules_receiver_pending_bytes(_rustReceiver, text);
+#else
         for (int i = 0; i < _files.Size(); ++i)
         {
             if (_files[i].fileName == path)
@@ -46,6 +54,7 @@ class TestNetworkComponent : public NetworkComponent
             }
         }
         return -1;
+#endif
     }
 
     bool DXSendMsg(int, NetworkMessageRaw&, DWORD&, NetMsgFlags) override { return false; }

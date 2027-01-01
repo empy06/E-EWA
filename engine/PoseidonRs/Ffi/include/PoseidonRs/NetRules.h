@@ -31,6 +31,7 @@ extern "C"
     int64_t prs_rules_receiver_unfinished_bytes(const prs_rules_receiver* receiver, prs_rules_text prefix,
                                                 prs_rules_text user_dir);
     bool prs_rules_receiver_is_receiving(const prs_rules_receiver* receiver, prs_rules_text path);
+    int32_t prs_rules_receiver_pending_bytes(const prs_rules_receiver* receiver, prs_rules_text path);
     void prs_rules_receiver_drop_unfinished(prs_rules_receiver* receiver, prs_rules_text prefix,
                                             prs_rules_text user_dir);
 
