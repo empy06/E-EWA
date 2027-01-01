@@ -39,6 +39,467 @@ bool TrapSample(uint32_t n)
 // Default null; game sets this in GameApplication.cpp when harness is active.
 std::function<void(uint32_t, int)> gVonReceiveCallback;
 
+#if POSEIDON_USE_RUST
+namespace
+{
+int32_t CodecEncode(void* codec, const int16_t* pcm, int32_t samples, uint8_t* out, int32_t room)
+{
+    return static_cast<VoNCodec*>(codec)->encode(pcm, samples, out, room);
+}
+int32_t CodecDecode(void* codec, const uint8_t* data, int32_t bytes, int16_t* pcm, int32_t room)
+{
+    return static_cast<VoNCodec*>(codec)->decode(data, bytes, pcm, room);
+}
+int32_t CodecFrameSize(void* codec)
+{
+    return static_cast<VoNCodec*>(codec)->frameSize();
+}
+int32_t CodecSampleRate(void* codec)
+{
+    return static_cast<VoNCodec*>(codec)->sampleRate();
+}
+int32_t CodecMaxEncoded(void* codec)
+{
+    return static_cast<VoNCodec*>(codec)->maxEncodedSize();
+}
+void CodecFree(void* codec)
+{
+    delete static_cast<VoNCodec*>(codec);
+}
+
+const prs_von_codec_fns kCodecFns = {
+    CodecEncode, CodecDecode, CodecFrameSize, CodecSampleRate, CodecMaxEncoded, CodecFree,
+};
+
+bool MicOpen(void* mic, const char* device, int32_t sampleRate, int32_t bufferSamples)
+{
+    return static_cast<VoNCapture*>(mic)->open(device, sampleRate, bufferSamples);
+}
+void MicClose(void* mic)
+{
+    static_cast<VoNCapture*>(mic)->close();
+}
+void MicStart(void* mic)
+{
+    static_cast<VoNCapture*>(mic)->start();
+}
+bool MicIsOpen(void* mic)
+{
+    return static_cast<VoNCapture*>(mic)->isOpen();
+}
+bool MicIsCapturing(void* mic)
+{
+    return static_cast<VoNCapture*>(mic)->isCapturing();
+}
+int32_t MicAvailable(void* mic)
+{
+    return static_cast<VoNCapture*>(mic)->availableSamples();
+}
+int32_t MicRead(void* mic, int16_t* out, int32_t maxSamples)
+{
+    return static_cast<VoNCapture*>(mic)->read(out, maxSamples);
+}
+
+prs_von_mic MakeMic(VoNCapture& capture)
+{
+    return {&capture, MicOpen, MicClose, MicStart, MicIsOpen, MicIsCapturing, MicAvailable, MicRead};
+}
+
+int64_t NowNs(std::chrono::steady_clock::time_point now)
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+}
+
+void SyncLogLevel(prs_von_notes* notes)
+{
+    auto* logger = LogDetail::Get(::Poseidon::Foundation::LogCategory::Audio);
+    prs_von_notes_set_level(notes, static_cast<uint8_t>(logger->level()));
+}
+
+void FlushNotes(prs_von_notes* notes)
+{
+    auto* logger = LogDetail::Get(::Poseidon::Foundation::LogCategory::Audio);
+    uint8_t level = 0;
+    size_t size = 0;
+    while (const uint8_t* line = prs_von_notes_next(notes, &level, &size))
+    {
+        auto spd = level <= 4 ? static_cast<spdlog::level::level_enum>(level) : spdlog::level::err;
+        logger->log(spdlog::source_loc{}, spd, std::string_view(reinterpret_cast<const char*>(line), size));
+    }
+}
+
+void* MakeCodecFromFactory(void* context)
+{
+    auto* fn = static_cast<std::function<std::unique_ptr<VoNCodec>()>*>(context);
+    if (!fn || !*fn)
+        return nullptr;
+    return (*fn)().release();
+}
+} // namespace
+
+// --- VoNRecorder ---
+
+VoNRecorder::VoNRecorder(VoNCodec* codec) : _rust(prs_von_recorder_new(codec, &kCodecFns))
+{
+    SyncLogLevel(prs_von_recorder_notes(_rust));
+}
+
+VoNRecorder::~VoNRecorder()
+{
+    prs_von_recorder_free(_rust);
+}
+
+bool VoNRecorder::update(VoNCapture& mic, uint32_t senderId, VoNChatChannel ch, std::vector<uint8_t>& outPacket)
+{
+    auto* notes = prs_von_recorder_notes(_rust);
+    SyncLogLevel(notes);
+    const prs_von_mic cmic = MakeMic(mic);
+    const uint8_t* pkt = nullptr;
+    size_t size = 0;
+    const bool ready = prs_von_recorder_update(_rust, &cmic, senderId, static_cast<uint8_t>(ch), &pkt, &size);
+    FlushNotes(notes);
+    if (!ready)
+        return false;
+    outPacket.assign(pkt, pkt + size);
+    return true;
+}
+
+bool VoNRecorder::isRecording() const
+{
+    return prs_von_recorder_is_recording(_rust);
+}
+
+void VoNRecorder::setRecording(bool on)
+{
+    prs_von_recorder_set_recording(_rust, on);
+}
+
+uint64_t VoNRecorder::totalSamples() const
+{
+    return prs_von_recorder_total(_rust);
+}
+
+// --- VoNReplayer ---
+
+VoNReplayer::VoNReplayer(std::unique_ptr<VoNCodec> codec, int jbCapacity)
+    : _rust(prs_von_replayer_new(codec.release(), &kCodecFns, jbCapacity))
+{
+    SyncLogLevel(prs_von_replayer_notes(_rust));
+}
+
+VoNReplayer::~VoNReplayer()
+{
+    prs_von_replayer_free(_rust);
+}
+
+bool VoNReplayer::pushPacket(const VoNDataPacket& pkt, const uint8_t* payload)
+{
+    auto* notes = prs_von_replayer_notes(_rust);
+    SyncLogLevel(notes);
+    const bool ok = prs_von_replayer_push(_rust, reinterpret_cast<const uint8_t*>(&pkt), payload);
+    FlushNotes(notes);
+    return ok;
+}
+
+int VoNReplayer::pull(int16_t* out, int maxSamples)
+{
+    auto* notes = prs_von_replayer_notes(_rust);
+    SyncLogLevel(notes);
+    const int n = prs_von_replayer_pull(_rust, out, maxSamples);
+    FlushNotes(notes);
+    return n;
+}
+
+bool VoNReplayer::isPlaying() const
+{
+    return prs_von_replayer_is_playing(_rust);
+}
+
+int VoNReplayer::buffered() const
+{
+    return prs_von_replayer_buffered(_rust);
+}
+
+void VoNReplayer::reset()
+{
+    prs_von_replayer_reset(_rust);
+}
+
+// --- VoNClient ---
+
+VoNClient::VoNClient() : _rust(prs_von_client_new())
+{
+    SyncLogLevel(prs_von_client_notes(_rust));
+}
+
+VoNClient::~VoNClient()
+{
+    prs_von_client_free(_rust);
+}
+
+void VoNClient::setCodecFactory(std::function<std::unique_ptr<VoNCodec>()> factory)
+{
+    _codecFactory = std::move(factory);
+    prs_von_client_set_factory(_rust, _codecFactory ? MakeCodecFromFactory : nullptr, &_codecFactory, &kCodecFns);
+}
+
+void VoNClient::setSenderId(uint32_t id)
+{
+    prs_von_client_set_sender(_rust, id);
+}
+
+void VoNClient::setChatChannel(VoNChatChannel ch)
+{
+    prs_von_client_set_chat(_rust, static_cast<uint8_t>(ch));
+}
+
+void VoNClient::setPacketSink(PacketSink sink)
+{
+    _sink = std::move(sink);
+    prs_von_client_set_sink(_rust, static_cast<bool>(_sink));
+}
+
+bool VoNClient::openCapture(const char* device, int sampleRate, int bufferSamples)
+{
+    auto* notes = prs_von_client_notes(_rust);
+    SyncLogLevel(notes);
+    const prs_von_mic cmic = MakeMic(_capture);
+    const bool ok = prs_von_client_open_capture(_rust, &cmic, device, sampleRate, bufferSamples);
+    FlushNotes(notes);
+    return ok;
+}
+
+void VoNClient::closeCapture()
+{
+    const prs_von_mic cmic = MakeMic(_capture);
+    prs_von_client_close_capture(_rust, &cmic);
+}
+
+void VoNClient::setTransmit(bool on)
+{
+    auto* notes = prs_von_client_notes(_rust);
+    SyncLogLevel(notes);
+    const prs_von_mic cmic = MakeMic(_capture);
+    prs_von_client_set_transmit(_rust, &cmic, on, NowNs(std::chrono::steady_clock::now()));
+    FlushNotes(notes);
+}
+
+bool VoNClient::isTransmitting() const
+{
+    return prs_von_client_is_transmitting(_rust);
+}
+
+VoNTransmitHealth VoNClient::transmitHealth() const
+{
+    return transmitHealthAt(std::chrono::steady_clock::now());
+}
+
+VoNTransmitHealth VoNClient::transmitHealthAt(std::chrono::steady_clock::time_point now) const
+{
+    const prs_von_mic cmic = MakeMic(const_cast<VoNCapture&>(_capture));
+    return static_cast<VoNTransmitHealth>(prs_von_client_health(_rust, &cmic, NowNs(now)));
+}
+
+void VoNClient::onDataPacket(const VoNDataPacket& pkt, const uint8_t* payload)
+{
+    const bool muted = IsVoiceMuted(static_cast<int>(pkt.channel));
+    bool accepted = false;
+    {
+        std::lock_guard<std::mutex> lk(_replayerLock);
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        accepted = prs_von_client_data(_rust, reinterpret_cast<const uint8_t*>(&pkt), payload, muted);
+        FlushNotes(notes);
+    }
+    if (accepted && gVonReceiveCallback)
+        gVonReceiveCallback(pkt.channel, 1);
+}
+
+void VoNClient::update()
+{
+    std::vector<std::vector<uint8_t>> packets;
+    {
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        const prs_von_mic cmic = MakeMic(_capture);
+        const size_t count = prs_von_client_update(_rust, &cmic, NowNs(std::chrono::steady_clock::now()));
+        FlushNotes(notes);
+        packets.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            size_t size = 0;
+            const uint8_t* data = prs_von_client_sent(_rust, i, &size);
+            packets.emplace_back(data, data + size);
+        }
+    }
+    for (const auto& packet : packets)
+    {
+        if (_sink)
+            _sink(packet);
+    }
+}
+
+int VoNClient::sendTestTone(int frames, int amplitude)
+{
+    std::vector<std::vector<uint8_t>> packets;
+    {
+        auto* notes = prs_von_client_notes(_rust);
+        SyncLogLevel(notes);
+        const size_t count = prs_von_client_test_tone(_rust, frames, amplitude);
+        FlushNotes(notes);
+        packets.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            size_t size = 0;
+            const uint8_t* data = prs_von_client_sent(_rust, i, &size);
+            packets.emplace_back(data, data + size);
+        }
+    }
+    for (const auto& packet : packets)
+    {
+        if (_sink)
+            _sink(packet);
+    }
+    return static_cast<int>(packets.size());
+}
+
+int VoNClient::pullSpeaker(uint32_t channel, int16_t* out, int maxSamples)
+{
+    std::lock_guard<std::mutex> lk(_replayerLock);
+    auto* notes = prs_von_client_notes(_rust);
+    SyncLogLevel(notes);
+    const int n = prs_von_client_pull(_rust, channel, out, maxSamples);
+    FlushNotes(notes);
+    return n;
+}
+
+void VoNClient::createChannel(uint32_t channel, const std::vector<uint8_t>& /*codecInfo*/)
+{
+    std::lock_guard<std::mutex> lk(_replayerLock);
+    auto* notes = prs_von_client_notes(_rust);
+    SyncLogLevel(notes);
+    prs_von_client_create_channel(_rust, channel);
+    FlushNotes(notes);
+}
+
+void VoNClient::removeChannel(uint32_t channel)
+{
+    std::lock_guard<std::mutex> lk(_replayerLock);
+    auto* notes = prs_von_client_notes(_rust);
+    SyncLogLevel(notes);
+    prs_von_client_remove_channel(_rust, channel);
+    FlushNotes(notes);
+}
+
+bool VoNClient::hasChannel(uint32_t channel) const
+{
+    std::lock_guard<std::mutex> lk(_replayerLock);
+    return prs_von_client_has_channel(_rust, channel);
+}
+
+std::vector<uint32_t> VoNClient::activeChannels() const
+{
+    std::lock_guard<std::mutex> lk(_replayerLock);
+    const size_t count = prs_von_client_channels(_rust, nullptr, 0);
+    std::vector<uint32_t> ids(count);
+    if (count > 0)
+        prs_von_client_channels(_rust, ids.data(), count);
+    return ids;
+}
+
+// --- VoNServer ---
+
+VoNServer::VoNServer() : _rust(prs_von_server_new())
+{
+    SyncLogLevel(prs_von_server_notes(_rust));
+}
+
+VoNServer::~VoNServer()
+{
+    prs_von_server_free(_rust);
+}
+
+void VoNServer::setForwarder(ForwardFunc fn)
+{
+    std::lock_guard<std::mutex> lk(_routeLock);
+    _forward = std::move(fn);
+    prs_von_server_set_forwarder(_rust, static_cast<bool>(_forward));
+}
+
+void VoNServer::setRouting(uint32_t sender, VoNChatChannel ch, const std::vector<uint32_t>& targets)
+{
+    std::vector<uint32_t> outTargets;
+    std::vector<std::vector<uint8_t>> packets;
+    ForwardFunc forward;
+    {
+        std::lock_guard<std::mutex> lk(_routeLock);
+        auto* notes = prs_von_server_notes(_rust);
+        SyncLogLevel(notes);
+        const size_t pktCount =
+            prs_von_server_set_routing(_rust, sender, static_cast<uint8_t>(ch), targets.data(), targets.size());
+        FlushNotes(notes);
+        if (pktCount > 0)
+        {
+            for (uint32_t target : targets)
+            {
+                if (target != sender)
+                    outTargets.push_back(target);
+            }
+            packets.reserve(pktCount);
+            for (size_t i = 0; i < pktCount; ++i)
+            {
+                size_t size = 0;
+                const uint8_t* data = prs_von_server_packet(_rust, i, &size);
+                packets.emplace_back(data, data + size);
+            }
+        }
+        forward = _forward;
+    }
+    if (forward)
+    {
+        for (const auto& packet : packets)
+        {
+            for (uint32_t target : outTargets)
+                forward(target, packet.data(), static_cast<int>(packet.size()));
+        }
+    }
+}
+
+void VoNServer::onDataPacket(const void* raw, int rawSize)
+{
+    std::vector<uint32_t> outTargets;
+    ForwardFunc forward;
+    {
+        std::lock_guard<std::mutex> lk(_routeLock);
+        auto* notes = prs_von_server_notes(_rust);
+        SyncLogLevel(notes);
+        const size_t count = prs_von_server_data(_rust, static_cast<const uint8_t*>(raw), rawSize);
+        FlushNotes(notes);
+        if (count > 0)
+        {
+            const uint32_t* t = prs_von_server_targets(_rust);
+            outTargets.assign(t, t + count);
+        }
+        forward = _forward;
+    }
+    if (forward)
+    {
+        for (uint32_t target : outTargets)
+            forward(target, raw, rawSize);
+    }
+}
+
+void VoNServer::removePlayer(uint32_t channel)
+{
+    std::lock_guard<std::mutex> lk(_routeLock);
+    auto* notes = prs_von_server_notes(_rust);
+    SyncLogLevel(notes);
+    prs_von_server_remove_player(_rust, channel);
+    FlushNotes(notes);
+}
+
+#else
+
 // --- VoNRecorder ---
 
 VoNRecorder::VoNRecorder(VoNCodec* codec) : _codec(codec)
@@ -504,6 +965,8 @@ void VoNServer::flushPending(uint32_t sender, const Route& route)
     LOG_DEBUG(Audio, "VoN# srv flush sender={} fwd={} chDrop={}", sender, forwarded, dropped);
     _pending.erase(pit);
 }
+
+#endif // POSEIDON_USE_RUST
 
 // --- VoNSystem ---
 

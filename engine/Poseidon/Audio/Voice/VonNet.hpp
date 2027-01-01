@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <cstring>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/VoiceNet.h>
+#endif
 
 namespace Poseidon
 {
@@ -102,30 +105,42 @@ struct VoNControlPacket
 // Helper to identify packet type from raw buffer
 inline bool vonIsDataPacket(const void* buf, int len)
 {
+#if POSEIDON_USE_RUST
+    return prs_von_is_data(static_cast<const uint8_t*>(buf), len);
+#else
     if (len < 4)
         return false;
     uint32_t m;
     std::memcpy(&m, buf, 4);
     return m == VON_MAGIC_DATA;
+#endif
 }
 
 // Reads the header of a data packet from the network. False if it is none, or
 // if it says it has more data than came.
 inline bool vonReadDataPacket(const void* buf, int len, VoNDataPacket& header)
 {
+#if POSEIDON_USE_RUST
+    return prs_von_read_data(static_cast<const uint8_t*>(buf), len, reinterpret_cast<uint8_t*>(&header));
+#else
     if (len < VoNDataPacket::HEADER_SIZE)
         return false;
     std::memcpy(&header, buf, VoNDataPacket::HEADER_SIZE);
     return header.isValid() && header.size <= len - VoNDataPacket::HEADER_SIZE;
+#endif
 }
 
 inline bool vonIsControlPacket(const void* buf, int len)
 {
+#if POSEIDON_USE_RUST
+    return prs_von_is_control(static_cast<const uint8_t*>(buf), len);
+#else
     if (len < 4)
         return false;
     uint32_t m;
     std::memcpy(&m, buf, 4);
     return m == VON_MAGIC_CTRL;
+#endif
 }
 
 } // namespace Poseidon
