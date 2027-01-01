@@ -68,6 +68,8 @@ pub trait Host: Send + Sync {
     fn start_peer(&self, peer: Arc<Peer>, owner: Arc<dyn Owner>);
     /// Called after `peer.close()` / `peer.close_rest()` have returned and threads have joined.
     fn peer_closed(&self, _peer: &Peer) {}
+    /// Discards any pending UDP handle opened before losing a peer-creation race.
+    fn discard_pending_udp(&self) {}
 }
 
 /// No-op [`Owner`] used when closing channels whose owner is already torn down.
@@ -238,6 +240,7 @@ impl Pool {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = inner.client_peer.clone() {
             drop(inner);
+            host.discard_pending_udp();
             peer.close(owner.as_ref());
             peer.close_rest(owner.as_ref());
             return Some(p);
@@ -264,6 +267,7 @@ impl Pool {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = inner.server_peer.clone() {
             drop(inner);
+            host.discard_pending_udp();
             peer.close(owner.as_ref());
             peer.close_rest(owner.as_ref());
             return Some(p);

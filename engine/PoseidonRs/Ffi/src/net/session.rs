@@ -148,7 +148,7 @@ impl Host for CxxHost {
     }
 
     fn local_name(&self) -> Option<Vec<u8>> {
-        let mut buf = [0u8; 256];
+        let mut buf = [0u8; 128];
         let mut len = 0usize;
         // SAFETY: promised by C++.
         unsafe { (self.v.local_name)(buf.as_mut_ptr(), buf.len(), &mut len) }
@@ -197,6 +197,12 @@ impl Host for CxxHost {
     fn peer_closed(&self, peer: &Peer) {
         let key = (peer as *const Peer) as usize;
         self.runs.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    }
+
+    fn discard_pending_udp(&self) {
+        PENDING_UDP.with(|cell| {
+            let _ = cell.borrow_mut().take();
+        });
     }
 }
 
@@ -876,10 +882,8 @@ pub extern "C" fn prs_net_server_get_url(server: &NetServer, out_buf: *mut u8, c
     }
     if let Some(url) = server.inner.get_url(s.host.as_ref()) {
         copy_out(&url, out_buf, cap);
-        true
-    } else {
-        false
     }
+    true
 }
 
 #[no_mangle]

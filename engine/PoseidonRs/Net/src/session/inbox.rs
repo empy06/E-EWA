@@ -11,8 +11,9 @@ mod poseidon_net_channel_types {
     pub use crate::channel::{flags, Address, Bandwidth, ChannelId, Latency, Queue, Statistics};
 }
 
-/// `MsgHeader` is 16 bytes, so the longest message a header can describe is `0xffff - 16`.
-pub const MAX_MERGED_LENGTH: usize = 0xffff - 16;
+/// `MsgHeader` is 24 bytes (`channel::message::HEADER`), so the longest message a header can
+/// describe is `0xffff - 24` (65511 bytes).
+pub const MAX_MERGED_LENGTH: usize = 0xffff - 24;
 /// Many more than the longest message has with the smallest packets that are of use.
 pub const MAX_MERGED_PARTS: usize = 4096;
 /// `NetTransportReliableFragmentPayload`.

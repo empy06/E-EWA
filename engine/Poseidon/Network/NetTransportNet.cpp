@@ -3176,7 +3176,7 @@ bool RustHostLocalAddress(uint16_t port, prs_net_address* out)
 
 bool RustHostLocalName(uint8_t* buf, size_t cap, size_t* outLen)
 {
-    char local[256] = {};
+    char local[128] = {};
     if (!getLocalName(local, static_cast<int>(std::min(cap, sizeof(local)))))
     {
         return false;
