@@ -13,6 +13,10 @@ using namespace Poseidon;
 #include <Poseidon/Network/NetworkFileTransfer.hpp>
 #include <Poseidon/Network/NetworkServerAuth.hpp>
 #include <Poseidon/Network/WireBounds.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetRules.h>
+#include <PoseidonRs/Bridge.hpp>
+#endif
 #include <Poseidon/Core/Global.hpp>
 // #include "strIncl.hpp"
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
@@ -526,8 +530,35 @@ int Voting::Add(int player, char* value, int valueSize)
     return index;
 }
 
+#if POSEIDON_USE_RUST
+static prs_rules_text RulesTextOf(const char* data, size_t size)
+{
+    return prs_rules_text{reinterpret_cast<const uint8_t*>(data), size};
+}
+
+static prs_rules_text RulesTextOf(const RString& s)
+{
+    return RulesTextOf(s.Data(), static_cast<size_t>(s.GetLength()));
+}
+#endif
+
 bool Voting::Check(const AutoArray<PlayerIdentity>& identities) const
 {
+#if POSEIDON_USE_RUST
+    AUTO_STATIC_ARRAY(prs_rules_vote, votes, 32);
+    for (int i = 0; i < Size(); ++i)
+    {
+        const Vote& v = Get(i);
+        votes.Add(prs_rules_vote{v.player, RulesTextOf(v.value.Data(), static_cast<size_t>(v.value.Size()))});
+    }
+    AUTO_STATIC_ARRAY(int32_t, ids, 32);
+    for (int i = 0; i < identities.Size(); ++i)
+    {
+        ids.Add(identities[i].dpnid);
+    }
+    return prs_rules_voting_check(votes.Data(), static_cast<size_t>(votes.Size()), ids.Data(),
+                                  static_cast<size_t>(ids.Size()), _threshold, _selection);
+#else
     int sum = 0;
     int n = identities.Size();
 
@@ -564,10 +595,35 @@ bool Voting::Check(const AutoArray<PlayerIdentity>& identities) const
     GetValue(&first, &second);
     LOG_DEBUG(Network, "First {}, second {}, rest {}", first, second, rest);
     return Poseidon::VoteSelectionComplete(first, second, rest);
+#endif
 }
 
 const AutoArray<char>* Voting::GetValue(int* n, int* n2) const
 {
+#if POSEIDON_USE_RUST
+    if (Size() == 0)
+    {
+        return nullptr;
+    }
+    AUTO_STATIC_ARRAY(prs_rules_vote, votes, 32);
+    for (int i = 0; i < Size(); ++i)
+    {
+        const Vote& v = Get(i);
+        votes.Add(prs_rules_vote{v.player, RulesTextOf(v.value.Data(), static_cast<size_t>(v.value.Size()))});
+    }
+    int32_t maxVotes = 0;
+    int32_t max2Votes = 0;
+    const int32_t best = prs_rules_voting_best(votes.Data(), static_cast<size_t>(votes.Size()), &maxVotes, &max2Votes);
+    if (n)
+    {
+        *n = maxVotes;
+    }
+    if (n2)
+    {
+        *n2 = max2Votes;
+    }
+    return best >= 0 ? &Get(best).value : nullptr;
+#else
     if (Size() == 0)
     {
         return nullptr;
@@ -629,6 +685,7 @@ const AutoArray<char>* Voting::GetValue(int* n, int* n2) const
         return &best->value;
     }
     return nullptr;
+#endif
 }
 
 bool Voting::HasID(char* id, int idSize) const
@@ -687,9 +744,18 @@ NetworkComponent::NetworkComponent(NetworkManager* parent)
     _parent = parent;
     _state = NGSNone;
     _nextId = 0;
+#if POSEIDON_USE_RUST
+    _rustReceiver = prs_rules_receiver_new();
+#endif
 }
 
-NetworkComponent::~NetworkComponent() {}
+NetworkComponent::~NetworkComponent()
+{
+#if POSEIDON_USE_RUST
+    prs_rules_receiver_free(_rustReceiver);
+    _rustReceiver = nullptr;
+#endif
+}
 
 #if 0
 // Process out of memory error on local heap
@@ -872,6 +938,26 @@ PlayerIdentity* NetworkComponent::FindIdentity(int dpnid)
 
 int NetworkComponent::ReceiveFileSegment(TransferFileMessage& msg)
 {
+#if POSEIDON_USE_RUST
+    if (prs_rules_is_safe_transferred_asset_path(RulesTextOf(msg.path)))
+    {
+        msg.path = Poseidon::GetUserDirectory() + msg.path;
+    }
+    std::vector<uint8_t> completed;
+    const int32_t res = prs_rules_receiver_receive(
+        _rustReceiver, RulesTextOf(msg.path), msg.totSize, msg.totSegments, msg.curSegment, msg.offset,
+        RulesTextOf(msg.data.Data(), static_cast<size_t>(msg.data.Size())),
+        &Poseidon::Rust::Append<std::vector<uint8_t>>, &completed);
+    if (res <= 0)
+    {
+        return res;
+    }
+    const bool written =
+        Poseidon::WriteFileUtf8(msg.path, reinterpret_cast<const char*>(completed.data()), completed.size());
+    if (!written)
+        LOG_WARN(Network, "[ReceiveFileSegment] FAILED to write '{}' ({} bytes)", (const char*)msg.path, msg.totSize);
+    return written ? +1 : -1;
+#else
     if (Poseidon::IsSafeNetworkTransferredAssetPath(msg.path))
     {
         msg.path = Poseidon::GetUserDirectory() + msg.path;
@@ -951,9 +1037,11 @@ int NetworkComponent::ReceiveFileSegment(TransferFileMessage& msg)
     if (!written)
         LOG_WARN(Network, "[ReceiveFileSegment] FAILED to write '{}' ({} bytes)", (const char*)msg.path, msg.totSize);
     return written ? +1 : -1;
+#endif
 }
 
 // ReceiveFileSegment puts some names into the user's folder; prefix matches either way.
+#if !POSEIDON_USE_RUST
 static bool ReceivingFileStartsWith(const RString& fileName, const RString& prefix)
 {
     if (strnicmp(fileName, prefix, prefix.GetLength()) == 0)
@@ -963,9 +1051,14 @@ static bool ReceivingFileStartsWith(const RString& fileName, const RString& pref
     const RString inUser = Poseidon::GetUserDirectory() + prefix;
     return strnicmp(fileName, inUser, inUser.GetLength()) == 0;
 }
+#endif
 
 int64_t NetworkComponent::UnfinishedFileBytes(const RString& prefix) const
 {
+#if POSEIDON_USE_RUST
+    return prs_rules_receiver_unfinished_bytes(_rustReceiver, RulesTextOf(prefix),
+                                               RulesTextOf(Poseidon::GetUserDirectory()));
+#else
     int64_t bytes = 0;
     for (int i = 0; i < _files.Size(); ++i)
     {
@@ -975,10 +1068,16 @@ int64_t NetworkComponent::UnfinishedFileBytes(const RString& prefix) const
         }
     }
     return bytes;
+#endif
 }
 
 bool NetworkComponent::IsReceivingFile(const RString& path) const
 {
+#if POSEIDON_USE_RUST
+    const RString name =
+        prs_rules_is_safe_transferred_asset_path(RulesTextOf(path)) ? Poseidon::GetUserDirectory() + path : path;
+    return prs_rules_receiver_is_receiving(_rustReceiver, RulesTextOf(name));
+#else
     const RString name = Poseidon::IsSafeNetworkTransferredAssetPath(path) ? Poseidon::GetUserDirectory() + path : path;
     for (int i = 0; i < _files.Size(); ++i)
     {
@@ -988,10 +1087,14 @@ bool NetworkComponent::IsReceivingFile(const RString& path) const
         }
     }
     return false;
+#endif
 }
 
 void NetworkComponent::DropUnfinishedFiles(const RString& prefix)
 {
+#if POSEIDON_USE_RUST
+    prs_rules_receiver_drop_unfinished(_rustReceiver, RulesTextOf(prefix), RulesTextOf(Poseidon::GetUserDirectory()));
+#else
     for (int i = _files.Size() - 1; i >= 0; --i)
     {
         if (ReceivingFileStartsWith(_files[i].fileName, prefix))
@@ -999,10 +1102,14 @@ void NetworkComponent::DropUnfinishedFiles(const RString& prefix)
             _files.Delete(i);
         }
     }
+#endif
 }
 
 bool NetworkComponent::HasReceivedFileSegment(const RString& path, int segment) const
 {
+#if POSEIDON_USE_RUST
+    return prs_rules_receiver_has_segment(_rustReceiver, RulesTextOf(path), segment);
+#else
     if (segment < 0)
     {
         return false;
@@ -1016,6 +1123,7 @@ bool NetworkComponent::HasReceivedFileSegment(const RString& path, int segment) 
         }
     }
     return false;
+#endif
 }
 
 void NetworkComponent::TransferFile(int to, RString dest, RString source, NetMsgFlags flags)
