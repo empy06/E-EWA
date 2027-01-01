@@ -8,6 +8,7 @@
 #include <Poseidon/Core/Config/Config.hpp>
 #include <Poseidon/Network/NetworkImpl.hpp>
 #include <Poseidon/Network/NetworkServerAuth.hpp>
+#include <Poseidon/Network/NetworkCustomAssets.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 
@@ -662,6 +663,13 @@ void NetworkServer::OnPlayerDestroy(int dpid)
         Fail("Not implemented.");
         // new bot client must be selected
         return;
+    }
+
+    // files of the player that did not arrive whole
+    const RString uploads = Poseidon::BuildNetworkServerPlayerUploadDir(GetServerTmpDir(), dpid);
+    if (uploads.GetLength() > 0)
+    {
+        DropUnfinishedFiles(uploads);
     }
 
     RString name;

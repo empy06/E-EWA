@@ -278,6 +278,10 @@ class NetworkComponent : public INetworkComponent
     // Called when file segment is received
     int ReceiveFileSegment(TransferFileMessage& msg);
     bool HasReceivedFileSegment(const RString& path, int segment) const;
+    // bytes of files not yet received whole whose names start with prefix (case ignored)
+    int64_t UnfinishedFileBytes(const RString& prefix) const;
+    bool IsReceivingFile(const RString& path) const;
+    void DropUnfinishedFiles(const RString& prefix);
 };
 
 // Info about single type of update of network object

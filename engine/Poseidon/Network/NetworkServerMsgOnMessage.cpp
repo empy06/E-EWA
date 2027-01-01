@@ -854,6 +854,18 @@ void NetworkServer::OnMessage(int from, NetworkMessage* msg, NetworkMessageType 
             }
 
             transfer.path = Poseidon::NormalizeNetworkServerPlayerUploadPath(transfer.path, GetServerTmpDir(), from);
+            {
+                // A player's files that are not received whole take at most 64 of the largest.
+                const int64_t maxUnfinished = int64_t(64) * MaxCustomFileSize;
+                const RString uploads = Poseidon::BuildNetworkServerPlayerUploadDir(GetServerTmpDir(), from);
+                if (!IsReceivingFile(transfer.path) && uploads.GetLength() > 0 &&
+                    UnfinishedFileBytes(uploads) + transfer.totSize > maxUnfinished)
+                {
+                    LOG_DEBUG(Network, "Transfer file {} ignored, too many unfinished files of the sender",
+                              (const char*)transfer.path);
+                    break;
+                }
+            }
             ReceiveFileSegment(transfer);
         }
         break;

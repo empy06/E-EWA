@@ -500,7 +500,7 @@ inline bool DecodeNetworkMissionBulkRawPayload(const char* payload, int payloadS
         case NetworkMissionBulkRawKind::Data:
         {
             if (header.transferPathSize <= 0 ||
-                payloadSize < static_cast<int>(sizeof(NetworkMissionBulkRawHeader)) + header.transferPathSize)
+                header.transferPathSize > payloadSize - static_cast<int>(sizeof(NetworkMissionBulkRawHeader)))
             {
                 return false;
             }

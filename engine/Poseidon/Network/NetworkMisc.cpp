@@ -912,6 +912,12 @@ int NetworkComponent::ReceiveFileSegment(TransferFileMessage& msg)
     }
     if (index < 0)
     {
+        // Files that are not received whole take at most this much together: the largest transfer and others.
+        static const int64_t kMaxUnfinishedBytes = int64_t(kMaxTransferBytes) + 64 * 1024 * 1024;
+        if (UnfinishedFileBytes(RString()) + msg.totSize > kMaxUnfinishedBytes)
+        {
+            return -1;
+        }
         // new file
         index = _files.Add();
         ReceivingFile& file = _files[index];
@@ -956,6 +962,54 @@ int NetworkComponent::ReceiveFileSegment(TransferFileMessage& msg)
     if (!written)
         LOG_WARN(Network, "[ReceiveFileSegment] FAILED to write '{}' ({} bytes)", (const char*)msg.path, msg.totSize);
     return written ? +1 : -1;
+}
+
+// ReceiveFileSegment puts some names into the user's folder; prefix matches either way.
+static bool ReceivingFileStartsWith(const RString& fileName, const RString& prefix)
+{
+    if (strnicmp(fileName, prefix, prefix.GetLength()) == 0)
+    {
+        return true;
+    }
+    const RString inUser = Poseidon::GetUserDirectory() + prefix;
+    return strnicmp(fileName, inUser, inUser.GetLength()) == 0;
+}
+
+int64_t NetworkComponent::UnfinishedFileBytes(const RString& prefix) const
+{
+    int64_t bytes = 0;
+    for (int i = 0; i < _files.Size(); ++i)
+    {
+        if (prefix.GetLength() == 0 || ReceivingFileStartsWith(_files[i].fileName, prefix))
+        {
+            bytes += _files[i].fileData.Size();
+        }
+    }
+    return bytes;
+}
+
+bool NetworkComponent::IsReceivingFile(const RString& path) const
+{
+    const RString name = Poseidon::IsSafeNetworkTransferredAssetPath(path) ? Poseidon::GetUserDirectory() + path : path;
+    for (int i = 0; i < _files.Size(); ++i)
+    {
+        if (_files[i].fileName == name)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void NetworkComponent::DropUnfinishedFiles(const RString& prefix)
+{
+    for (int i = _files.Size() - 1; i >= 0; --i)
+    {
+        if (ReceivingFileStartsWith(_files[i].fileName, prefix))
+        {
+            _files.Delete(i);
+        }
+    }
 }
 
 bool NetworkComponent::HasReceivedFileSegment(const RString& path, int segment) const

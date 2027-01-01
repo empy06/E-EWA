@@ -342,3 +342,83 @@ TEST_CASE("segments seen again are counted for transfers of a size that can be r
     REQUIRE_FALSE(Poseidon::MarkNetworkMissionBulkSegmentSeen(seen, 0x7fffffff, 3));
     REQUIRE(seen.Size() == 1024 * 1024);
 }
+
+namespace
+{
+class FileReceiver : public NetworkComponent
+{
+  public:
+    FileReceiver() : NetworkComponent(nullptr) {}
+
+    using NetworkComponent::DropUnfinishedFiles;
+    using NetworkComponent::IsReceivingFile;
+    using NetworkComponent::ReceiveFileSegment;
+    using NetworkComponent::UnfinishedFileBytes;
+
+    bool DXSendMsg(int, NetworkMessageRaw&, DWORD&, NetMsgFlags) override { return false; }
+    void OnSimulate() override {}
+    void OnMessage(int, NetworkMessage*, NetworkMessageType) override {}
+    unsigned CleanUpMemory() override { return 0; }
+    const char* GetDebugName() const override { return "test"; }
+    NetworkMessageFormatBase* GetFormat(int) override { return nullptr; }
+    NetworkObject* GetObject(NetworkId&) override { return nullptr; }
+
+  protected:
+    void EnqueueMsg(int, NetworkMessage*, NetworkMessageType) override {}
+    void EnqueueMsgNonGuaranteed(int, NetworkMessage*, NetworkMessageType) override {}
+};
+
+TransferFileMessage FirstByteOf(const char* path, int size)
+{
+    TransferFileMessage msg;
+    msg.path = path;
+    msg.totSize = size;
+    msg.totSegments = 2;
+    msg.curSegment = 0;
+    msg.offset = 0;
+    msg.data.Resize(1);
+    msg.data[0] = 1;
+    return msg;
+}
+} // namespace
+
+TEST_CASE("files that do not arrive whole take a bounded amount of memory", "[network][decode]")
+{
+    FileReceiver receiver;
+    const int big = 200 * 1024 * 1024;
+    TransferFileMessage first = FirstByteOf("unfinished/a.bin", big);
+    REQUIRE(receiver.ReceiveFileSegment(first) == 0);
+    TransferFileMessage second = FirstByteOf("unfinished/b.bin", big);
+    REQUIRE(receiver.ReceiveFileSegment(second) == -1);
+    REQUIRE(receiver.UnfinishedFileBytes(RString()) == big);
+    REQUIRE(receiver.IsReceivingFile(RString("unfinished/a.bin")));
+    REQUIRE_FALSE(receiver.IsReceivingFile(RString("unfinished/b.bin")));
+
+    TransferFileMessage other = FirstByteOf("other/c.bin", 1000);
+    REQUIRE(receiver.ReceiveFileSegment(other) == 0);
+    REQUIRE(receiver.UnfinishedFileBytes(RString("UNFINISHED/")) == big);
+    receiver.DropUnfinishedFiles(RString("unfinished/"));
+    REQUIRE(receiver.UnfinishedFileBytes(RString()) == 1000);
+    REQUIRE(receiver.ReceiveFileSegment(second) == 0);
+}
+
+TEST_CASE("a raw mission packet has the path it says it has", "[network][decode]")
+{
+    Poseidon::NetworkMissionBulkRawHeader header{};
+    header.kind = static_cast<int>(Poseidon::NetworkMissionBulkRawKind::Data);
+    header.totalSegments = 1;
+    std::vector<char> payload(sizeof(header) + 4, 'x');
+    Poseidon::NetworkMissionBulkRawPacket packet;
+    for (const int pathSize : {0x7ffffff0, 0x7fffffff, 5})
+    {
+        header.transferPathSize = pathSize;
+        memcpy(payload.data(), &header, sizeof(header));
+        REQUIRE_FALSE(
+            Poseidon::DecodeNetworkMissionBulkRawPayload(payload.data(), static_cast<int>(payload.size()), packet));
+    }
+    header.transferPathSize = 4;
+    header.totalSize = 0;
+    memcpy(payload.data(), &header, sizeof(header));
+    Poseidon::DecodeNetworkMissionBulkRawPayload(payload.data(), static_cast<int>(payload.size()), packet);
+    REQUIRE(packet.transferPath == RString("xxxx"));
+}
