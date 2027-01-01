@@ -9,6 +9,9 @@
 #include <Poseidon/Network/NetworkMissionTransfer.hpp>
 #include <Poseidon/Network/NetworkPlayerRoleAssignment.hpp>
 #include <Poseidon/Network/NetworkScriptValueCodec.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetRules.h>
+#endif
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/IO/Filesystem/Utf8Paths.hpp>
 // #include "strIncl.hpp"
@@ -2350,6 +2353,19 @@ void NetworkClient::EstimateBandwidth(int& nMsgMax, int& nBytesMax)
             if (outputDiags == 1 && nMsg > 0) snprintf(output, sizeof(output), "Waiting (%d, %d); ", nBytes, nMsg);
           #endif
         */
+#if POSEIDON_USE_RUST
+        int latencyMS = 0, throughputBPS = 0;
+        const bool hasInfo = _client->GetConnectionInfo(latencyMS, throughputBPS);
+        const prs_rules_client_bandwidth_in in{
+            false, _identities.Size() - 1, hasInfo, latencyMS, throughputBPS, MaxMsgSend, MinBandwidth, MaxBandwidth,
+        };
+        bool markPoor = false;
+        prs_rules_estimate_client_bandwidth(&in, &nMsgMax, &nBytesMax, &markPoor);
+        if (_connectionQuality < CQPoor && markPoor)
+        {
+            _connectionQuality = CQPoor;
+        }
+#else
         nMsgMax = MaxMsgSend;
         nBytesMax = 1024;
 
@@ -2377,6 +2393,7 @@ void NetworkClient::EstimateBandwidth(int& nMsgMax, int& nBytesMax)
         {
             saturate(nBytesMax, MinBandwidth / 8, MaxBandwidth / 8);
         }
+#endif
 
         nBytesMax = toInt(0.001 * GEngine->GetAvgFrameDuration() * nBytesMax);
 

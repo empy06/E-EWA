@@ -282,6 +282,9 @@ class NetworkComponent : public INetworkComponent
     int64_t UnfinishedFileBytes(const RString& prefix) const;
     bool IsReceivingFile(const RString& path) const;
     void DropUnfinishedFiles(const RString& prefix);
+#if POSEIDON_USE_RUST
+    struct prs_rules_receiver* _rustReceiver = nullptr;
+#endif
 };
 
 // Info about single type of update of network object

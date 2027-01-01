@@ -15,6 +15,10 @@
 #include <Poseidon/Foundation/Containers/RStringArray.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetRules.h>
+#include <PoseidonRs/Bridge.hpp>
+#endif
 
 namespace Poseidon
 {
@@ -38,14 +42,49 @@ bool ValidateNetworkMissionFileOnDisk(const RString& missionPath, int expectedFi
                                              expectedFileCrc);
 }
 
+#if POSEIDON_USE_RUST
+static prs_rules_text RulesTextOfCStr(const char* s)
+{
+    return s ? prs_rules_text{reinterpret_cast<const uint8_t*>(s), strlen(s)} : prs_rules_text{nullptr, 0};
+}
+
+static RString RulesWriteRString(void (*fn)(prs_rules_text, prs_write_fn, void*), const char* arg)
+{
+    std::string out;
+    fn(RulesTextOfCStr(arg), &Poseidon::Rust::Append<std::string>, &out);
+    return out.empty() ? RString() : RString(out.c_str());
+}
+
+static RString RulesWriteRString2(void (*fn)(prs_rules_text, prs_rules_text, prs_write_fn, void*), const char* a,
+                                  const char* b)
+{
+    std::string out;
+    fn(RulesTextOfCStr(a), RulesTextOfCStr(b), &Poseidon::Rust::Append<std::string>, &out);
+    return out.empty() ? RString() : RString(out.c_str());
+}
+#endif
+
 bool IsSafeNetworkMissionFileName(const char* missionFileName)
 {
+#if POSEIDON_USE_RUST
+    return missionFileName != nullptr && prs_rules_is_safe_mission_file_name(RulesTextOfCStr(missionFileName));
+#else
     return missionFileName != nullptr && missionFileName[0] != 0 && IsRelativePath(missionFileName) &&
            strchr(missionFileName, '/') == nullptr && strchr(missionFileName, '\\') == nullptr;
+#endif
 }
 
 RString BuildNetworkMissionTransferCacheBasePath(const char* missionFileName)
 {
+#if POSEIDON_USE_RUST
+    if (missionFileName == nullptr)
+    {
+        return RString();
+    }
+    const RString folder = RString(GamePaths::Instance().CacheDir().c_str()) +
+                           RString(GameDirs::MPMissionsCachePath().c_str());
+    return RulesWriteRString2(&prs_rules_mission_cache_base_path, folder.Data(), missionFileName);
+#else
     if (!IsSafeNetworkMissionFileName(missionFileName))
     {
         return RString();
@@ -53,16 +92,36 @@ RString BuildNetworkMissionTransferCacheBasePath(const char* missionFileName)
 
     return RString(GamePaths::Instance().CacheDir().c_str()) + RString(GameDirs::MPMissionsCachePath().c_str()) +
            RString(missionFileName);
+#endif
 }
 
 RString BuildNetworkMissionTransferCachePboPath(const char* missionFileName)
 {
+#if POSEIDON_USE_RUST
+    if (missionFileName == nullptr)
+    {
+        return RString();
+    }
+    const RString folder = RString(GamePaths::Instance().CacheDir().c_str()) +
+                           RString(GameDirs::MPMissionsCachePath().c_str());
+    return RulesWriteRString2(&prs_rules_mission_cache_pbo_path, folder.Data(), missionFileName);
+#else
     const RString basePath = BuildNetworkMissionTransferCacheBasePath(missionFileName);
     return basePath.GetLength() > 0 ? basePath + RString(".pbo") : RString();
+#endif
 }
 
 RString BuildNetworkMissionTransferCachePboPathFromTransferPath(const char* transferPath)
 {
+#if POSEIDON_USE_RUST
+    if (transferPath == nullptr)
+    {
+        return RString();
+    }
+    const RString folder = RString(GamePaths::Instance().CacheDir().c_str()) +
+                           RString(GameDirs::MPMissionsCachePath().c_str());
+    return RulesWriteRString2(&prs_rules_mission_cache_pbo_from_transfer, folder.Data(), transferPath);
+#else
     if (transferPath == nullptr)
     {
         return RString();
@@ -76,10 +135,18 @@ RString BuildNetworkMissionTransferCachePboPathFromTransferPath(const char* tran
     }
 
     return BuildNetworkMissionTransferCachePboPath(RString(fileName).Substring(0, ext - fileName));
+#endif
 }
 
 RString BuildNetworkMissionTransferBankPath(const char* transferPath)
 {
+#if POSEIDON_USE_RUST
+    if (transferPath == nullptr)
+    {
+        return RString();
+    }
+    return RulesWriteRString(&prs_rules_mission_bank_path, transferPath);
+#else
     if (transferPath == nullptr)
     {
         return RString();
@@ -92,6 +159,7 @@ RString BuildNetworkMissionTransferBankPath(const char* transferPath)
     }
 
     return RString(transferPath).Substring(0, ext - transferPath);
+#endif
 }
 
 RString BuildNetworkMissionTransferFailureMessage(const char* format, const char* playerName, const char* transferPath)

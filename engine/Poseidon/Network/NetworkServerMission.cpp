@@ -16,6 +16,9 @@
 #include <Poseidon/Network/NetworkMissionTransfer.hpp>
 #include <Poseidon/Network/NetworkServerAuth.hpp>
 #include <Poseidon/Network/NetworkScriptValueCodec.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetRules.h>
+#endif
 #include <Poseidon/Core/Global.hpp>
 // #include "strIncl.hpp"
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
@@ -1683,6 +1686,28 @@ void NetworkServer::EstimateBandwidth(NetworkPlayerInfo& pInfo, int nPlayers, in
 
         // calculate quotas
         _server->GetSendQueueInfo(pInfo.dpid, nMsg, nBytes, nMsgG, nBytesG);
+#if POSEIDON_USE_RUST
+        int latencyMS = 0, throughputBPS = 0;
+        const bool hasInfo = _server->GetConnectionInfo(pInfo.dpid, latencyMS, throughputBPS);
+        const prs_rules_server_bandwidth_in in{
+            false,
+            IsDedicatedServer(),
+            nPlayers,
+            nMsg,
+            nBytes,
+            nMsgG,
+            nBytesG,
+            hasInfo,
+            throughputBPS,
+            MaxMsgSend,
+            DSMaxMsgSend,
+            MinBandwidth,
+            DSMinBandwidth,
+            MaxBandwidth,
+            static_cast<float>(GEngine->GetAvgFrameDuration()),
+        };
+        prs_rules_estimate_server_bandwidth(&in, &nMsgMax, &nBytesMax);
+#else
         if (nMsgG > 0)
         {
             nMsg += nMsgG;
@@ -1718,6 +1743,7 @@ void NetworkServer::EstimateBandwidth(NetworkPlayerInfo& pInfo, int nPlayers, in
 
         nBytesMax -= nBytes;
         nMsgMax -= nMsg;
+#endif
 
         {
             // statistics

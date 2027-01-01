@@ -15,7 +15,12 @@ pub fn admin_password_accepted(password_admin: Option<&[u8]>, provided: &[u8]) -
 }
 
 /// `AdminLoginAllowed`.
-pub fn admin_login_allowed(dedicated: bool, game_master: i32, voted_admin: bool, no_game_master: i32) -> bool {
+pub fn admin_login_allowed(
+    dedicated: bool,
+    game_master: i32,
+    voted_admin: bool,
+    no_game_master: i32,
+) -> bool {
     dedicated && (game_master == no_game_master || voted_admin)
 }
 
@@ -25,7 +30,12 @@ pub fn command_from_game_master(dedicated: bool, from: i32, game_master: i32) ->
 }
 
 /// `CommandFromPasswordAdmin`.
-pub fn command_from_password_admin(dedicated: bool, from: i32, game_master: i32, voted_admin: bool) -> bool {
+pub fn command_from_password_admin(
+    dedicated: bool,
+    from: i32,
+    game_master: i32,
+    voted_admin: bool,
+) -> bool {
     dedicated && from == game_master && !voted_admin
 }
 
@@ -54,7 +64,10 @@ impl RemoteExecPolicy {
 }
 
 /// `RemoteExecNameAllowed`: the name is in the list, in any case.
-pub fn remote_exec_name_allowed<'a>(allowed: impl IntoIterator<Item = &'a [u8]>, name: &[u8]) -> bool {
+pub fn remote_exec_name_allowed<'a>(
+    allowed: impl IntoIterator<Item = &'a [u8]>,
+    name: &[u8],
+) -> bool {
     allowed.into_iter().any(|allowed| eq_ignore_case(allowed, name))
 }
 
@@ -79,7 +92,13 @@ pub fn remote_exec_client_authorized<'a>(
 }
 
 /// `ComputeAdminRights`: clears both bits, and sets one of them for the game master.
-pub fn admin_rights(rights: i32, is_game_master: bool, voted_admin: bool, admin_bit: i32, voted_admin_bit: i32) -> i32 {
+pub fn admin_rights(
+    rights: i32,
+    is_game_master: bool,
+    voted_admin: bool,
+    admin_bit: i32,
+    voted_admin_bit: i32,
+) -> i32 {
     let rights = rights & !(admin_bit | voted_admin_bit);
     match (is_game_master, voted_admin) {
         (false, _) => rights,
@@ -117,7 +136,13 @@ pub fn vote_selection_complete(first: i32, second: i32, rest: i32) -> bool {
 }
 
 /// `RoleSwapAllowed`.
-pub fn role_swap_allowed(current: i32, new: i32, from: i32, ai_player: i32, no_player: i32) -> bool {
+pub fn role_swap_allowed(
+    current: i32,
+    new: i32,
+    from: i32,
+    ai_player: i32,
+    no_player: i32,
+) -> bool {
     ((current == ai_player || current == no_player) && new == from)
         || (current == from && (new == ai_player || new == no_player))
         || (current == ai_player && new == no_player)

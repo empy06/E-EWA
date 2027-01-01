@@ -167,7 +167,11 @@ pub fn server_upload_path(server_tmp_dir: &[u8], relative: &[u8]) -> Vec<u8> {
 }
 
 /// `BuildNetworkServerSquadPictureUploadPath`.
-pub fn server_squad_picture_upload_path(server_tmp_dir: &[u8], squad_nick: &[u8], picture: &[u8]) -> Vec<u8> {
+pub fn server_squad_picture_upload_path(
+    server_tmp_dir: &[u8],
+    squad_nick: &[u8],
+    picture: &[u8],
+) -> Vec<u8> {
     server_upload_path(server_tmp_dir, &squad_picture_relative_path(squad_nick, picture))
 }
 
@@ -177,7 +181,11 @@ pub fn server_player_upload_dir(server_tmp_dir: &[u8], player_id: i32) -> Vec<u8
 }
 
 /// `BuildNetworkServerPlayerAssetUploadPath`.
-pub fn server_player_asset_upload_path(server_tmp_dir: &[u8], player_id: i32, asset: &[u8]) -> Vec<u8> {
+pub fn server_player_asset_upload_path(
+    server_tmp_dir: &[u8],
+    player_id: i32,
+    asset: &[u8],
+) -> Vec<u8> {
     server_upload_path(server_tmp_dir, &player_asset_relative_path(&storage_key(player_id), asset))
 }
 
@@ -213,12 +221,20 @@ pub fn server_player_sound_upload_dir(server_tmp_dir: &[u8], player_id: i32) -> 
 }
 
 /// `BuildNetworkServerPlayerSoundUploadPath`.
-pub fn server_player_sound_upload_path(server_tmp_dir: &[u8], player_id: i32, sound: &[u8]) -> Vec<u8> {
+pub fn server_player_sound_upload_path(
+    server_tmp_dir: &[u8],
+    player_id: i32,
+    sound: &[u8],
+) -> Vec<u8> {
     server_upload_path(server_tmp_dir, &player_sound_relative_path(&storage_key(player_id), sound))
 }
 
 /// `BuildNetworkCustomRadioSoundPath`: a sound of another player, or one of ours.
-pub fn custom_radio_sound_path(remote_player: &[u8], sound: &[u8], local_sound_dir: &[u8]) -> Vec<u8> {
+pub fn custom_radio_sound_path(
+    remote_player: &[u8],
+    sound: &[u8],
+    local_sound_dir: &[u8],
+) -> Vec<u8> {
     if !remote_player.is_empty() {
         return player_sound_tmp_path(remote_player, sound);
     }
@@ -286,8 +302,13 @@ pub fn transferred_asset_max_size(path: &[u8], max_custom_file_size: usize) -> u
 }
 
 /// `ShouldAcceptNetworkTransferredAsset`.
-pub fn should_accept_transferred_asset(path: &[u8], size: usize, max_custom_file_size: usize) -> bool {
-    is_safe_transferred_asset_path(path) && size <= transferred_asset_max_size(path, max_custom_file_size)
+pub fn should_accept_transferred_asset(
+    path: &[u8],
+    size: usize,
+    max_custom_file_size: usize,
+) -> bool {
+    is_safe_transferred_asset_path(path)
+        && size <= transferred_asset_max_size(path, max_custom_file_size)
 }
 
 /// Where a path names the folder of the player for `is_safe_server_player_upload_path` and
@@ -317,7 +338,11 @@ fn upload_place(normalized: &[u8], server_tmp_dir: &[u8], player_id: i32) -> Opt
 }
 
 /// `IsSafeNetworkServerPlayerUploadPath`: a file that a player sends to the server, which must be one of his own.
-pub fn is_safe_server_player_upload_path(path: &[u8], server_tmp_dir: &[u8], player_id: i32) -> bool {
+pub fn is_safe_server_player_upload_path(
+    path: &[u8],
+    server_tmp_dir: &[u8],
+    player_id: i32,
+) -> bool {
     let normalized = normalize_separators(path);
     let relative = match upload_place(&normalized, server_tmp_dir, player_id) {
         None => return false,
@@ -327,11 +352,20 @@ pub fn is_safe_server_player_upload_path(path: &[u8], server_tmp_dir: &[u8], pla
             &normalized[at + prefix_len..]
         }
     };
-    is_safe_transferred_asset_path(&join(&[b"tmp/players/", &storage_key(player_id), b"/", relative]))
+    is_safe_transferred_asset_path(&join(&[
+        b"tmp/players/",
+        &storage_key(player_id),
+        b"/",
+        relative,
+    ]))
 }
 
 /// `NormalizeNetworkServerPlayerUploadPath`: where the server keeps such a file, or empty if it is refused.
-pub fn normalize_server_player_upload_path(path: &[u8], server_tmp_dir: &[u8], player_id: i32) -> Vec<u8> {
+pub fn normalize_server_player_upload_path(
+    path: &[u8],
+    server_tmp_dir: &[u8],
+    player_id: i32,
+) -> Vec<u8> {
     if !is_safe_server_player_upload_path(path, server_tmp_dir, player_id) {
         return Vec::new();
     }
@@ -400,7 +434,9 @@ fn file_name_ext(path: &[u8]) -> &[u8] {
 pub fn mission_cache_pbo_path_from_transfer(cache_folder: &[u8], transfer_path: &[u8]) -> Vec<u8> {
     let name = file_name_ext(transfer_path);
     match name.iter().rposition(|&c| c == b'.') {
-        Some(dot) if eq_ignore_case(&name[dot..], b".pbo") => mission_cache_pbo_path(cache_folder, &name[..dot]),
+        Some(dot) if eq_ignore_case(&name[dot..], b".pbo") => {
+            mission_cache_pbo_path(cache_folder, &name[..dot])
+        }
         _ => Vec::new(),
     }
 }
