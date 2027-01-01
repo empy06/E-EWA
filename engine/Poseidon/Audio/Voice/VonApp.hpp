@@ -15,27 +15,49 @@
 #include <unordered_map>
 #include <vector>
 
+#if POSEIDON_USE_RUST
+struct prs_von_recorder;
+struct prs_von_replayer;
+struct prs_von_client;
+struct prs_von_server;
+#endif
+
 namespace Poseidon
 {
 class VoNRecorder
 {
   public:
     explicit VoNRecorder(VoNCodec* codec);
+#if POSEIDON_USE_RUST
+    ~VoNRecorder();
+    VoNRecorder(const VoNRecorder&) = delete;
+    VoNRecorder& operator=(const VoNRecorder&) = delete;
+#endif
 
     // Capture frameSamples from mic, encode, build packet.
     // Returns true if a packet is ready in outPacket.
     bool update(VoNCapture& mic, uint32_t senderId, VoNChatChannel ch, std::vector<uint8_t>& outPacket);
 
+#if POSEIDON_USE_RUST
+    bool isRecording() const;
+    void setRecording(bool on);
+    uint64_t totalSamples() const;
+#else
     bool isRecording() const { return _recording; }
     void setRecording(bool on) { _recording = on; }
     uint64_t totalSamples() const { return _origin; }
+#endif
 
   private:
+#if POSEIDON_USE_RUST
+    prs_von_recorder* _rust = nullptr;
+#else
     VoNCodec* _codec;
     std::vector<int16_t> _capBuf;
     std::vector<uint8_t> _encBuf;
     uint64_t _origin = 0;
     bool _recording = false;
+#endif
 };
 
 // Receive packet → jitter buffer → decode → PCM
@@ -43,6 +65,11 @@ class VoNReplayer
 {
   public:
     explicit VoNReplayer(std::unique_ptr<VoNCodec> codec, int jbCapacity = 8);
+#if POSEIDON_USE_RUST
+    ~VoNReplayer();
+    VoNReplayer(const VoNReplayer&) = delete;
+    VoNReplayer& operator=(const VoNReplayer&) = delete;
+#endif
 
     // Feed a received data packet
     bool pushPacket(const VoNDataPacket& pkt, const uint8_t* payload);
@@ -50,11 +77,19 @@ class VoNReplayer
     // Pull decoded PCM. Returns samples written (frameSamples or 0).
     int pull(int16_t* out, int maxSamples);
 
+#if POSEIDON_USE_RUST
+    bool isPlaying() const;
+    int buffered() const;
+#else
     bool isPlaying() const { return _playing; }
     int buffered() const { return _jitter.buffered(); }
+#endif
     void reset();
 
   private:
+#if POSEIDON_USE_RUST
+    prs_von_replayer* _rust = nullptr;
+#else
     std::unique_ptr<VoNCodec> _codec;
     VoNJitterBuffer _jitter;
     std::vector<int16_t> _decBuf;
@@ -64,6 +99,7 @@ class VoNReplayer
     uint32_t _dbgChannel = 0;
     uint32_t _rxSinceStart = 0;
     uint32_t _jbDrops = 0;
+#endif
 };
 
 // Client-side VoN — one recorder + N replayers (one per remote speaker)
@@ -73,13 +109,24 @@ class VoNClient
     using PacketSink = std::function<void(const std::vector<uint8_t>&)>;
 
     VoNClient();
+#if POSEIDON_USE_RUST
+    ~VoNClient();
+    VoNClient(const VoNClient&) = delete;
+    VoNClient& operator=(const VoNClient&) = delete;
+#endif
 
     // Set up codec factory for creating replayers
     void setCodecFactory(std::function<std::unique_ptr<VoNCodec>()> factory);
 
+#if POSEIDON_USE_RUST
+    void setSenderId(uint32_t id);
+    void setChatChannel(VoNChatChannel ch);
+    void setPacketSink(PacketSink sink);
+#else
     void setSenderId(uint32_t id) { _senderId = id; }
     void setChatChannel(VoNChatChannel ch) { _chatChannel = ch; }
     void setPacketSink(PacketSink sink) { _sink = std::move(sink); }
+#endif
 
     // Open/close mic capture
     bool openCapture(const char* device, int sampleRate, int bufferSamples);
@@ -123,6 +170,10 @@ class VoNClient
     PacketSink _sink;
 
     VoNCapture _capture;
+#if POSEIDON_USE_RUST
+    prs_von_client* _rust = nullptr;
+    mutable std::mutex _replayerLock;
+#else
     std::unique_ptr<VoNRecorder> _recorder;
     std::unique_ptr<VoNCodec> _recCodec;
 
@@ -143,6 +194,7 @@ class VoNClient
     uint32_t _txBurstPackets = 0;
     bool _txBlockedLogged = false;
     uint32_t _muteDrops = 0;
+#endif
 };
 
 // Server-side VoN — routes voice between clients
@@ -151,7 +203,16 @@ class VoNServer
   public:
     using ForwardFunc = std::function<void(uint32_t target, const void* data, int size)>;
 
+#if POSEIDON_USE_RUST
+    VoNServer();
+    ~VoNServer();
+    VoNServer(const VoNServer&) = delete;
+    VoNServer& operator=(const VoNServer&) = delete;
+
+    void setForwarder(ForwardFunc fn);
+#else
     void setForwarder(ForwardFunc fn) { _forward = std::move(fn); }
+#endif
 
     // Set which targets receive from sender on a chat channel
     void setRouting(uint32_t sender, VoNChatChannel ch, const std::vector<uint32_t>& targets);
@@ -163,6 +224,11 @@ class VoNServer
     void removePlayer(uint32_t channel);
 
   private:
+#if POSEIDON_USE_RUST
+    prs_von_server* _rust = nullptr;
+    std::mutex _routeLock;
+    ForwardFunc _forward;
+#else
     struct Route
     {
         VoNChatChannel channel;
@@ -182,6 +248,7 @@ class VoNServer
     std::unordered_map<uint32_t, std::vector<PendingPacket>> _pending; // channel → buffered packets
 
     void flushPending(uint32_t sender, const Route& route);
+#endif
 };
 
 // Top-level VoN system — owns client and/or server
