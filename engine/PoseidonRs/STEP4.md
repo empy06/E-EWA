@@ -194,5 +194,14 @@ N2, packets:
 - Closing a peer from one of its own callbacks waits for itself, in both.
 - The net ops do not print message ids: C++ takes them from one counter for the whole process.
 
+N3, sessions (for the porter; the C++ does this since the corrections before round 2 went on):
+- A message in parts may have 65511 bytes, the most that the length in a header can describe, and 4096 parts. What is
+  longer is dropped up to its closing part, and the messages after it arrive (`MessageParts`).
+- A player who reconnects keeps the parts that have arrived (`moveSupport`). The server agrees when the player was not
+  heard for `RECONNECT_SILENCE`, or asks from the same address, and when the new address is no other player's. The
+  game itself never reconnects.
+- A server that is going away does not open its port again.
+- `rcvCs` of the server may be entered inside `usrCs`, not the other way round.
+
 To be filled by the porters. Problems that others in a game could exploit are reported to the coordinator and fixed
 in both languages soon after the port of the piece, before this file describes them.

@@ -15,7 +15,7 @@ next to it.
 | 1. File formats, files and folders | 25,000 lines | Done, and connected to the game but for the parts listed below |
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
 | 3. Sound, input and graphics | 65,000 | Ported and connected; the test with the real game is due. The window, the start-up and a few parts that belong to later steps stay C++, see [STEP3.md](engine/PoseidonRs/STEP3.md) |
-| 4. Networking | 58,000 | Started, see [STEP4.md](engine/PoseidonRs/STEP4.md): messages, packets and services are in Rust (round 1). Round 2 (joining games, voice, rules) was started and paused, see [Paused work](#paused-work) 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
+| 4. Networking | 58,000 | Started, see [STEP4.md](engine/PoseidonRs/STEP4.md): messages, packets and services are in Rust (round 1). Round 2 (joining games, voice, rules) was started and handed over, see [Paused work](#paused-work) 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
 | 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | Not started; needs a design first |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
 
@@ -143,7 +143,7 @@ separate shapes for bullets and sight.
 
 ## Paused work
 
-Round 2 of step 4 was paused on 2027-01-01, to be handed to another session. What was done:
+Round 2 of step 4 was paused on 2027-01-01 and handed to another session, which goes on with it. What was done:
 
 - This branch holds everything that passed: rounds 0 and 1 of step 4, the empty files of round 2 (`723ee05`),
   and corrections to the C++ that round 2 needed first (`78ef883` and the commit after it).
@@ -152,8 +152,8 @@ Round 2 of step 4 was paused on 2027-01-01, to be handed to another session. Wha
   rate limit, the table of players; not built), `wt/voice` (N5: the Rust of `VonApp` and its C interface, with
   unit tests that pass; not connected, not compared) and `wt/rules` (N6: paths, pieces of files and the checks of
   `NetworkServerAuth`; not built). None of it has been reviewed. Each is one commit on top of `78ef883`.
-- Before round 2 goes on, a few more corrections to the C++ are due, found while reading for N3. They are listed
-  privately, as [STEP4.md](engine/PoseidonRs/STEP4.md) says ("Faults are fixed in the C++ first").
+- The corrections to the C++ that were due before round 2 goes on are made, with a test for each that can have one
+  (`tests/unit/engine/Poseidon/Network/test_net_sessions.cpp`). The porters start from the commit that has them.
 - How the round was run: briefs for porters and reviewers, at most three porters, a reviewer who does not see the
   porter's report, merge only after 0 DIFFERENT and all tests. The briefs and the helper scripts of the cloud
   machine were handed over with the bundle.
