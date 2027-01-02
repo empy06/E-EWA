@@ -5,6 +5,7 @@ use std::path::Path;
 use crate::dump::Dump;
 
 mod addon_fs;
+mod ai_game_r6;
 mod ai_leaf;
 mod archive;
 mod audio;
@@ -131,6 +132,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         sim_leaf::OPS,
         entities_leaf::OPS,
         ai_leaf::OPS,
+        ai_game_r6::OPS,
         game_leaf::OPS,
         game_r5::OPS,
         ui_leaf::OPS,

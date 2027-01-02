@@ -5,11 +5,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameMission.h>
+#include <cstdint>
+#endif
 
 namespace Poseidon
 {
 } // namespace Poseidon
-
 
 namespace MissionPathLoader
 {
@@ -24,7 +27,7 @@ struct Selection
 
 class Loader
 {
-public:
+  public:
     static std::optional<std::string> ResolveMissionFile(const std::filesystem::path& inputPath)
     {
         std::error_code ec;
@@ -55,6 +58,23 @@ public:
 
     static std::optional<Selection> DescribeMissionFile(std::string_view missionFilePath)
     {
+#if POSEIDON_USE_RUST
+        PrsMissionSelectionSpans spans = {};
+        if (!prs_describe_mission_file(reinterpret_cast<const uint8_t*>(missionFilePath.data()), missionFilePath.size(),
+                                       &spans))
+        {
+            return std::nullopt;
+        }
+        std::string normalized = NormalizeSeparators(missionFilePath);
+        Selection selection;
+        selection.missionParentDirectory =
+            normalized.substr(spans.parent_dir.start, spans.parent_dir.end - spans.parent_dir.start);
+        selection.missionName =
+            normalized.substr(spans.mission_name.start, spans.mission_name.end - spans.mission_name.start);
+        selection.worldName = normalized.substr(spans.world_name.start, spans.world_name.end - spans.world_name.start);
+        selection.missionFilePath = std::move(normalized);
+        return selection;
+#else
         std::string normalized = NormalizeSeparators(missionFilePath);
         const size_t missionFileSlash = normalized.rfind('/');
         if (missionFileSlash == std::string::npos)
@@ -69,8 +89,9 @@ public:
 
         std::string missionDirectory = normalized.substr(0, missionFileSlash);
         const size_t missionDirectorySlash = missionDirectory.rfind('/');
-        const std::string folder =
-            missionDirectorySlash == std::string::npos ? missionDirectory : missionDirectory.substr(missionDirectorySlash + 1);
+        const std::string folder = missionDirectorySlash == std::string::npos
+                                       ? missionDirectory
+                                       : missionDirectory.substr(missionDirectorySlash + 1);
 
         const size_t dot = folder.rfind('.');
         if (dot == std::string::npos || dot == 0 || dot + 1 >= folder.size())
@@ -85,9 +106,10 @@ public:
         selection.missionName = folder.substr(0, dot);
         selection.worldName = folder.substr(dot + 1);
         return selection;
+#endif
     }
 
-private:
+  private:
     static std::string NormalizeSeparators(std::string_view input)
     {
         std::string normalized(input);

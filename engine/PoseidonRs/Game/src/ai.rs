@@ -232,6 +232,68 @@ pub fn speed_at_cost(nodes: &[PathNode], cost: f32, unaccessible: f32) -> f32 {
     nom / denom
 }
 
+/// Mirrors `LicensePlateTextTuning` in `engine/Poseidon/AI/LicensePlateTextTuning.hpp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LicensePlateTextTuning {
+    pub width_scale: f32,
+    pub horizontal_offset: f32,
+    pub vertical_offset: f32,
+    pub surface_offset: f32,
+    pub softness: f32,
+}
+
+/// Mirrors `LicensePlateTextFrame` in `engine/Poseidon/AI/LicensePlateTextTuning.hpp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LicensePlateTextFrame {
+    pub origin: [f32; 3],
+    pub up: [f32; 3],
+    pub right: [f32; 3],
+}
+
+/// Matches `BuildLicensePlateTextFrame` in `engine/Poseidon/AI/VehicleAI.cpp`.
+pub fn build_license_plate_text_frame(
+    center: [f32; 3],
+    normal: [f32; 3],
+    model_up: [f32; 3],
+    size: f32,
+    tuning: LicensePlateTextTuning,
+) -> LicensePlateTextFrame {
+    let normal = vec(normal).normalized();
+    let up = vec(model_up);
+    let right = up.cross(normal).normalized();
+    let up = normal.cross(right).normalized();
+
+    let up = up * size;
+    let right = right * (size * tuning.width_scale);
+    let center = vec(center) - normal * tuning.surface_offset;
+    let origin = center + up * tuning.vertical_offset + right * tuning.horizontal_offset;
+
+    LicensePlateTextFrame { origin: arr(origin), up: arr(up), right: arr(right) }
+}
+
+/// Matches `JoinUnitNumbers(const PackedBoolArray& units, int count)` in
+/// `engine/Poseidon/AI/UnitNumberList.hpp`.
+///
+/// Formats the 1-based positions of set entries (`bits[i] != 0` for `i < count`) as
+/// decimal integers joined by `", "`. Returns an empty string when `count == 0` or no
+/// bit is set.
+pub fn join_unit_numbers(bits: &[u8], count: usize) -> String {
+    let limit = count.min(bits.len());
+    let mut result = String::new();
+    for (i, &bit) in bits.iter().take(limit).enumerate() {
+        if bit == 0 {
+            continue;
+        }
+        if !result.is_empty() {
+            result.push_str(", ");
+        }
+        result.push_str(&(i + 1).to_string());
+    }
+    result
+}
+
 /// Matches the campaign score calculation in `AIStatsCampaign::Update`.
 pub fn campaign_score_points(score: f32, min_score: f32, avg_score: f32, max_score: f32) -> i32 {
     if score >= avg_score {
@@ -368,5 +430,82 @@ mod tests {
         assert_eq!(campaign_score_points(112.5, 0.0, 100.0, 200.0), 0); // 0.5 -> 0
         assert_eq!(campaign_score_points(137.5, 0.0, 100.0, 200.0), 2); // 1.5 -> 2
         assert_eq!(campaign_score_points(83.333336, 0.0, 100.0, 200.0), 0); // -0.5 -> 0
+    }
+
+    #[test]
+    fn build_license_plate_text_frame_cases() {
+        let tuning = LicensePlateTextTuning {
+            width_scale: 0.8,
+            horizontal_offset: -3.0,
+            vertical_offset: 0.5,
+            surface_offset: 0.01,
+            softness: 0.0,
+        };
+        let frame = build_license_plate_text_frame(
+            [1.0, 2.0, 3.0],
+            [0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0],
+            0.25,
+            tuning,
+        );
+        // right = up x normal = (1, 0, 0), up = normal x right = (0, 1, 0)
+        assert!((frame.right[0] - 0.2).abs() < 1e-4);
+        assert!(frame.right[1].abs() < 1e-4 && frame.right[2].abs() < 1e-4);
+        assert!(frame.up[0].abs() < 1e-4 && (frame.up[1] - 0.25).abs() < 1e-4);
+        assert!(frame.up[2].abs() < 1e-4);
+        assert!((frame.origin[0] - (1.0 - 0.6)).abs() < 1e-4);
+        assert!((frame.origin[1] - (2.0 + 0.125)).abs() < 1e-4);
+        assert!((frame.origin[2] - (3.0 - 0.01)).abs() < 1e-4);
+
+        // Zero normal stays zero; cross products stay zero.
+        let zero_n = build_license_plate_text_frame(
+            [1.0, 2.0, 3.0],
+            [0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            1.0,
+            tuning,
+        );
+        assert_eq!(zero_n.right, [0.0, 0.0, 0.0]);
+        assert_eq!(zero_n.up, [0.0, 0.0, 0.0]);
+        assert_eq!(zero_n.origin, [1.0, 2.0, 3.0]);
+
+        // Collinear normal and model_up produce zero right and up.
+        let collinear = build_license_plate_text_frame(
+            [4.0, 5.0, 6.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+            2.0,
+            tuning,
+        );
+        assert_eq!(collinear.right, [0.0, 0.0, 0.0]);
+        assert_eq!(collinear.up, [0.0, 0.0, 0.0]);
+        assert!((collinear.origin[1] - (5.0 - 0.01)).abs() < 1e-4);
+
+        // Zero model_up produces zero right and up.
+        let zero_up = build_license_plate_text_frame(
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 2.0],
+            [0.0, 0.0, 0.0],
+            1.5,
+            tuning,
+        );
+        assert_eq!(zero_up.right, [0.0, 0.0, 0.0]);
+        assert_eq!(zero_up.up, [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn join_unit_numbers_cases() {
+        assert_eq!(join_unit_numbers(&[], 0), "");
+        assert_eq!(join_unit_numbers(&[], 10), "");
+        assert_eq!(join_unit_numbers(&[1, 1, 1], 0), "");
+        assert_eq!(join_unit_numbers(&[0, 0, 0, 0], 4), "");
+        assert_eq!(join_unit_numbers(&[0, 1, 1, 0, 0, 1, 1, 1], 8), "2, 3, 6, 7, 8");
+        assert_eq!(join_unit_numbers(&[1], 1), "1");
+        assert_eq!(join_unit_numbers(&[1, 0, 1, 1], 2), "1");
+        let many = vec![1_u8; 32];
+        let joined = join_unit_numbers(&many, 32);
+        assert!(joined.starts_with("1, 2, 3, "));
+        assert!(joined.ends_with(", 30, 31, 32"));
+        assert_eq!(joined.split(", ").count(), 32);
     }
 }

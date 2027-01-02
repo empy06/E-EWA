@@ -62,6 +62,9 @@
 #include <Poseidon/Foundation/Time/Time.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameAi.h>
+#endif
 
 #pragma warning(disable : 4355)
 
@@ -121,6 +124,21 @@ bool LoadLicensePlateTextTuningFromConfig(const ParamEntry* cfg)
 LicensePlateTextFrame BuildLicensePlateTextFrame(Vector3 center, Vector3 normal, Vector3 modelUp, float size,
                                                  const LicensePlateTextTuning& tuning)
 {
+#if POSEIDON_USE_RUST
+    const float c[3] = {center.X(), center.Y(), center.Z()};
+    const float n[3] = {normal.X(), normal.Y(), normal.Z()};
+    const float u[3] = {modelUp.X(), modelUp.Y(), modelUp.Z()};
+    const PrsLicensePlateTextTuning t = {
+        tuning.widthScale, tuning.horizontalOffset, tuning.verticalOffset, tuning.surfaceOffset, tuning.softness,
+    };
+    PrsLicensePlateTextFrame out = {};
+    prs_build_license_plate_text_frame(c, n, u, size, &t, &out);
+    LicensePlateTextFrame frame;
+    frame.origin = Vector3(out.origin[0], out.origin[1], out.origin[2]);
+    frame.up = Vector3(out.up[0], out.up[1], out.up[2]);
+    frame.right = Vector3(out.right[0], out.right[1], out.right[2]);
+    return frame;
+#else
     normal = normal.Normalized();
     Vector3 up = modelUp;
     Vector3 right = up.CrossProduct(normal).Normalized();
@@ -135,6 +153,7 @@ LicensePlateTextFrame BuildLicensePlateTextFrame(Vector3 center, Vector3 normal,
     frame.right = right;
     frame.origin = center + up * tuning.verticalOffset + right * tuning.horizontalOffset;
     return frame;
+#endif
 }
 
 static const Color MarkerRedColor(1.0, 0.1, 0.1);
