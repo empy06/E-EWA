@@ -6,6 +6,10 @@
 
 #include <string.h>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
+
 namespace Poseidon
 {
 namespace
@@ -344,8 +348,114 @@ bool BuildRemoteExecTargetSelector(RemoteExecTargetSelector& out, GameValuePar v
     return false;
 }
 
+#if POSEIDON_USE_RUST
+static bool FlattenRemoteExecTargetSelector(const RemoteExecTargetSelector& selector,
+                                            AutoArray<PoseidonNetRemoteExecTargetNode>& outNodes, int depth)
+{
+    if (depth > kMaxRemoteExecTargetArrayDepth)
+    {
+        return false;
+    }
+
+    PoseidonNetRemoteExecTargetNode node = {};
+    node.kind = static_cast<int32_t>(selector.kind);
+    if (selector.kind == RemoteExecTargetKind::Scalar)
+    {
+        node.value0 = selector.scalar;
+        outNodes.Add(node);
+        return true;
+    }
+    if (selector.kind == RemoteExecTargetKind::Object || selector.kind == RemoteExecTargetKind::Group)
+    {
+        node.value0 = selector.id.creator;
+        node.value1 = selector.id.id;
+        outNodes.Add(node);
+        return true;
+    }
+    if (selector.kind == RemoteExecTargetKind::Array)
+    {
+        int count = selector.items.Size();
+        if (count < 0 || count > kMaxRemoteExecTargetArrayCount)
+        {
+            return false;
+        }
+        node.value0 = count;
+        outNodes.Add(node);
+        for (int i = 0; i < count; ++i)
+        {
+            if (!FlattenRemoteExecTargetSelector(selector.items[i], outNodes, depth + 1))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool UnflattenRemoteExecTargetSelector(const PoseidonNetRemoteExecTargetNode* nodes, size_t nodeCount,
+                                              size_t& idx, RemoteExecTargetSelector& out)
+{
+    if (idx >= nodeCount)
+    {
+        return false;
+    }
+    const PoseidonNetRemoteExecTargetNode& node = nodes[idx++];
+    out = RemoteExecTargetSelector();
+    out.kind = static_cast<RemoteExecTargetKind>(node.kind);
+    if (out.kind == RemoteExecTargetKind::Scalar)
+    {
+        out.scalar = node.value0;
+        return true;
+    }
+    if (out.kind == RemoteExecTargetKind::Object || out.kind == RemoteExecTargetKind::Group)
+    {
+        out.id.creator = node.value0;
+        out.id.id = node.value1;
+        return true;
+    }
+    if (out.kind == RemoteExecTargetKind::Array)
+    {
+        if (node.value0 < 0 || node.value0 > kMaxRemoteExecTargetArrayCount)
+        {
+            return false;
+        }
+        out.items.Resize(node.value0);
+        for (int i = 0; i < node.value0; ++i)
+        {
+            if (!UnflattenRemoteExecTargetSelector(nodes, nodeCount, idx, out.items[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+#endif
+
 bool EncodeRemoteExecTargetSelector(AutoArray<char>& out, const RemoteExecTargetSelector& selector)
 {
+#if POSEIDON_USE_RUST
+    AutoArray<PoseidonNetRemoteExecTargetNode> nodes;
+    if (!FlattenRemoteExecTargetSelector(selector, nodes, 0))
+    {
+        return false;
+    }
+    uint8_t* ptr = nullptr;
+    size_t len = 0;
+    if (!poseidon_net_world_remote_exec_selector_encode(nodes.Data(), static_cast<size_t>(nodes.Size()), &ptr, &len))
+    {
+        return false;
+    }
+    out.Resize(static_cast<int>(len));
+    if (len > 0)
+    {
+        memcpy(out.Data(), ptr, len);
+    }
+    poseidon_net_world_free_bytes(ptr, len);
+    return true;
+#else
     QOStream stream;
     if (!SerializeRemoteExecTargetSelector(stream, selector, 0))
     {
@@ -359,12 +469,27 @@ bool EncodeRemoteExecTargetSelector(AutoArray<char>& out, const RemoteExecTarget
         memcpy(out.Data(), stream.str(), size);
     }
     return true;
+#endif
 }
 
 bool DecodeRemoteExecTargetSelector(RemoteExecTargetSelector& out, const AutoArray<char>& bytes)
 {
+#if POSEIDON_USE_RUST
+    PoseidonNetRemoteExecTargetNode* nodes = nullptr;
+    size_t nodeCount = 0;
+    if (!poseidon_net_world_remote_exec_selector_decode(reinterpret_cast<const uint8_t*>(bytes.Data()),
+                                                        static_cast<size_t>(bytes.Size()), &nodes, &nodeCount))
+    {
+        return false;
+    }
+    size_t idx = 0;
+    const bool ok = UnflattenRemoteExecTargetSelector(nodes, nodeCount, idx, out) && idx == nodeCount;
+    poseidon_net_world_free_remote_exec_nodes(nodes, nodeCount);
+    return ok;
+#else
     QIStream stream;
     stream.init(bytes.Data(), bytes.Size());
     return DeserializeRemoteExecTargetSelector(stream, out, 0);
+#endif
 }
 } // namespace Poseidon

@@ -5,6 +5,10 @@
 
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
+
 // Keep mission/file transfer payloads comfortably below the transport's ~1490-byte data ceiling
 // after message metadata/path overhead is added.
 
@@ -15,17 +19,25 @@ constexpr int NetworkFileTransferSegmentSize = 1024;
 
 inline int GetNetworkFileTransferSegmentCount(int totalSize, int maxSegmentSize = NetworkFileTransferSegmentSize)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_file_transfer_segment_count(totalSize, maxSegmentSize);
+#else
     if (totalSize <= 0)
     {
         return 0;
     }
 
     return (totalSize + maxSegmentSize - 1) / maxSegmentSize;
+#endif
 }
 
 inline bool ApplyReceivedNetworkFileTransferSegment(bool& segmentReceived, int segmentSize, int& receivedBytes,
                                                     int& remainingSegments)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_file_transfer_apply_received_segment(&segmentReceived, segmentSize, &receivedBytes,
+                                                                   &remainingSegments);
+#else
     if (!segmentReceived)
     {
         segmentReceived = true;
@@ -34,6 +46,7 @@ inline bool ApplyReceivedNetworkFileTransferSegment(bool& segmentReceived, int s
     }
 
     return remainingSegments <= 0;
+#endif
 }
 
 template <typename MessageType, typename SendFn>

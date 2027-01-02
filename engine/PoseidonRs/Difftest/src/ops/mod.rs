@@ -20,6 +20,7 @@ mod input;
 mod lzss;
 mod message;
 mod net;
+mod net_world_leaf;
 mod p3d;
 mod paa;
 mod paramfile;
@@ -130,6 +131,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         game_leaf::OPS,
         ui_leaf::OPS,
         voice_net::OPS,
+        net_world_leaf::OPS,
     ]
     .into_iter()
     .flatten()

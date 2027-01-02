@@ -57,6 +57,10 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
+
 #ifdef _WIN32
 #include <io.h>
 #endif
@@ -442,6 +446,11 @@ float NetworkObject::CalculateError(NetworkMessageContext& ctx)
 
 float NetworkObject::CalculateErrorCoef(Vector3Par position, Vector3Par cameraPosition)
 {
+#if POSEIDON_USE_RUST
+    const float pos[3] = {position.X(), position.Y(), position.Z()};
+    const float cam[3] = {cameraPosition.X(), cameraPosition.Y(), cameraPosition.Z()};
+    return poseidon_net_world_calculate_error_coef(pos, cam);
+#else
     // undefined camera position
     if (cameraPosition[0] == -FLT_MAX)
     {
@@ -459,6 +468,7 @@ float NetworkObject::CalculateErrorCoef(Vector3Par position, Vector3Par cameraPo
     {
         return Square(limit) / dist2;
     }
+#endif
 }
 
 NetworkMessageType ClientInfoObject::GetNMType(NetworkMessageClass cls) const

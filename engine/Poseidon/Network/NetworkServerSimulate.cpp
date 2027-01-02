@@ -40,6 +40,10 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
+
 using namespace Poseidon;
 namespace Poseidon
 {
@@ -128,18 +132,26 @@ void CleanupSimulateMission()
 
 void CalculateMinMaxAvg::Sample(float value, float weight)
 {
+#if POSEIDON_USE_RUST
+    poseidon_net_world_min_max_avg_sample(&_min, &_max, &_sum, &_weight, value, weight);
+#else
     saturateMin(_min, value);
     saturateMax(_max, value);
     _sum += value * weight;
     _weight += weight;
+#endif
 }
 
 void CalculateMinMaxAvg::Reset()
 {
+#if POSEIDON_USE_RUST
+    poseidon_net_world_min_max_avg_reset(&_min, &_max, &_sum, &_weight);
+#else
     _min = FLT_MAX;
     _max = FLT_MIN;
     _sum = 0;
     _weight = 0;
+#endif
 }
 
 CalculateMinMaxAvg::CalculateMinMaxAvg()

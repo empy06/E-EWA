@@ -7,3 +7,4 @@ pub mod message;
 pub mod rules;
 pub mod service;
 pub mod session;
+pub mod world;
