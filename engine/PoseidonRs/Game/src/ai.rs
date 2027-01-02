@@ -731,6 +731,65 @@ pub fn campaign_score_points(score: f32, min_score: f32, avg_score: f32, max_sco
     }
 }
 
+/// Enumerates `(cx, cz)` dirty exposure cells for `AIMap::ProcessChange` in
+/// `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// Exact arithmetic and ordering:
+/// - Exits early if `max_range < 0.0_f32`.
+/// - `r = toIntCeil(max_range * inv_land_grid)`.
+/// - Bounds-checks `[x - r, x + r]` and `[z - r, z + r]` against `[0, land_range)` using
+///   32-bit wrapping `int` arithmetic.
+/// - Saturates bounds to `[0, land_range_mask]`.
+/// - Iterates `i = z_min..=z_max` (outer) and `j = x_min..=x_max` (inner), computing
+///   `Square(j - x) + Square(i - z)` and `r * r` in 32-bit wrapping `int` before
+///   converting both to `f32` for the `dist2 > r2` test.
+pub fn ai_exposure_dirty_cells(
+    x: i32,
+    z: i32,
+    max_range: f32,
+    inv_land_grid: f32,
+    land_range: i32,
+    land_range_mask: i32,
+    mut callback: impl FnMut(i32, i32),
+) {
+    if max_range < 0.0_f32 {
+        return;
+    }
+    let r = round_up(max_range * inv_land_grid);
+    let mut x_min = x.wrapping_sub(r);
+    let mut x_max = x.wrapping_add(r);
+    let mut z_min = z.wrapping_sub(r);
+    let mut z_max = z.wrapping_add(r);
+    if x_min >= land_range || x_max < 0 || z_min >= land_range || z_max < 0 {
+        return;
+    }
+    if x_min < 0 {
+        x_min = 0;
+    }
+    if x_max > land_range_mask {
+        x_max = land_range_mask;
+    }
+    if z_min < 0 {
+        z_min = 0;
+    }
+    if z_max > land_range_mask {
+        z_max = land_range_mask;
+    }
+    let r2 = r.wrapping_mul(r) as f32;
+    for i in z_min..=z_max {
+        let dz = i.wrapping_sub(z);
+        let dz2 = dz.wrapping_mul(dz);
+        for j in x_min..=x_max {
+            let dx = j.wrapping_sub(x);
+            let dist2 = dx.wrapping_mul(dx).wrapping_add(dz2) as f32;
+            if dist2 > r2 {
+                continue;
+            }
+            callback(j, i);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1261,5 +1320,62 @@ mod tests {
         // NaN accuracy: returns 0.0 before cutoff, NaN inside window.
         assert_eq!(ai_target_fading_accuracy(10_000_000, 0, f32::NAN), 0.0);
         assert!(ai_target_fading_accuracy(10_000, 8_000, f32::NAN).is_nan());
+    }
+
+    #[test]
+    fn ai_exposure_dirty_cells_cases() {
+        let inv_grid = 1.0_f32 / 50.0_f32;
+        let land_range = 256;
+        let land_mask = 255;
+        let collect = |x: i32, z: i32, max_range: f32, lr: i32, lm: i32| {
+            let mut cells = Vec::new();
+            ai_exposure_dirty_cells(x, z, max_range, inv_grid, lr, lm, |j, i| cells.push((j, i)));
+            cells
+        };
+
+        // Negative maxRange exits early.
+        assert!(collect(10, 10, -1.0, land_range, land_mask).is_empty());
+        assert!(collect(10, 10, -f32::MAX, land_range, land_mask).is_empty());
+
+        // Zero maxRange: toIntCeil(0.0) = toInt(0.5) = 0 (round-to-even) -> center cell only.
+        assert_eq!(collect(10, 20, 0.0, land_range, land_mask), vec![(10, 20)]);
+
+        // Out-of-bounds centers emit nothing.
+        assert!(collect(-5, 10, 100.0, land_range, land_mask).is_empty());
+        assert!(collect(260, 10, 100.0, land_range, land_mask).is_empty());
+        assert!(collect(10, -5, 100.0, land_range, land_mask).is_empty());
+        assert!(collect(10, 260, 100.0, land_range, land_mask).is_empty());
+
+        // max_range = 25.0 -> 25 * (1/50) = 0.5 -> toIntCeil(0.5) = toInt(1.0) = 1 (5 cells).
+        assert_eq!(
+            collect(10, 20, 25.0, land_range, land_mask),
+            vec![(10, 19), (9, 20), (10, 20), (11, 20), (10, 21)]
+        );
+
+        // Clipped at corner (0, 0) with r = 1.
+        assert_eq!(collect(0, 0, 25.0, land_range, land_mask), vec![(0, 0), (1, 0), (0, 1)]);
+
+        // Clipped at max corner (255, 255) with r = 1.
+        assert_eq!(
+            collect(255, 255, 25.0, land_range, land_mask),
+            vec![(255, 254), (254, 255), (255, 255)]
+        );
+
+        // Outside grid but radius overlaps edge (x = -1, z = 0, r = 1 -> only (0, 0)).
+        assert_eq!(collect(-1, 0, 25.0, land_range, land_mask), vec![(0, 0)]);
+
+        // Verify exact row-major (i outer, j inner) ordering for r = 2 (50 * 0.02 = 1.0 -> ceil 2).
+        let r2 = collect(50, 60, 50.0, land_range, land_mask);
+        assert_eq!(r2.len(), 13);
+        assert!(r2
+            .windows(2)
+            .all(|w| w[0].1 < w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
+
+        // max_range = 125.0 -> 2.5 -> toIntCeil(2.5) = toInt(3.0) = 3 (29 cells).
+        let r3 = collect(50, 60, 125.0, land_range, land_mask);
+        assert_eq!(r3.len(), 29);
+        assert!(r3
+            .windows(2)
+            .all(|w| w[0].1 < w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
     }
 }

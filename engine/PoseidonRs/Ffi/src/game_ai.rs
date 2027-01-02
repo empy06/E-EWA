@@ -496,3 +496,36 @@ pub extern "C" fn prs_ai_target_fading_accuracy(
 ) -> f32 {
     ai::ai_target_fading_accuracy(glob_time_ms, time_ms, accuracy)
 }
+
+/// Enumerates `(cx, cz)` dirty exposure cells for `AIMap::ProcessChange` in
+/// `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// # Safety
+/// If `callback` is non-null, it must be safe to call with `ctx` and each `(cx, cz)` cell.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_exposure_dirty_cells(
+    x: i32,
+    z: i32,
+    max_range: f32,
+    inv_land_grid: f32,
+    land_range: i32,
+    land_range_mask: i32,
+    ctx: *mut core::ffi::c_void,
+    callback: Option<unsafe extern "C" fn(ctx: *mut core::ffi::c_void, cx: i32, cz: i32)>,
+) {
+    let Some(cb) = callback else {
+        return;
+    };
+    ai::ai_exposure_dirty_cells(
+        x,
+        z,
+        max_range,
+        inv_land_grid,
+        land_range,
+        land_range_mask,
+        |cx, cz| {
+            // SAFETY: caller promises `cb` is safe to invoke with `ctx`.
+            unsafe { cb(ctx, cx, cz) };
+        },
+    );
+}
