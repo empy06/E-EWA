@@ -1,0 +1,171 @@
+//! C interface to `poseidon_world::sim`.
+
+use poseidon_core::math::{Matrix3, Matrix4, Vector3};
+use poseidon_world::sim::{
+    self, ClothKnot, ClothParams, RemoteInterp, RemoteInterpParams, RemoteInterpResult,
+};
+
+/// Advance `RemoteInterp::Step` for one frame.
+///
+/// # Safety
+/// All non-null pointers must point to valid, properly aligned values of their respective types.
+#[no_mangle]
+pub unsafe extern "C" fn prs_remote_interp_step(
+    has_target: *mut bool,
+    target_pos: *mut Vector3,
+    target_speed: *const Vector3,
+    target_orient: *const Matrix3,
+    delta_t: f32,
+    cur_pos: *const Vector3,
+    cur_speed: *const Vector3,
+    cur_orient: *const Matrix3,
+    params: *const RemoteInterpParams,
+    out: *mut RemoteInterpResult,
+) {
+    // SAFETY: caller promises all pointers are valid and properly aligned.
+    let (has_target, target_pos) = unsafe { (&mut *has_target, &mut *target_pos) };
+    // SAFETY: caller promises all pointers are valid and properly aligned.
+    let (target_speed, target_orient) = unsafe { (*target_speed, *target_orient) };
+    // SAFETY: caller promises all pointers are valid and properly aligned.
+    let (cur_pos, cur_speed, cur_orient) = unsafe { (*cur_pos, *cur_speed, *cur_orient) };
+    // SAFETY: caller promises all pointers are valid and properly aligned.
+    let params = unsafe { &*params };
+
+    let mut interp = RemoteInterp::new();
+    if *has_target {
+        interp.set_target(*target_pos, target_speed, target_orient);
+    }
+    let result = interp.step(delta_t, cur_pos, cur_speed, cur_orient, params);
+    *has_target = interp.has_target();
+    *target_pos = interp.target_position();
+    // SAFETY: caller promises `out` is valid and writable.
+    unsafe { out.write(result) };
+}
+
+/// # Safety
+/// `knots` must be writable for `w * h` elements; `pos` and `vel` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_cloth_init_pos(
+    knots: *mut ClothKnot,
+    w: i32,
+    h: i32,
+    x_min: f32,
+    y_min: f32,
+    x_size: f32,
+    y_size: f32,
+    pos: *const Matrix4,
+    vel: *const Vector3,
+) {
+    if w <= 0 || h <= 0 || knots.is_null() {
+        return;
+    }
+    let (w_u, h_u) = (w as usize, h as usize);
+    // SAFETY: caller promises `knots` holds `w * h` writable elements.
+    let knots = unsafe { std::slice::from_raw_parts_mut(knots, w_u * h_u) };
+    // SAFETY: caller promises `pos` and `vel` are valid.
+    let (pos, vel) = unsafe { (&*pos, *vel) };
+    sim::cloth_init_pos(knots, w_u, h_u, x_min, y_min, x_size, y_size, pos, vel);
+}
+
+/// # Safety
+/// `knots` must be writable for `w * h` elements; all pointer arguments must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_cloth_simulate(
+    knots: *mut ClothKnot,
+    w: i32,
+    h: i32,
+    params: *const ClothParams,
+    pos: *const Matrix4,
+    velocity: *const Vector3,
+    time: f32,
+    wind: *const Vector3,
+    inertia: *const Vector3,
+) {
+    if w <= 0 || h <= 0 || knots.is_null() {
+        return;
+    }
+    let (w_u, h_u) = (w as usize, h as usize);
+    // SAFETY: caller promises `knots` holds `w * h` writable elements.
+    let knots = unsafe { std::slice::from_raw_parts_mut(knots, w_u * h_u) };
+    // SAFETY: caller promises all pointer arguments are valid.
+    let (params, pos, velocity, wind, inertia) =
+        unsafe { (&*params, &*pos, *velocity, *wind, *inertia) };
+    sim::cloth_simulate(knots, w_u, h_u, params, pos, velocity, time, wind, inertia);
+}
+
+/// # Safety
+/// `knots` must be writable for `w * h` elements; `pos`, `vel`, and `norm` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_cloth_set_knot(
+    knots: *mut ClothKnot,
+    w: i32,
+    h: i32,
+    x: f32,
+    y: f32,
+    pos: *const Vector3,
+    vel: *const Vector3,
+    norm: *const Vector3,
+) {
+    if w <= 0 || h <= 0 || knots.is_null() {
+        return;
+    }
+    let (w_u, h_u) = (w as usize, h as usize);
+    // SAFETY: caller promises `knots` holds `w * h` writable elements.
+    let knots = unsafe { std::slice::from_raw_parts_mut(knots, w_u * h_u) };
+    // SAFETY: caller promises `pos`, `vel`, and `norm` are valid.
+    let (pos, vel, norm) = unsafe { (*pos, *vel, *norm) };
+    sim::cloth_set_knot(knots, w_u, h_u, x, y, pos, vel, norm);
+}
+
+#[no_mangle]
+pub extern "C" fn prs_cloth_is_constraint(x: i32, y: i32) -> bool {
+    sim::cloth_is_constraint(x, y)
+}
+
+/// # Safety
+/// `knots` must be readable for `w * h` elements; `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_cloth_get_position(
+    knots: *const ClothKnot,
+    w: i32,
+    h: i32,
+    x: f32,
+    y: f32,
+    out: *mut Vector3,
+) {
+    if w <= 0 || h <= 0 || knots.is_null() {
+        // SAFETY: caller promises `out` is writable.
+        unsafe { out.write(Vector3::ZERO) };
+        return;
+    }
+    let (w_u, h_u) = (w as usize, h as usize);
+    // SAFETY: caller promises `knots` holds `w * h` readable elements.
+    let knots = unsafe { std::slice::from_raw_parts(knots, w_u * h_u) };
+    let v = sim::cloth_get_position(knots, w_u, h_u, x, y);
+    // SAFETY: caller promises `out` is writable.
+    unsafe { out.write(v) };
+}
+
+/// # Safety
+/// `knots` must be readable for `w * h` elements; `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_cloth_get_normal(
+    knots: *const ClothKnot,
+    w: i32,
+    h: i32,
+    x: f32,
+    y: f32,
+    out: *mut Vector3,
+) {
+    if w <= 0 || h <= 0 || knots.is_null() {
+        // SAFETY: caller promises `out` is writable.
+        unsafe { out.write(Vector3::ZERO) };
+        return;
+    }
+    let (w_u, h_u) = (w as usize, h as usize);
+    // SAFETY: caller promises `knots` holds `w * h` readable elements.
+    let knots = unsafe { std::slice::from_raw_parts(knots, w_u * h_u) };
+    let v = sim::cloth_get_normal(knots, w_u, h_u, x, y);
+    // SAFETY: caller promises `out` is writable.
+    unsafe { out.write(v) };
+}

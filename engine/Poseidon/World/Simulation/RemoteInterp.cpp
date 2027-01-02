@@ -3,6 +3,11 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldSim.h>
+#include <cstring>
+#endif
+
 namespace Poseidon
 {
 
@@ -19,6 +24,35 @@ void RemoteInterp::SetTarget(Vector3Par pos, Vector3Par speed, const Matrix3& or
 RemoteInterpResult RemoteInterp::Step(float deltaT, Vector3Par curPos, Vector3Par curSpeed, const Matrix3& curOrient,
                                       const RemoteInterpParams& p)
 {
+#if POSEIDON_USE_RUST
+    PrsVec3 targetPos;
+    PrsVec3 targetSpeed;
+    PrsMat3 targetOrient;
+    PrsVec3 curPosC;
+    PrsVec3 curSpeedC;
+    PrsMat3 curOrientC;
+    PrsRemoteInterpParams paramsC;
+    std::memcpy(&targetPos, &_targetPos, sizeof(targetPos));
+    std::memcpy(&targetSpeed, &_targetSpeed, sizeof(targetSpeed));
+    std::memcpy(&targetOrient, &_targetOrient, sizeof(targetOrient));
+    std::memcpy(&curPosC, &curPos, sizeof(curPosC));
+    std::memcpy(&curSpeedC, &curSpeed, sizeof(curSpeedC));
+    std::memcpy(&curOrientC, &curOrient, sizeof(curOrientC));
+    std::memcpy(&paramsC, &p, sizeof(paramsC));
+
+    PrsRemoteInterpResult outC{};
+    prs_remote_interp_step(&_hasTarget, &targetPos, &targetSpeed, &targetOrient, deltaT, &curPosC, &curSpeedC,
+                           &curOrientC, &paramsC, &outC);
+    std::memcpy(&_targetPos, &targetPos, sizeof(_targetPos));
+
+    RemoteInterpResult r;
+    std::memcpy(&r.position, &outC.position, sizeof(r.position));
+    std::memcpy(&r.speed, &outC.speed, sizeof(r.speed));
+    std::memcpy(&r.orientation, &outC.orientation, sizeof(r.orientation));
+    r.active = outC.active;
+    r.snapped = outC.snapped;
+    return r;
+#else
     RemoteInterpResult r;
     r.position = curPos;
     r.speed = curSpeed;
@@ -105,6 +139,7 @@ RemoteInterpResult RemoteInterp::Step(float deltaT, Vector3Par curPos, Vector3Pa
         _hasTarget = false;
     }
     return r;
+#endif
 }
 
 } // namespace Poseidon

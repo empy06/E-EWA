@@ -27,6 +27,7 @@ mod rtm;
 mod stringtable;
 mod text;
 mod wave;
+mod world_sim;
 mod world_terrain;
 mod wrp;
 
@@ -42,6 +43,7 @@ pub use rtm::*;
 pub use stringtable::*;
 pub use text::*;
 pub use wave::*;
+pub use world_sim::*;
 pub use world_terrain::*;
 pub use wrp::*;
 
