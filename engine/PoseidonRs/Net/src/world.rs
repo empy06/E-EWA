@@ -2345,7 +2345,10 @@ mod tests {
     #[test]
     fn player_ack_response_meta_flags() {
         let ok = build_player_ack_response_meta(true, 0x1000, 0x0001, 0x0002);
-        assert_eq!(ok, PlayerAckResponseMeta { flags: 0x1001, set_distant: false, check_connectivity: true });
+        assert_eq!(
+            ok,
+            PlayerAckResponseMeta { flags: 0x1001, set_distant: false, check_connectivity: true }
+        );
 
         let fail = build_player_ack_response_meta(false, 0x1000, 0x0001, 0x0002);
         assert_eq!(
@@ -2372,7 +2375,8 @@ mod tests {
         assert_eq!(m.ack_wait_max_sec, 1.0e-6_f32 * 2_000_000.0_f32);
 
         // Wrapping grow modes including extreme i32 values.
-        let w = convert_channel_metrics(u32::MAX, u32::MAX, 0, -100, i32::MIN, i32::MAX, 0, u32::MAX);
+        let w =
+            convert_channel_metrics(u32::MAX, u32::MAX, 0, -100, i32::MIN, i32::MAX, 0, u32::MAX);
         assert_eq!(w.latency_avg_ms, (u32::MAX / 1000) as i32);
         assert_eq!(w.latency_act_ms, u32::MAX / 1000);
         assert_eq!(w.latency_min_ms, 0);

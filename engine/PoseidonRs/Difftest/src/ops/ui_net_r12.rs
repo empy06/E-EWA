@@ -211,12 +211,12 @@ fn run_group_unit_label(cur: &mut Cursor<'_>, out: &mut Dump) {
     let formatted = format_group_unit_label(id, leader, show);
     let cap = (out_size as usize).min(256);
     if cap == 0 {
-        out.bytes("label", b"");
+        out.text("label", b"");
         return;
     }
     let bytes = formatted.as_bytes();
     let n = bytes.len().min(cap - 1);
-    out.bytes("label", &bytes[..n]);
+    out.text("label", &bytes[..n]);
 }
 
 fn run_player_ack_response_meta(cur: &mut Cursor<'_>, out: &mut Dump) {

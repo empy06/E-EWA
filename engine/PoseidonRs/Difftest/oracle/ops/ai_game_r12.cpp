@@ -87,8 +87,8 @@ float FadingPositionAccuracyRef(int32_t globTimeMs, int32_t timeMs)
         return 0;
     }
     const float invT = 1.0 / AccuracyLast;
-    float dt = 1e-3f * static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>(globTimeMs) -
-                                                               static_cast<uint32_t>(timeMs)));
+    float dt = 1e-3f * static_cast<float>(
+                           static_cast<int32_t>(static_cast<uint32_t>(globTimeMs) - static_cast<uint32_t>(timeMs)));
     float fade = 1 - (dt - 2) * invT;
     saturate(fade, 0, 1);
     return fade;
@@ -105,8 +105,8 @@ float FadingAccuracyRef(int32_t globTimeMs, int32_t timeMs, float accuracy)
         return 0;
     }
     const float invT = 1.0 / AccuracyLast;
-    float dt = 1e-3f * static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>(globTimeMs) -
-                                                               static_cast<uint32_t>(timeMs)));
+    float dt = 1e-3f * static_cast<float>(
+                           static_cast<int32_t>(static_cast<uint32_t>(globTimeMs) - static_cast<uint32_t>(timeMs)));
     float fade = 1 - (dt - 2) * invT;
     saturate(fade, 0, 1);
     return accuracy * fade;

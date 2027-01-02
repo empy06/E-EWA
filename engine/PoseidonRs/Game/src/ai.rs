@@ -1243,7 +1243,7 @@ mod tests {
         assert_eq!(ai_target_fading_position_accuracy(10_000, 15_000), 1.0); // future time
         assert_eq!(ai_target_fading_accuracy(10_000, 8_000, 3.5), 3.5);
         // Halfway through 7200s window (dt = 1e-3f * 3_602_000 ms).
-        let dt_mid = 1e-3_f32 * (3_602_000_i32 as f32);
+        let dt_mid = 1e-3_f32 * 3_602_000_f32;
         let mid_fade = saturate(1.0_f32 - (dt_mid - 2.0_f32) * inv_t, 0.0_f32, 1.0_f32);
         assert_eq!(
             ai_target_fading_position_accuracy(4_000_000, 4_000_000 - 3_602_000).to_bits(),

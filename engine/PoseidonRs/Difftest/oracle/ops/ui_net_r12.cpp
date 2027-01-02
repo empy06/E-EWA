@@ -190,13 +190,13 @@ void RunGroupUnitLabel(Cursor& cur, Oracle::Dump& out)
     }
     if (cap == 0)
     {
-        out.Bytes("label", "", 0);
+        out.Text("label", std::string_view("", 0));
         return;
     }
     char buf[256];
     std::memset(buf, 0, sizeof(buf));
     FormatGroupUnitLabel(buf, cap, id, leader, showU8 != 0);
-    out.Bytes("label", buf, std::strlen(buf));
+    out.Text("label", std::string_view(buf, std::strlen(buf)));
 }
 
 void RunPlayerAckResponseMeta(Cursor& cur, Oracle::Dump& out)

@@ -314,6 +314,7 @@ pub unsafe extern "C" fn prs_parachute_body_friction(speed: *const f32, open: f3
     // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
     let s = unsafe { *(speed as *const [f32; 3]) };
     let res = entities::parachute_body_friction(s, open);
+    // SAFETY: caller promises `out` holds 3 writable floats.
     unsafe { (out as *mut [f32; 3]).write(res) };
 }
 
@@ -327,6 +328,7 @@ pub unsafe extern "C" fn prs_seagull_body_friction(o_speed: *const f32, out: *mu
     // SAFETY: caller promises `o_speed` holds 3 readable floats and `out` holds 3 writable floats.
     let s = unsafe { *(o_speed as *const [f32; 3]) };
     let res = entities::seagull_body_friction(s);
+    // SAFETY: caller promises `out` holds 3 writable floats.
     unsafe { (out as *mut [f32; 3]).write(res) };
 }
 
@@ -345,5 +347,6 @@ pub unsafe extern "C" fn prs_seagull_wing_up_force(
     // SAFETY: caller promises `o_speed` holds 3 readable floats and `out` holds 3 writable floats.
     let s = unsafe { *(o_speed as *const [f32; 3]) };
     let res = entities::seagull_wing_up_force(s, coef, wing_dive);
+    // SAFETY: caller promises `out` holds 3 writable floats.
     unsafe { (out as *mut [f32; 3]).write(res) };
 }

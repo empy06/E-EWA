@@ -94,10 +94,9 @@ void CollectNetTransportChannelMetrics(ChannelT* channel, NetworkTransportMetric
     metrics.ackWaitCount = stat.revisitedNo;
 
 #if POSEIDON_USE_RUST
-    const PoseidonNetChannelMetricsConverted converted =
-        prs_net_convert_channel_metrics(latencyAverage, latencyActual, latencyMinimum, enhanced.growMode,
-                                        enhanced.growModePing, enhanced.growModeLost, stat.revisitedAveAge,
-                                        stat.revisitedMaxAge);
+    const PoseidonNetChannelMetricsConverted converted = prs_net_convert_channel_metrics(
+        latencyAverage, latencyActual, latencyMinimum, enhanced.growMode, enhanced.growModePing, enhanced.growModeLost,
+        stat.revisitedAveAge, stat.revisitedMaxAge);
     metrics.latencyAverageMs = converted.latency_avg_ms;
     metrics.latencyActualMs = converted.latency_act_ms;
     metrics.latencyMinimumMs = converted.latency_min_ms;

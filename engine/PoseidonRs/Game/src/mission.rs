@@ -1618,7 +1618,9 @@ mod tests {
         // NaN in corner 0 passes through all comparisons and is not rejected.
         let nan0 = [[f32::NAN, f32::NAN], [20.0, 40.0], [25.0, 35.0], [30.0, 45.0]];
         let res = oper_field_rasterize_bounds(nan0, 1, 2, range).unwrap();
-        assert!(res.x_min.is_nan() && res.x_max.is_nan() && res.z_min.is_nan() && res.z_max.is_nan());
+        assert!(
+            res.x_min.is_nan() && res.x_max.is_nan() && res.z_min.is_nan() && res.z_max.is_nan()
+        );
         assert_eq!(res.jz_min, 0);
     }
 }

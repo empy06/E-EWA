@@ -191,7 +191,7 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
             for i in 0..n {
                 let (Some(g), Some(t)) = (cur.read_i32(), cur.read_i32()) else { return };
                 let res = ai::ai_target_fading_position_accuracy(g, t);
-                out.text(&format!("c{i}.v"), &canon_f32_hex(res));
+                out.text(&format!("c{i}.v"), canon_f32_hex(res).as_bytes());
             }
         }
         1 => {
@@ -206,7 +206,7 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                     return;
                 };
                 let res = ai::ai_target_fading_accuracy(g, t, acc);
-                out.text(&format!("c{i}.v"), &canon_f32_hex(res));
+                out.text(&format!("c{i}.v"), canon_f32_hex(res).as_bytes());
             }
         }
         2 => {
@@ -228,10 +228,10 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 match mission::oper_field_rasterize_bounds(corners, fx, fz, r) {
                     Some(b) => {
                         out.int(&format!("c{i}.ok"), 1);
-                        out.text(&format!("c{i}.xmin"), &canon_f32_hex(b.x_min));
-                        out.text(&format!("c{i}.xmax"), &canon_f32_hex(b.x_max));
-                        out.text(&format!("c{i}.zmin"), &canon_f32_hex(b.z_min));
-                        out.text(&format!("c{i}.zmax"), &canon_f32_hex(b.z_max));
+                        out.text(&format!("c{i}.xmin"), canon_f32_hex(b.x_min).as_bytes());
+                        out.text(&format!("c{i}.xmax"), canon_f32_hex(b.x_max).as_bytes());
+                        out.text(&format!("c{i}.zmin"), canon_f32_hex(b.z_min).as_bytes());
+                        out.text(&format!("c{i}.zmax"), canon_f32_hex(b.z_max).as_bytes());
                         out.int(&format!("c{i}.jz"), b.jz_min as i64);
                     }
                     None => out.int(&format!("c{i}.ok"), 0),
