@@ -243,10 +243,11 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                     return;
                 }
                 let Some(bits) = cur.read_bytes(len as usize) else { return };
+                let clamped_bits = &bits[..bits.len().min(32)];
                 let joined = if count <= 0 {
                     String::new()
                 } else {
-                    ai::join_unit_numbers(bits, count as usize)
+                    ai::join_unit_numbers(clamped_bits, count as usize)
                 };
                 out.text(&format!("u{i}"), joined.as_bytes());
             }
