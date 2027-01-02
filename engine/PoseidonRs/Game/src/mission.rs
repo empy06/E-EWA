@@ -390,6 +390,63 @@ pub fn get_mission_template_root(multiplayer: bool) -> &'static [u8] {
     }
 }
 
+/// Byte-offset spans produced by [`describe_mission_file_spans`].
+///
+/// Offsets refer to the input slice after replacing `\` with `/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MissionSelectionSpans {
+    pub parent_dir: (usize, usize),
+    pub mission_name: (usize, usize),
+    pub world_name: (usize, usize),
+}
+
+/// Owned result of [`describe_mission_file`], mirroring `MissionPathLoader::Selection`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissionSelection {
+    pub mission_file_path: String,
+    pub mission_parent_directory: String,
+    pub mission_name: String,
+    pub world_name: String,
+}
+
+/// Byte-level core of `MissionPathLoader::Loader::DescribeMissionFile` in
+/// `engine/Poseidon/Game/Mission/MissionPathLoader.hpp`.
+pub fn describe_mission_file_spans(path: &[u8]) -> Option<MissionSelectionSpans> {
+    let mission_file_slash = path.iter().rposition(|&b| b == b'/' || b == b'\\')?;
+    if !path[mission_file_slash + 1..].eq_ignore_ascii_case(b"mission.sqm") {
+        return None;
+    }
+    let mission_directory = &path[..mission_file_slash];
+    let mission_directory_slash = mission_directory.iter().rposition(|&b| b == b'/' || b == b'\\');
+    let (folder_start, parent_dir) = match mission_directory_slash {
+        Some(idx) => (idx + 1, (0, idx + 1)),
+        None => (0, (0, 0)),
+    };
+    let folder = &mission_directory[folder_start..];
+    let dot = folder.iter().rposition(|&b| b == b'.')?;
+    if dot == 0 || dot + 1 >= folder.len() {
+        return None;
+    }
+    Some(MissionSelectionSpans {
+        parent_dir,
+        mission_name: (folder_start, folder_start + dot),
+        world_name: (folder_start + dot + 1, mission_file_slash),
+    })
+}
+
+/// Matches `MissionPathLoader::Loader::DescribeMissionFile` in
+/// `engine/Poseidon/Game/Mission/MissionPathLoader.hpp`.
+pub fn describe_mission_file(path: &str) -> Option<MissionSelection> {
+    let spans = describe_mission_file_spans(path.as_bytes())?;
+    let normalized = path.replace('\\', "/");
+    Some(MissionSelection {
+        mission_parent_directory: normalized[spans.parent_dir.0..spans.parent_dir.1].to_owned(),
+        mission_name: normalized[spans.mission_name.0..spans.mission_name.1].to_owned(),
+        world_name: normalized[spans.world_name.0..spans.world_name.1].to_owned(),
+        mission_file_path: normalized,
+    })
+}
+
 /// Matches `GetMissionTemplateBasePath(bool multiplayer, RString templ, RString world)` in
 /// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp`.
 pub fn get_mission_template_base_path(multiplayer: bool, templ: &[u8], world: &[u8]) -> Vec<u8> {
@@ -624,5 +681,58 @@ mod tests {
         assert_eq!(get_mission_template_root(false), b"SPTemplates");
         assert_eq!(get_mission_template_base_path(true, b"coop", b"eden"), b"Templates\\coop.eden");
         assert_eq!(get_mission_template_base_path(false, b"", b"abel"), b"SPTemplates\\.abel");
+    }
+
+    #[test]
+    fn describe_mission_file_cases() {
+        // Basic forward slash and backslash normalization.
+        assert_eq!(
+            describe_mission_file("C:\\Missions\\MyMission.Eden\\mission.sqm"),
+            Some(MissionSelection {
+                mission_file_path: "C:/Missions/MyMission.Eden/mission.sqm".to_owned(),
+                mission_parent_directory: "C:/Missions/".to_owned(),
+                mission_name: "MyMission".to_owned(),
+                world_name: "Eden".to_owned(),
+            })
+        );
+        // Mixed-case filename.
+        assert_eq!(
+            describe_mission_file("/tmp/demo.noe/MiSsIoN.sQm"),
+            Some(MissionSelection {
+                mission_file_path: "/tmp/demo.noe/MiSsIoN.sQm".to_owned(),
+                mission_parent_directory: "/tmp/".to_owned(),
+                mission_name: "demo".to_owned(),
+                world_name: "noe".to_owned(),
+            })
+        );
+        // No parent directory slash.
+        assert_eq!(
+            describe_mission_file("coop.malden\\MISSION.SQM"),
+            Some(MissionSelection {
+                mission_file_path: "coop.malden/MISSION.SQM".to_owned(),
+                mission_parent_directory: String::new(),
+                mission_name: "coop".to_owned(),
+                world_name: "malden".to_owned(),
+            })
+        );
+        // Multi-dot folder name splits at last dot.
+        assert_eq!(
+            describe_mission_file("a/b.v1.2.abel/mission.sqm"),
+            Some(MissionSelection {
+                mission_file_path: "a/b.v1.2.abel/mission.sqm".to_owned(),
+                mission_parent_directory: "a/".to_owned(),
+                mission_name: "b.v1.2".to_owned(),
+                world_name: "abel".to_owned(),
+            })
+        );
+        // Invalid cases.
+        assert_eq!(describe_mission_file(""), None);
+        assert_eq!(describe_mission_file("mission.sqm"), None);
+        assert_eq!(describe_mission_file("folder.eden/other.sqm"), None);
+        assert_eq!(describe_mission_file("dir/nodot/mission.sqm"), None);
+        assert_eq!(describe_mission_file("dir/.eden/mission.sqm"), None);
+        assert_eq!(describe_mission_file("dir/name./mission.sqm"), None);
+        assert_eq!(describe_mission_file("dir/./mission.sqm"), None);
+        assert_eq!(describe_mission_file("/mission.sqm"), None);
     }
 }

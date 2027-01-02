@@ -404,3 +404,42 @@ pub unsafe extern "C" fn prs_mission_template_base_path(
     }
     path.len()
 }
+
+/// Byte-offset spans produced by [`prs_describe_mission_file`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrsMissionSelectionSpans {
+    pub parent_dir: PrsByteSpan,
+    pub mission_name: PrsByteSpan,
+    pub world_name: PrsByteSpan,
+}
+
+/// Matches `MissionPathLoader::Loader::DescribeMissionFile`, writing byte spans into `out`.
+///
+/// # Safety
+/// `path` must be readable for `len` bytes when `len > 0`; `out` must be valid and writable
+/// when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn prs_describe_mission_file(
+    path: *const u8,
+    len: usize,
+    out: *mut PrsMissionSelectionSpans,
+) -> bool {
+    if len == 0 || path.is_null() || out.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `path` holds `len` readable bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(path, len) };
+    let Some(spans) = mission::describe_mission_file_spans(bytes) else {
+        return false;
+    };
+    // SAFETY: caller promises `out` is valid and writable.
+    unsafe {
+        out.write(PrsMissionSelectionSpans {
+            parent_dir: PrsByteSpan { start: spans.parent_dir.0, end: spans.parent_dir.1 },
+            mission_name: PrsByteSpan { start: spans.mission_name.0, end: spans.mission_name.1 },
+            world_name: PrsByteSpan { start: spans.world_name.0, end: spans.world_name.1 },
+        });
+    }
+    true
+}

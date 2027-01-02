@@ -28,8 +28,7 @@ extern "C"
 
     float prs_oper_heuristic(float dx, float dz);
     int32_t prs_calc_direction(const float dir[3]);
-    float prs_aso_heuristic(int32_t xs, int32_t zs, int32_t dir, int32_t xe, int32_t ze, float coef,
-                            float turn_cost_1);
+    float prs_aso_heuristic(int32_t xs, int32_t zs, int32_t dir, int32_t xe, int32_t ze, float coef, float turn_cost_1);
 
     void prs_title_effect_timed_init(PrsTitleEffectTimed* out);
     void prs_title_effect_timed_set_times(PrsTitleEffectTimed* eff, float fade_in, float live, float fade_out);
@@ -70,6 +69,15 @@ extern "C"
     const char* prs_mission_template_root(bool multiplayer);
     size_t prs_mission_template_base_path(bool multiplayer, const uint8_t* templ, size_t templ_len,
                                           const uint8_t* world, size_t world_len, uint8_t* out_buf, size_t out_cap);
+
+    typedef struct PrsMissionSelectionSpans
+    {
+        PrsByteSpan parent_dir;
+        PrsByteSpan mission_name;
+        PrsByteSpan world_name;
+    } PrsMissionSelectionSpans;
+
+    bool prs_describe_mission_file(const uint8_t* path, size_t len, PrsMissionSelectionSpans* out);
 
 #ifdef __cplusplus
 } // extern "C"

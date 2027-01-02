@@ -29,6 +29,28 @@ extern "C"
 
     int32_t prs_ai_campaign_score_points(float score, float min_score, float avg_score, float max_score);
 
+    typedef struct PrsLicensePlateTextTuning
+    {
+        float width_scale;
+        float horizontal_offset;
+        float vertical_offset;
+        float surface_offset;
+        float softness;
+    } PrsLicensePlateTextTuning;
+
+    typedef struct PrsLicensePlateTextFrame
+    {
+        float origin[3];
+        float up[3];
+        float right[3];
+    } PrsLicensePlateTextFrame;
+
+    void prs_build_license_plate_text_frame(const float center[3], const float normal[3], const float model_up[3],
+                                            float size, const PrsLicensePlateTextTuning* tuning,
+                                            PrsLicensePlateTextFrame* out);
+
+    size_t prs_join_unit_numbers(const uint8_t* bits, size_t count, uint8_t* out_buf, size_t out_cap);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
