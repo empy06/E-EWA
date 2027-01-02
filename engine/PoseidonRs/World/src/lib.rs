@@ -7,3 +7,4 @@ pub mod detection;
 pub mod scene;
 pub mod sim;
 pub mod terrain;
+pub mod weapons;

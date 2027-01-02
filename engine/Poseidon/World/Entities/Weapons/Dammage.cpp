@@ -29,6 +29,9 @@
 
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/Game/OperMap.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldWeapons.h>
+#endif
 
 namespace Poseidon
 {
@@ -93,9 +96,14 @@ void DammageRegions::SetTotalDammage(float val)
 
 float DammageRegions::Repair(float ammount)
 {
+#if POSEIDON_USE_RUST
+    _totalDammage = prs_damage_regions_repair(_totalDammage, ammount);
+    return _totalDammage;
+#else
     _totalDammage -= ammount;
     saturate(_totalDammage, 0, 1);
     return _totalDammage;
+#endif
 }
 
 bool DammageRegions::MustBeSaved() const
@@ -105,6 +113,9 @@ bool DammageRegions::MustBeSaved() const
 
 inline float CalcDammage(float distance2, float valRange2)
 {
+#if POSEIDON_USE_RUST
+    return prs_calc_damage(distance2, valRange2);
+#else
     if (distance2 <= valRange2)
     {
         return 1;
@@ -113,6 +124,7 @@ inline float CalcDammage(float distance2, float valRange2)
     {
         return Square(valRange2) / Square(distance2);
     }
+#endif
 }
 
 void Object::IndirectDammage(Shot* shot, EntityAI* owner, Vector3Par pos, float val, float valRange)
@@ -170,7 +182,11 @@ void Object::DirectDammage(Shot* shot, EntityAI* owner, Vector3Par pos, float va
 
     Matrix4Val invTransform = WorldInvTransform();
     Vector3Val center = invTransform.FastTransform(pos);
+#if POSEIDON_USE_RUST
+    float valRange = prs_calc_direct_damage_range(val);
+#else
     float valRange = sqrt(val) * 0.27;
+#endif
     val *= GetInvArmor();
 #if DAMMAGE_DIAGS
     LOG_DEBUG(Physics, "Direct dammage {} armor {:.1f}: {:.3f}:({:.1f})", _shape->Name(), GetArmor(), val, valRange);
@@ -303,6 +319,17 @@ void Object::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRang
     bool oldDestroyed = IsDammageDestroyed();
     if (valRange <= 0)
     {
+#if POSEIDON_USE_RUST
+        if (valRange == 0)
+        {
+            Fail("Obsolete direct dammage value");
+        }
+        float avgDammage = prs_calc_direct_avg_damage(val, valRange, objRadius);
+        if (avgDammage > 0.0f)
+        {
+            SetTotalDammage(GetTotalDammage() + avgDammage);
+        }
+#else
         if (valRange == 0)
         {
             Fail("Obsolete direct dammage value");
@@ -322,9 +349,17 @@ void Object::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRang
         {
             SetTotalDammage(GetTotalDammage() + avgDammage);
         }
+#endif
     }
     else
     {
+#if POSEIDON_USE_RUST
+        float avgDammage = prs_calc_indirect_avg_damage(val, valRange, objRadius, dist2ToCenter);
+        if (avgDammage > 0.0f)
+        {
+            SetTotalDammage(GetTotalDammage() + avgDammage);
+        }
+#else
         float distToCenter = sqrt(dist2ToCenter);
         float minDist = floatMax(distToCenter - objRadius, 0);
         float valRange2 = Square(valRange);
@@ -354,6 +389,7 @@ void Object::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRang
                 SetTotalDammage(GetTotalDammage() + avgDammage);
             }
         }
+#endif
     }
 
 #if DAMMAGE_DIAGS
