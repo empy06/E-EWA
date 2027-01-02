@@ -6,6 +6,7 @@ use crate::dump::Dump;
 
 mod addon_fs;
 mod ai_game_r6;
+mod ai_game_r7;
 mod ai_leaf;
 mod archive;
 mod audio;
@@ -135,6 +136,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         entities_leaf::OPS,
         ai_leaf::OPS,
         ai_game_r6::OPS,
+        ai_game_r7::OPS,
         game_leaf::OPS,
         game_r5::OPS,
         ui_leaf::OPS,

@@ -55,6 +55,9 @@
 #include <Poseidon/Foundation/Types/Memtype.h>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameAi.h>
+#endif
 
 using namespace Poseidon;
 extern SRef<EntityAI> GDummyVehicle;
@@ -110,7 +113,14 @@ union AITimeRelative
   public:
     AITimeRelative() : _mantisa(0), _exponent(0), _owner(0x3f) {}
     explicit AITimeRelative(AITime time, int owner = 0);
-    operator AITime() const { return _mantisa << (_exponent * 4); }
+    operator AITime() const
+    {
+#if POSEIDON_USE_RUST
+        return prs_ai_time_relative_decode(_packed);
+#else
+        return _mantisa << (_exponent * 4);
+#endif
+    }
 
     int GetOwner() const { return _owner; }
     void SetOwner(int owner) { _owner = owner; }
@@ -118,6 +128,9 @@ union AITimeRelative
 
 AITimeRelative::AITimeRelative(AITime delta, int owner)
 {
+#if POSEIDON_USE_RUST
+    _packed = prs_ai_time_relative_encode(delta, owner);
+#else
     _owner = owner;
     // delta can be up to 25 bits (secPerYear<2^25)
     bool negative = delta < 0;
@@ -138,6 +151,7 @@ AITimeRelative::AITimeRelative(AITime delta, int owner)
     }
     _exponent = exponent;
     _mantisa = delta;
+#endif
 }
 
 // Lazy initialization to avoid Static Initialization Order Fiasco (SIOF)
@@ -190,6 +204,9 @@ AITime AI::GetActualTime()
 
 float AI::ExpForRank(Rank rank, bool ingame)
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_exp_for_rank(static_cast<int32_t>(rank), ingame, ExperienceTable.Data(), ExperienceTable.Size());
+#else
     if (rank < RankPrivate)
     {
         return 0;
@@ -206,10 +223,14 @@ float AI::ExpForRank(Rank rank, bool ingame)
     }
 
     return ExperienceTable[rank];
+#endif
 }
 
 Rank AI::RankFromExp(float exp, bool ingame)
 {
+#if POSEIDON_USE_RUST
+    return static_cast<Rank>(prs_ai_rank_from_exp(exp, ingame, ExperienceTable.Data(), ExperienceTable.Size()));
+#else
     int i;
     for (i = RankPrivate + 1; i <= RankColonel; i++)
     {
@@ -219,6 +240,7 @@ Rank AI::RankFromExp(float exp, bool ingame)
         }
     }
     return RankColonel;
+#endif
 }
 
 namespace Poseidon
@@ -247,6 +269,13 @@ float ExperienceMissionFailed;
 
 float Poseidon::ExperienceForDestroyedCost(float cost)
 {
+#if POSEIDON_USE_RUST
+    static_assert(sizeof(ExperienceDestroyInfo) == sizeof(PrsExperienceDestroyInfo),
+                  "ExperienceDestroyInfo layout mismatch");
+    return prs_experience_for_destroyed_cost(
+        cost, reinterpret_cast<const PrsExperienceDestroyInfo*>(ExperienceDestroyTable.Data()),
+        ExperienceDestroyTable.Size());
+#else
     int n = ExperienceDestroyTable.Size();
     if (n <= 0)
     {
@@ -268,6 +297,7 @@ float Poseidon::ExperienceForDestroyedCost(float cost)
         }
     }
     return ExperienceDestroyTable[n - 1].exp;
+#endif
 }
 
 void AI::InitTables()

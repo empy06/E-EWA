@@ -443,3 +443,21 @@ pub unsafe extern "C" fn prs_describe_mission_file(
     }
     true
 }
+
+/// Matches `VoNChatChannelToChatChannel(int channel)` in `engine/Poseidon/Game/Chat.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_von_chat_channel_to_chat_channel(channel: i32) -> i32 {
+    mission::von_chat_channel_to_chat_channel(channel)
+}
+
+/// Matches the index update in `ChatList::BrowseUp()`.
+#[no_mangle]
+pub extern "C" fn prs_chat_browse_up(offset: i32, size: i32) -> i32 {
+    mission::chat_browse_up(offset, size)
+}
+
+/// Matches the index update in `ChatList::BrowseDown()`.
+#[no_mangle]
+pub extern "C" fn prs_chat_browse_down(offset: i32) -> i32 {
+    mission::chat_browse_down(offset)
+}

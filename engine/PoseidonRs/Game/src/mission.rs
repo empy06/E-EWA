@@ -460,6 +460,43 @@ pub fn get_mission_template_base_path(multiplayer: bool, templ: &[u8], world: &[
     out
 }
 
+/// Matches `VoNChatChannelToChatChannel(int channel)` in `engine/Poseidon/Game/Chat.cpp`.
+///
+/// In C++, `channel` is cast to `VoNChatChannel` (underlying type `uint8_t`), so values
+/// wrap modulo 256 before matching:
+/// - `0` (`Direct`) -> `4` (`CCDirect`)
+/// - `1` (`Vehicle`) -> `3` (`CCVehicle`)
+/// - `2` (`Group`) -> `2` (`CCGroup`)
+/// - `3` (`Side`) -> `1` (`CCSide`)
+/// - `4` (`Global`) or other -> `0` (`CCGlobal`)
+pub fn von_chat_channel_to_chat_channel(channel: i32) -> i32 {
+    match channel as u8 {
+        0 => 4,
+        1 => 3,
+        2 => 2,
+        3 => 1,
+        _ => 0,
+    }
+}
+
+/// Matches the index update in `ChatList::BrowseUp()` (`engine/Poseidon/Game/Chat.cpp`).
+pub fn chat_browse_up(offset: i32, size: i32) -> i32 {
+    if offset < size.wrapping_sub(1) {
+        offset.wrapping_add(1)
+    } else {
+        offset
+    }
+}
+
+/// Matches the index update in `ChatList::BrowseDown()` (`engine/Poseidon/Game/Chat.cpp`).
+pub fn chat_browse_down(offset: i32) -> i32 {
+    if offset > 0 {
+        offset.wrapping_sub(1)
+    } else {
+        offset
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -734,5 +771,33 @@ mod tests {
         assert_eq!(describe_mission_file("dir/name./mission.sqm"), None);
         assert_eq!(describe_mission_file("dir/./mission.sqm"), None);
         assert_eq!(describe_mission_file("/mission.sqm"), None);
+    }
+
+    #[test]
+    fn chat_helpers_cases() {
+        assert_eq!(von_chat_channel_to_chat_channel(0), 4);
+        assert_eq!(von_chat_channel_to_chat_channel(1), 3);
+        assert_eq!(von_chat_channel_to_chat_channel(2), 2);
+        assert_eq!(von_chat_channel_to_chat_channel(3), 1);
+        assert_eq!(von_chat_channel_to_chat_channel(4), 0);
+        assert_eq!(von_chat_channel_to_chat_channel(5), 0);
+        assert_eq!(von_chat_channel_to_chat_channel(-1), 0);
+        // uint8_t wraparound: 256 -> 0 (Direct -> CCDirect)
+        assert_eq!(von_chat_channel_to_chat_channel(256), 4);
+        assert_eq!(von_chat_channel_to_chat_channel(259), 1);
+
+        assert_eq!(chat_browse_up(-1, 0), -1);
+        assert_eq!(chat_browse_up(-1, 1), 0);
+        assert_eq!(chat_browse_up(0, 1), 0);
+        assert_eq!(chat_browse_up(0, 5), 1);
+        assert_eq!(chat_browse_up(3, 5), 4);
+        assert_eq!(chat_browse_up(4, 5), 4);
+        assert_eq!(chat_browse_up(10, 5), 10);
+
+        assert_eq!(chat_browse_down(-1), -1);
+        assert_eq!(chat_browse_down(0), 0);
+        assert_eq!(chat_browse_down(1), 0);
+        assert_eq!(chat_browse_down(4), 3);
+        assert_eq!(chat_browse_down(i32::MIN), i32::MIN);
     }
 }
