@@ -20,6 +20,11 @@
 #include <windows.h>
 #endif
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/AddonFs.h>
+#include <cstring>
+#endif
+
 extern Poseidon::ParamFile Pars;
 
 #include <Poseidon/Core/Version.hpp>
@@ -64,18 +69,54 @@ bool ResolveAddonFile(RStringB dir, const char* name, RString& resolvedPath)
 
 void AddonSystem::RegisterAddon(RString name, RString prefix)
 {
+#if POSEIDON_USE_RUST
+    const char* namePtr = name.Data();
+    const char* prefixPtr = prefix.Data();
+    prs_addon_registry_register(reinterpret_cast<const uint8_t*>(namePtr), namePtr ? strlen(namePtr) : 0,
+                                reinterpret_cast<const uint8_t*>(prefixPtr), prefixPtr ? strlen(prefixPtr) : 0);
     s_addonRegistry.Add(AddonInfo(name, prefix));
+#else
+    s_addonRegistry.Add(AddonInfo(name, prefix));
+#endif
 }
 
 const AddonInfo* AddonSystem::FindAddonInfo(RString name)
 {
+#if POSEIDON_USE_RUST
+    struct FoundCtx
+    {
+        RString name;
+        RString prefix;
+    } ctx;
+    const auto onFound = [](void* context, const uint8_t* n, size_t nLen, const uint8_t* p, size_t pLen)
+    {
+        auto* out = static_cast<FoundCtx*>(context);
+        out->name = RString(reinterpret_cast<const char*>(n), static_cast<int>(nLen));
+        out->prefix = RString(reinterpret_cast<const char*>(p), static_cast<int>(pLen));
+    };
+    const char* namePtr = name.Data();
+    if (!prs_addon_registry_find(reinterpret_cast<const uint8_t*>(namePtr), namePtr ? strlen(namePtr) : 0, onFound,
+                                 &ctx))
+    {
+        return nullptr;
+    }
+    thread_local AddonInfo s_foundInfo;
+    s_foundInfo = AddonInfo(ctx.name, ctx.prefix);
+    return &s_foundInfo;
+#else
     const AddonInfo& info = s_addonRegistry[name];
     return s_addonRegistry.IsNull(info) ? nullptr : &info;
+#endif
 }
 
 void AddonSystem::ClearRegistry()
 {
+#if POSEIDON_USE_RUST
+    prs_addon_registry_clear();
     s_addonRegistry.Clear();
+#else
+    s_addonRegistry.Clear();
+#endif
 }
 
 void AddonSystem::LoadAddon(const char* addon)

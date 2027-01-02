@@ -1753,6 +1753,7 @@ dependencies = [
  "poseidon-net",
  "poseidon-render",
  "poseidon-script",
+ "poseidon-world",
  "tempfile",
 ]
 
@@ -1766,6 +1767,7 @@ dependencies = [
  "poseidon-input",
  "poseidon-net",
  "poseidon-render",
+ "poseidon-world",
 ]
 
 [[package]]
@@ -1806,6 +1808,13 @@ dependencies = [
  "poseidon-core",
  "poseidon-formats",
  "stacker",
+]
+
+[[package]]
+name = "poseidon-world"
+version = "0.1.0"
+dependencies = [
+ "poseidon-core",
 ]
 
 [[package]]

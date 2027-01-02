@@ -17,6 +17,10 @@
 #include <Poseidon/Foundation/Types/Memtype.h>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/AddonFs.h>
+#endif
+
 #define SOLDIER_LOCK_MASK 0x0f
 #define VEHICLE_LOCK_MASK 0xf0
 
@@ -49,13 +53,20 @@ LockField::~LockField()
 bool LockField::IsLocked(int x, int z, bool soldier)
 {
     PoseidonAssert(x >= 0 && x < OperItemRange && z >= 0 && z < OperItemRange);
+#if POSEIDON_USE_RUST
+    return prs_lock_field_is_locked(_locks[z][x], soldier);
+#else
     return soldier ? (_locks[z][x] & VEHICLE_LOCK_MASK) > 0 : // soldier - soldier lock disabled
                _locks[z][x] > 0;
+#endif
 }
 
 void LockField::Lock(int x, int z, bool soldier, bool lock)
 {
     PoseidonAssert(x >= 0 && x < OperItemRange && z >= 0 && z < OperItemRange);
+#if POSEIDON_USE_RUST
+    _locks[z][x] = prs_lock_field_lock(_locks[z][x], soldier, lock);
+#else
     if (soldier)
     {
         if (lock)
@@ -90,6 +101,7 @@ void LockField::Lock(int x, int z, bool soldier, bool lock)
             }
         }
     }
+#endif
 }
 
 class LockCache : public ILockCache

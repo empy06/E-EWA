@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::dump::Dump;
 
+mod addon_fs;
 mod archive;
 mod audio;
 mod codepage;
@@ -103,6 +104,7 @@ const FORMATS: &[Op] = &[
     script::LOAD,
     random::RANDOM,
     terrain_occlusion::TERRAIN_OCCLUSION,
+    addon_fs::ADDON_FS,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Op> {

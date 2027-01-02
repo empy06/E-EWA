@@ -15,6 +15,7 @@ pub mod input;
 pub mod net;
 pub mod render;
 
+mod addon_fs;
 mod fs;
 mod lzss;
 mod p3d;
@@ -31,6 +32,7 @@ mod world_sim;
 mod world_terrain;
 mod wrp;
 
+pub use addon_fs::*;
 pub use fs::*;
 pub use lzss::*;
 pub use p3d::*;
