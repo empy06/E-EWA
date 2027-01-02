@@ -8,9 +8,11 @@ use poseidon_ui::{
     can_row_invoke_action, can_row_open_binding, can_row_receive_focus, center_ratio_rect,
     compute_wrap_breaks, derive_graphics_preset_from_tiers, derive_view_distances, effective_view,
     format_cell, format_marquee, format_truncated, graphics_fps_cap_for_refresh_rate,
-    infer_preset_from_settings, is_gamepad_code, is_wrap_whitespace, lateral_pillarbox_width,
-    logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom, migrate_graphics_config,
-    migrate_mouse_sensitivity, normalize_audio_volumes, normalize_gamepad_config,
+    infer_preset_from_settings, is_display_windowed_size, is_gamepad_code, is_wrap_whitespace,
+    lateral_pillarbox_width, logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom,
+    migrate_graphics_config, migrate_legacy_display_style, migrate_mouse_sensitivity,
+    normalize_audio_volumes, normalize_display_monitor_and_mode,
+    normalize_display_refresh_and_aspect, normalize_display_resolution, normalize_gamepad_config,
     normalize_graphics_config, normalize_mouse_config, parse_rect_kind,
     pick_graphics_preset_from_ram, progress_fill_rect, progress_percent, ratio_for_clamp,
     ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy, resolve_rect,
@@ -896,4 +898,114 @@ pub unsafe extern "C" fn prs_ui_graphics_normalize(cfg: *mut GraphicsConfigField
     }
     // SAFETY: caller promises `cfg` is valid for read/write.
     unsafe { normalize_graphics_config(&mut *cfg) }
+}
+
+// --- DisplayConfig ---
+
+#[no_mangle]
+pub extern "C" fn prs_ui_display_migrate_legacy_style(
+    has_legacy_aspect_policy: bool,
+    legacy_preset: i32,
+) -> i32 {
+    migrate_legacy_display_style(has_legacy_aspect_policy, legacy_preset)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_display_is_windowed_size(w: i32, h: i32) -> bool {
+    is_display_windowed_size(w, h)
+}
+
+/// # Safety
+/// `monitor` and `window_mode` must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_display_normalize_monitor_and_mode(
+    monitor: *mut i32,
+    monitor_count: i32,
+    window_mode: *mut i32,
+) -> bool {
+    if monitor.is_null() || window_mode.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises both pointers are valid for read/write.
+    let (m, wm, changed) =
+        unsafe { normalize_display_monitor_and_mode(*monitor, monitor_count, *window_mode) };
+    // SAFETY: caller promises both pointers are valid for write.
+    unsafe {
+        *monitor = m;
+        *window_mode = wm;
+    }
+    changed
+}
+
+/// # Safety
+/// `res_w` and `res_h` must be valid for read/write (or null).
+/// `widths` and `heights` must be readable for `count` elements when `count > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_display_normalize_resolution(
+    window_mode: i32,
+    res_w: *mut i32,
+    res_h: *mut i32,
+    widths: *const i32,
+    heights: *const i32,
+    count: usize,
+) -> bool {
+    if res_w.is_null() || res_h.is_null() {
+        return false;
+    }
+    let listed: Vec<(i32, i32)> = if widths.is_null() || heights.is_null() || count == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: caller promises both arrays hold `count` readable elements.
+        let ws = unsafe { std::slice::from_raw_parts(widths, count) };
+        // SAFETY: caller promises both arrays hold `count` readable elements.
+        let hs = unsafe { std::slice::from_raw_parts(heights, count) };
+        ws.iter().copied().zip(hs.iter().copied()).collect()
+    };
+    // SAFETY: caller promises `res_w` and `res_h` are valid for read/write.
+    let (w, h, changed) =
+        unsafe { normalize_display_resolution(window_mode, *res_w, *res_h, &listed) };
+    // SAFETY: caller promises `res_w` and `res_h` are valid for write.
+    unsafe {
+        *res_w = w;
+        *res_h = h;
+    }
+    changed
+}
+
+/// # Safety
+/// `refresh_rate`, `display_style`, and `ultrawide_clamp` must be valid for read/write (or null).
+/// `rates` must be readable for `rate_count` elements when `rate_count > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_display_normalize_refresh_and_aspect(
+    refresh_rate: *mut i32,
+    rates: *const i32,
+    rate_count: usize,
+    display_style: *mut i32,
+    ultrawide_clamp: *mut i32,
+) -> bool {
+    if refresh_rate.is_null() || display_style.is_null() || ultrawide_clamp.is_null() {
+        return false;
+    }
+    let listed: &[i32] = if rates.is_null() || rate_count == 0 {
+        &[]
+    } else {
+        // SAFETY: caller promises `rates` holds `rate_count` readable elements.
+        unsafe { std::slice::from_raw_parts(rates, rate_count) }
+    };
+    // SAFETY: caller promises all three scalar pointers are valid for read/write.
+    let (rr, ds, uw, changed) = unsafe {
+        normalize_display_refresh_and_aspect(
+            *refresh_rate,
+            listed,
+            *display_style,
+            *ultrawide_clamp,
+        )
+    };
+    // SAFETY: caller promises all three scalar pointers are valid for write.
+    unsafe {
+        *refresh_rate = rr;
+        *display_style = ds;
+        *ultrawide_clamp = uw;
+    }
+    changed
 }

@@ -822,3 +822,151 @@ pub extern "C" fn poseidon_net_world_compute_enum_ping_ms(
 ) -> u32 {
     world::compute_net_transport_enum_ping_ms(receive_time, request_time)
 }
+
+// --- NetTransportPlayerHandshake ---
+
+/// # Safety
+/// `out_bytes` must be writable for at least `ACK_PLAYER_PACKET_SIZE` (12) bytes (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_ack_player_packet(
+    result: i32,
+    player_no: i32,
+    out_bytes: *mut u8,
+) {
+    if out_bytes.is_null() {
+        return;
+    }
+    let pkt = world::build_ack_player_packet(result, player_no);
+    // SAFETY: caller promises `out_bytes` holds at least 12 writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(pkt.as_ptr(), out_bytes, pkt.len());
+    }
+}
+
+/// # Safety
+/// `out_bytes` must be writable for at least `RECONNECT_PLAYER_PACKET_SIZE` (8) bytes (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_reconnect_player_packet(
+    player_no: i32,
+    out_bytes: *mut u8,
+) {
+    if out_bytes.is_null() {
+        return;
+    }
+    let pkt = world::build_reconnect_player_packet(player_no);
+    // SAFETY: caller promises `out_bytes` holds at least 8 writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(pkt.as_ptr(), out_bytes, pkt.len());
+    }
+}
+
+/// # Safety
+/// Input string pointers must be valid NUL-terminated C strings (or null).
+/// `out_bytes` must be writable for at least `CREATE_PLAYER_PACKET_SIZE` (206) bytes (or null).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn poseidon_net_world_build_create_player_packet(
+    magic_application: i32,
+    player_name: *const c_char,
+    password: *const c_char,
+    src_mod: *const c_char,
+    src_version_tag: *const c_char,
+    version_actual: i32,
+    version_required: i32,
+    bot_client: bool,
+    unique_id: i32,
+    out_bytes: *mut u8,
+) {
+    if out_bytes.is_null() {
+        return;
+    }
+    let cstr = |p: *const c_char| -> &[u8] {
+        if p.is_null() {
+            &[]
+        } else {
+            // SAFETY: caller promises non-null pointers are NUL-terminated.
+            unsafe { CStr::from_ptr(p) }.to_bytes()
+        }
+    };
+    let pkt = world::build_create_player_packet(
+        magic_application,
+        cstr(player_name),
+        cstr(password),
+        cstr(src_mod),
+        cstr(src_version_tag),
+        version_actual,
+        version_required,
+        bot_client,
+        unique_id,
+    );
+    // SAFETY: caller promises `out_bytes` holds at least 206 writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(pkt.as_ptr(), out_bytes, pkt.len());
+    }
+}
+
+// --- NetTransportPlayerQueue ---
+
+/// # Safety
+/// `request_bytes` must be readable for `CREATE_PLAYER_PACKET_SIZE` (206) bytes.
+/// Output scalar pointers must be writable. `out_name` must be writable for 56 bytes,
+/// `out_mod` for 80 bytes, and `out_version_tag` for 24 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_create_player_info(
+    player: i32,
+    request_bytes: *const u8,
+    out_player: *mut i32,
+    out_bot_client: *mut bool,
+    out_name: *mut c_char,
+    out_mod: *mut c_char,
+    out_version_tag: *mut c_char,
+) {
+    if request_bytes.is_null()
+        || out_player.is_null()
+        || out_bot_client.is_null()
+        || out_name.is_null()
+        || out_mod.is_null()
+        || out_version_tag.is_null()
+    {
+        return;
+    }
+    // SAFETY: caller promises valid readable/writable buffers of the documented sizes.
+    unsafe {
+        let req = &*(request_bytes.cast::<[u8; world::CREATE_PLAYER_PACKET_SIZE]>());
+        let name_buf = &mut *(out_name.cast::<[u8; world::CREATE_PLAYER_INFO_NAME_LENGTH]>());
+        let mod_buf = &mut *(out_mod.cast::<[u8; world::MOD_LENGTH]>());
+        let vtag_buf = &mut *(out_version_tag.cast::<[u8; world::VERSION_TAG_LENGTH]>());
+        world::build_net_transport_create_player_info(
+            player,
+            req,
+            &mut *out_player,
+            &mut *out_bot_client,
+            name_buf,
+            mod_buf,
+            vtag_buf,
+        );
+    }
+}
+
+/// # Safety
+/// `request_name` and `info_name` must be valid NUL-terminated C strings (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_was_create_player_name_truncated(
+    request_name: *const c_char,
+    info_name: *const c_char,
+) -> bool {
+    let cstr = |p: *const c_char| -> &[u8] {
+        if p.is_null() {
+            &[]
+        } else {
+            // SAFETY: caller promises non-null pointers are NUL-terminated.
+            unsafe { CStr::from_ptr(p) }.to_bytes()
+        }
+    };
+    world::was_net_transport_create_player_name_truncated(cstr(request_name), cstr(info_name))
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_build_delete_player_info(player: i32) -> i32 {
+    world::build_net_transport_delete_player_info(player)
+}

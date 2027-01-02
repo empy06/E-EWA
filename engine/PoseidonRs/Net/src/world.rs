@@ -12,6 +12,8 @@
 //! - `NetTransportClientHandshake` (`engine/Poseidon/Network/NetTransportClientHandshake.cpp`)
 //! - `NetTransportEnumRequest` (`engine/Poseidon/Network/NetTransportEnumRequest.cpp`)
 //! - `NetTransportEnumResponse` (`engine/Poseidon/Network/NetTransportEnumResponse.cpp`)
+//! - `NetTransportPlayerHandshake` (`engine/Poseidon/Network/NetTransportPlayerHandshake.cpp`)
+//! - `NetTransportPlayerQueue` (`engine/Poseidon/Network/NetTransportPlayerQueue.cpp`)
 
 /// `NetworkFileTransferSegmentSize` (`NetworkFileTransfer.hpp`).
 pub const NETWORK_FILE_TRANSFER_SEGMENT_SIZE: i32 = 1024;
@@ -744,6 +746,153 @@ pub fn compute_net_transport_enum_ping_ms(receive_time: u64, request_time: u64) 
     }
 }
 
+// --- NetTransportPlayerHandshake ---
+
+/// `MAGIC_ACK_PLAYER` (`NetTransportProtocol.hpp`).
+pub const MAGIC_ACK_PLAYER: u32 = 0xaaa5_1a7e;
+
+/// `MAGIC_RECONNECT_PLAYER` (`NetTransportProtocol.hpp`).
+pub const MAGIC_RECONNECT_PLAYER: u32 = 0x1110_44ec;
+
+/// `MAGIC_CREATE_PLAYER` (`NetTransportProtocol.hpp`).
+pub const MAGIC_CREATE_PLAYER: u32 = 0xccca_1e12;
+
+/// `LEN_PLAYER_NAME` (`NetTransportProtocol.hpp`).
+pub const LEN_PLAYER_NAME: usize = 40;
+
+/// `LEN_PASSWORD_NAME` (`NetTransportProtocol.hpp`).
+pub const LEN_PASSWORD_NAME: usize = 40;
+
+/// `sizeof(CreatePlayerInfo::name)` (`NetTransport.hpp`).
+pub const CREATE_PLAYER_INFO_NAME_LENGTH: usize = 56;
+
+/// Packed wire sizes of player handshake packets (`NetTransportProtocol.hpp`).
+pub const ACK_PLAYER_PACKET_SIZE: usize = 12;
+pub const RECONNECT_PLAYER_PACKET_SIZE: usize = 8;
+pub const CREATE_PLAYER_PACKET_SIZE: usize = 206;
+
+const CREATE_PLAYER_OFF_MAGIC: usize = 0;
+const CREATE_PLAYER_OFF_MAGIC_APP: usize = 4;
+const CREATE_PLAYER_OFF_NAME: usize = 8;
+const CREATE_PLAYER_OFF_PASSWORD: usize = 48;
+const CREATE_PLAYER_OFF_MOD: usize = 88;
+const CREATE_PLAYER_OFF_ACTUAL_VERSION: usize = 168;
+const CREATE_PLAYER_OFF_REQUIRED_VERSION: usize = 172;
+const CREATE_PLAYER_OFF_BOT_CLIENT: usize = 176;
+const CREATE_PLAYER_OFF_UNIQUE_ID: usize = 178;
+const CREATE_PLAYER_OFF_VERSION_TAG: usize = 182;
+
+/// Mirrors `BuildAckPlayerPacket` (`NetTransportPlayerHandshake.cpp`).
+pub fn build_ack_player_packet(result: i32, player_no: i32) -> [u8; ACK_PLAYER_PACKET_SIZE] {
+    let mut out = [0u8; ACK_PLAYER_PACKET_SIZE];
+    out[0..4].copy_from_slice(&MAGIC_ACK_PLAYER.to_le_bytes());
+    out[4..8].copy_from_slice(&result.to_le_bytes());
+    out[8..12].copy_from_slice(&player_no.to_le_bytes());
+    out
+}
+
+/// Mirrors `BuildReconnectPlayerPacket` (`NetTransportPlayerHandshake.cpp`).
+pub fn build_reconnect_player_packet(player_no: i32) -> [u8; RECONNECT_PLAYER_PACKET_SIZE] {
+    let mut out = [0u8; RECONNECT_PLAYER_PACKET_SIZE];
+    out[0..4].copy_from_slice(&MAGIC_RECONNECT_PLAYER.to_le_bytes());
+    out[4..8].copy_from_slice(&player_no.to_le_bytes());
+    out
+}
+
+/// Mirrors `BuildCreatePlayerPacket` (`NetTransportPlayerHandshake.cpp`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_create_player_packet(
+    magic_application: i32,
+    player_name: &[u8],
+    password: &[u8],
+    src_mod: &[u8],
+    src_version_tag: &[u8],
+    version_actual: i32,
+    version_required: i32,
+    bot_client: bool,
+    unique_id: i32,
+) -> [u8; CREATE_PLAYER_PACKET_SIZE] {
+    let mut out = [0u8; CREATE_PLAYER_PACKET_SIZE];
+    out[CREATE_PLAYER_OFF_MAGIC..CREATE_PLAYER_OFF_MAGIC + 4]
+        .copy_from_slice(&MAGIC_CREATE_PLAYER.to_le_bytes());
+    out[CREATE_PLAYER_OFF_MAGIC_APP..CREATE_PLAYER_OFF_MAGIC_APP + 4]
+        .copy_from_slice(&magic_application.to_le_bytes());
+    strncpy_zero_terminated(
+        &mut out[CREATE_PLAYER_OFF_NAME..CREATE_PLAYER_OFF_NAME + LEN_PLAYER_NAME],
+        player_name,
+    );
+    strncpy_zero_terminated(
+        &mut out[CREATE_PLAYER_OFF_PASSWORD..CREATE_PLAYER_OFF_PASSWORD + LEN_PASSWORD_NAME],
+        password,
+    );
+    strncpy_zero_terminated(
+        &mut out[CREATE_PLAYER_OFF_MOD..CREATE_PLAYER_OFF_MOD + MOD_LENGTH],
+        src_mod,
+    );
+    out[CREATE_PLAYER_OFF_ACTUAL_VERSION..CREATE_PLAYER_OFF_ACTUAL_VERSION + 4]
+        .copy_from_slice(&version_actual.to_le_bytes());
+    out[CREATE_PLAYER_OFF_REQUIRED_VERSION..CREATE_PLAYER_OFF_REQUIRED_VERSION + 4]
+        .copy_from_slice(&version_required.to_le_bytes());
+    out[CREATE_PLAYER_OFF_BOT_CLIENT..CREATE_PLAYER_OFF_BOT_CLIENT + 2]
+        .copy_from_slice(&i16::from(bot_client).to_le_bytes());
+    out[CREATE_PLAYER_OFF_UNIQUE_ID..CREATE_PLAYER_OFF_UNIQUE_ID + 4]
+        .copy_from_slice(&unique_id.to_le_bytes());
+    strncpy_zero_terminated(
+        &mut out[CREATE_PLAYER_OFF_VERSION_TAG..CREATE_PLAYER_OFF_VERSION_TAG + VERSION_TAG_LENGTH],
+        src_version_tag,
+    );
+    out
+}
+
+// --- NetTransportPlayerQueue ---
+
+/// Mirrors `BuildNetTransportCreatePlayerInfo` (`NetTransportPlayerQueue.cpp`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_net_transport_create_player_info(
+    player: i32,
+    request_packet: &[u8; CREATE_PLAYER_PACKET_SIZE],
+    out_player: &mut i32,
+    out_bot_client: &mut bool,
+    out_name: &mut [u8; CREATE_PLAYER_INFO_NAME_LENGTH],
+    out_mod: &mut [u8; MOD_LENGTH],
+    out_version_tag: &mut [u8; VERSION_TAG_LENGTH],
+) {
+    *out_player = player;
+    let bot_raw = i16::from_le_bytes([
+        request_packet[CREATE_PLAYER_OFF_BOT_CLIENT],
+        request_packet[CREATE_PLAYER_OFF_BOT_CLIENT + 1],
+    ]);
+    *out_bot_client = bot_raw != 0;
+    strncpy_zero_terminated(
+        out_name,
+        &request_packet[CREATE_PLAYER_OFF_NAME..CREATE_PLAYER_OFF_NAME + LEN_PLAYER_NAME],
+    );
+    strncpy_zero_terminated(
+        out_mod,
+        &request_packet[CREATE_PLAYER_OFF_MOD..CREATE_PLAYER_OFF_MOD + MOD_LENGTH],
+    );
+    strncpy_zero_terminated(
+        out_version_tag,
+        &request_packet
+            [CREATE_PLAYER_OFF_VERSION_TAG..CREATE_PLAYER_OFF_VERSION_TAG + VERSION_TAG_LENGTH],
+    );
+}
+
+/// Mirrors `WasNetTransportCreatePlayerNameTruncated` (`NetTransportPlayerQueue.cpp`).
+#[inline]
+pub fn was_net_transport_create_player_name_truncated(
+    request_name: &[u8],
+    info_name: &[u8],
+) -> bool {
+    c_bytes(request_name) != c_bytes(info_name)
+}
+
+/// Mirrors `BuildNetTransportDeletePlayerInfo` (`NetTransportPlayerQueue.cpp`).
+#[inline]
+pub fn build_net_transport_delete_player_info(player: i32) -> i32 {
+    player
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1250,5 +1399,104 @@ mod tests {
         // Wrapping subtraction when receive_time < request_time.
         let expected = (0_u64.wrapping_sub(1_000) / 1000) as u32;
         assert_eq!(compute_net_transport_enum_ping_ms(0, 1_000), expected);
+    }
+
+    #[test]
+    fn player_handshake_packets_layout_and_padding() {
+        let ack = build_ack_player_packet(CONNECT_RESULT_VERSION, -7);
+        assert_eq!(&ack[0..4], &MAGIC_ACK_PLAYER.to_le_bytes());
+        assert_eq!(&ack[4..8], &CONNECT_RESULT_VERSION.to_le_bytes());
+        assert_eq!(&ack[8..12], &(-7_i32).to_le_bytes());
+
+        let recon = build_reconnect_player_packet(42);
+        assert_eq!(&recon[0..4], &MAGIC_RECONNECT_PLAYER.to_le_bytes());
+        assert_eq!(&recon[4..8], &42_i32.to_le_bytes());
+
+        let long_name = [b'P'; LEN_PLAYER_NAME + 10];
+        let long_pass = [b'S'; LEN_PASSWORD_NAME + 10];
+        let long_mod = [b'M'; MOD_LENGTH + 5];
+        let long_vtag = [b'V'; VERSION_TAG_LENGTH + 5];
+        let create = build_create_player_packet(
+            0x1234_5678,
+            &long_name,
+            &long_pass,
+            &long_mod,
+            &long_vtag,
+            199,
+            196,
+            true,
+            -99,
+        );
+        assert_eq!(&create[0..4], &MAGIC_CREATE_PLAYER.to_le_bytes());
+        assert_eq!(
+            &create[CREATE_PLAYER_OFF_MAGIC_APP..CREATE_PLAYER_OFF_MAGIC_APP + 4],
+            &0x1234_5678_i32.to_le_bytes()
+        );
+        assert!(create[CREATE_PLAYER_OFF_NAME..CREATE_PLAYER_OFF_NAME + LEN_PLAYER_NAME - 1]
+            .iter()
+            .all(|&b| b == b'P'));
+        assert_eq!(create[CREATE_PLAYER_OFF_NAME + LEN_PLAYER_NAME - 1], 0);
+        assert!(create
+            [CREATE_PLAYER_OFF_PASSWORD..CREATE_PLAYER_OFF_PASSWORD + LEN_PASSWORD_NAME - 1]
+            .iter()
+            .all(|&b| b == b'S'));
+        assert_eq!(create[CREATE_PLAYER_OFF_PASSWORD + LEN_PASSWORD_NAME - 1], 0);
+        assert!(create[CREATE_PLAYER_OFF_MOD..CREATE_PLAYER_OFF_MOD + MOD_LENGTH - 1]
+            .iter()
+            .all(|&b| b == b'M'));
+        assert_eq!(create[CREATE_PLAYER_OFF_MOD + MOD_LENGTH - 1], 0);
+        assert_eq!(
+            &create[CREATE_PLAYER_OFF_ACTUAL_VERSION..CREATE_PLAYER_OFF_ACTUAL_VERSION + 4],
+            &199_i32.to_le_bytes()
+        );
+        assert_eq!(
+            &create[CREATE_PLAYER_OFF_REQUIRED_VERSION..CREATE_PLAYER_OFF_REQUIRED_VERSION + 4],
+            &196_i32.to_le_bytes()
+        );
+        assert_eq!(
+            &create[CREATE_PLAYER_OFF_BOT_CLIENT..CREATE_PLAYER_OFF_BOT_CLIENT + 2],
+            &1_i16.to_le_bytes()
+        );
+        assert_eq!(
+            &create[CREATE_PLAYER_OFF_UNIQUE_ID..CREATE_PLAYER_OFF_UNIQUE_ID + 4],
+            &(-99_i32).to_le_bytes()
+        );
+        assert!(create[CREATE_PLAYER_OFF_VERSION_TAG
+            ..CREATE_PLAYER_OFF_VERSION_TAG + VERSION_TAG_LENGTH - 1]
+            .iter()
+            .all(|&b| b == b'V'));
+        assert_eq!(create[CREATE_PLAYER_OFF_VERSION_TAG + VERSION_TAG_LENGTH - 1], 0);
+    }
+
+    #[test]
+    fn player_queue_helpers_and_truncation() {
+        let req =
+            build_create_player_packet(7, b"Alice", b"pw", b"@core", b"2.00", 200, 195, true, 123);
+        let mut out_player = -1;
+        let mut out_bot = false;
+        let mut out_name = [0xAA_u8; CREATE_PLAYER_INFO_NAME_LENGTH];
+        let mut out_mod = [0xBB_u8; MOD_LENGTH];
+        let mut out_vtag = [0xCC_u8; VERSION_TAG_LENGTH];
+        build_net_transport_create_player_info(
+            9,
+            &req,
+            &mut out_player,
+            &mut out_bot,
+            &mut out_name,
+            &mut out_mod,
+            &mut out_vtag,
+        );
+        assert_eq!(out_player, 9);
+        assert!(out_bot);
+        assert_eq!(&out_name[..5], b"Alice");
+        assert!(out_name[5..].iter().all(|&b| b == 0));
+        assert_eq!(&out_mod[..5], b"@core");
+        assert!(out_mod[5..].iter().all(|&b| b == 0));
+        assert_eq!(&out_vtag[..4], b"2.00");
+        assert!(out_vtag[4..].iter().all(|&b| b == 0));
+
+        assert!(!was_net_transport_create_player_name_truncated(b"Alice\0ignored", &out_name));
+        assert!(was_net_transport_create_player_name_truncated(b"Alice2", &out_name));
+        assert_eq!(build_net_transport_delete_player_info(17), 17);
     }
 }

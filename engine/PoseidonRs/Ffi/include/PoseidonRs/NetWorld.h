@@ -102,6 +102,20 @@ extern "C"
                                                     char* out_mod, char* out_version_tag, bool* out_equal_mod_required);
     uint32_t poseidon_net_world_compute_enum_ping_ms(uint64_t receive_time, uint64_t request_time);
 
+    void poseidon_net_world_build_ack_player_packet(int32_t result, int32_t player_no, uint8_t* out_bytes);
+    void poseidon_net_world_build_reconnect_player_packet(int32_t player_no, uint8_t* out_bytes);
+    void poseidon_net_world_build_create_player_packet(int32_t magic_application, const char* player_name,
+                                                       const char* password, const char* src_mod,
+                                                       const char* src_version_tag, int32_t version_actual,
+                                                       int32_t version_required, bool bot_client, int32_t unique_id,
+                                                       uint8_t* out_bytes);
+
+    void poseidon_net_world_build_create_player_info(int32_t player, const uint8_t* request_bytes, int32_t* out_player,
+                                                     bool* out_bot_client, char* out_name, char* out_mod,
+                                                     char* out_version_tag);
+    bool poseidon_net_world_was_create_player_name_truncated(const char* request_name, const char* info_name);
+    int32_t poseidon_net_world_build_delete_player_info(int32_t player);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

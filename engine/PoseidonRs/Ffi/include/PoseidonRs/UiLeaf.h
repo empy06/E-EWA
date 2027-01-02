@@ -205,6 +205,14 @@ extern "C"
                                                      int32_t particles_quality);
     bool prs_ui_graphics_normalize(PoseidonGraphicsConfigFields* cfg);
 
+    int32_t prs_ui_display_migrate_legacy_style(bool has_legacy_aspect_policy, int32_t legacy_preset);
+    bool prs_ui_display_is_windowed_size(int32_t w, int32_t h);
+    bool prs_ui_display_normalize_monitor_and_mode(int32_t* monitor, int32_t monitor_count, int32_t* window_mode);
+    bool prs_ui_display_normalize_resolution(int32_t window_mode, int32_t* res_w, int32_t* res_h, const int32_t* widths,
+                                             const int32_t* heights, size_t count);
+    bool prs_ui_display_normalize_refresh_and_aspect(int32_t* refresh_rate, const int32_t* rates, size_t rate_count,
+                                                     int32_t* display_style, int32_t* ultrawide_clamp);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
