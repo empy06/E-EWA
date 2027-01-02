@@ -506,6 +506,151 @@ pub fn seagull_wing_up_force(o_speed: [f32; 3], coef: f32, wing_dive: f32) -> [f
     [0.0_f32 * scale, c * scale, s * scale]
 }
 
+/// Matches `Helicopter.cpp::BodyFriction`.
+///
+/// Preserves exact C++ `double` literal promotions (`0.9`, `0.1`) and `float` literal (`0.05f`).
+#[inline]
+pub fn helicopter_body_friction(speed: [f32; 3], rotor_eff: f32, large: bool) -> [f32; 3] {
+    let stab_xy = (f64::from(rotor_eff) * 0.9_f64 + 0.1_f64) as f32;
+    let mut f0 =
+        speed[0] * speed[0].abs() * 25.0_f32 + speed[0] * 1500.0_f32 + f_sign(speed[0]) * 40.0_f32;
+    let (mut f1, f2) = if !large {
+        (
+            speed[1] * speed[1].abs() * 3.0_f32
+                + speed[1] * 500.0_f32
+                + f_sign(speed[1]) * 15.0_f32,
+            speed[2] * speed[2].abs() * 1.0_f32 + speed[2] * 100.0_f32 + f_sign(speed[2]) * 6.0_f32,
+        )
+    } else {
+        (
+            speed[1] * speed[1].abs() * 4.0_f32
+                + speed[1] * 500.0_f32
+                + f_sign(speed[1]) * 15.0_f32,
+            speed[2] * speed[2].abs() * 1.0_f32
+                + speed[2] * 100.0_f32
+                + f_sign(speed[2]) * 6.0_f32
+                + speed[2] * speed[2] * speed[2] * 0.05_f32,
+        )
+    };
+    f0 *= stab_xy;
+    f1 *= stab_xy;
+    [f0, f1, f2]
+}
+
+/// Matches `Helicopter.cpp::RotorUpForce`.
+///
+/// Preserves exact C++ `double` literal promotions (`1.0 / 20`, `0.1`), `saturateMax` / `saturate`
+/// NaN-preserving semantics, and `float` altitude scaling.
+#[inline]
+pub fn helicopter_rotor_up_force(speed: [f32; 3], coef: f32, alt: f32) -> [f32; 3] {
+    let mut force = [0.0_f32; 3];
+    let mut spd1 = speed[1] + 6.0_f32 - 36.0_f32 * coef;
+    if spd1 < -5.0_f32 {
+        spd1 = -5.0_f32;
+    }
+    force[1] += speed[0] * speed[0] * -4.0_f32 + speed[0].abs() * 660.0_f32;
+    force[1] += spd1 * spd1.abs() * -400.0_f32 + spd1 * -14000.0_f32;
+    force[1] += speed[2] * speed[2] * -4.0_f32 + speed[2].abs() * 660.0_f32;
+    if force[1] < -7000.0_f32 {
+        force[1] = -7000.0_f32;
+    }
+
+    let mut fwd_coef = (f64::from(speed[2]) * (1.0_f64 / 20.0_f64)) as f32;
+    if fwd_coef < -1.0_f32 {
+        fwd_coef = -1.0_f32;
+    } else if fwd_coef > 1.0_f32 {
+        fwd_coef = 1.0_f32;
+    }
+    force[2] = (f64::from(force[2]) + f64::from(force[1]) * 0.1_f64 * f64::from(fwd_coef)) as f32;
+
+    const ALT_FULL_FORCE: f32 = 1000.0_f32;
+    const ALT_NO_FORCE: f32 = 3000.0_f32;
+    if alt > ALT_FULL_FORCE {
+        let alt_coef =
+            1.0_f32 - (alt - ALT_FULL_FORCE) * (1.0_f32 / (ALT_NO_FORCE - ALT_FULL_FORCE));
+        force[0] *= alt_coef;
+        force[1] *= alt_coef;
+        force[2] *= alt_coef;
+    }
+    force
+}
+
+/// Matches `Airplane.cpp::UpForce`.
+///
+/// Preserves exact C++ `H_PI` (`f32`), `double` literal promotion (`0.7`), `toIntFloor`
+/// semantics, and stall/clamping branches.
+#[inline]
+pub fn airplane_up_force(speed: f32, mut aoa: f32, max_speed: f32) -> f32 {
+    const MAX_G: [f32; 10] = [0.0, 0.1, 0.4, 2.2, 3.3, 3.5, 3.2, 2.5, 1.0, 0.0];
+    const MAX_I: i32 = (MAX_G.len() - 1) as i32;
+    const MAX_AOA: f32 = 16.0_f32 * std::f32::consts::PI / 180.0_f32;
+    const MIN_AOA: f32 = -3.0_f32 * std::f32::consts::PI / 180.0_f32;
+    const NEUTRAL_AOA: f32 = 5.0_f32 * std::f32::consts::PI / 180.0_f32;
+    aoa += NEUTRAL_AOA;
+
+    if aoa > MAX_AOA {
+        aoa = 2.0_f32 * MAX_AOA - aoa;
+        if aoa < 0.0_f32 {
+            aoa = 0.0_f32;
+        }
+    }
+    if aoa < MIN_AOA {
+        aoa = MIN_AOA;
+    }
+    aoa *= 1.0_f32 / MAX_AOA;
+    let f_speed = (f64::from(MAX_I) * (f64::from(speed) * 0.7_f64 / f64::from(max_speed))) as f32;
+    let i_low = crate::terrain::to_int_floor(f_speed);
+    let frac = f_speed - i_low as f32;
+    if i_low >= MAX_I || i_low < 0 {
+        return 0.0_f32;
+    }
+    let f_low = MAX_G[i_low as usize];
+    let f_high = MAX_G[(i_low + 1) as usize];
+    let speed_coef = f_low + (f_high - f_low) * frac;
+    speed_coef * aoa
+}
+
+const CAR_INV_MASS_SCALE: f32 = (1.0_f64 / 1700.0_f64) as f32;
+const MOTORCYCLE_INV_MASS_SCALE: f32 = (1.0_f64 / 4500.0_f64) as f32;
+
+/// Matches `Car::Friction` in `Car.cpp`.
+///
+/// Matches left-to-right `Vector3::operator*(Coord)` (`f32`) multiplication with `mass`
+/// followed by `Coord(1.0 / 1700)`.
+#[inline]
+pub fn car_friction(speed: [f32; 3], mass: f32) -> [f32; 3] {
+    let f0 =
+        speed[0] * speed[0].abs() * 10.0_f32 + speed[0] * 20.0_f32 + f_sign(speed[0]) * 10.0_f32;
+    let f1 =
+        speed[1] * speed[1].abs() * 7.0_f32 + speed[1] * 20.0_f32 + f_sign(speed[1]) * 10.0_f32;
+    let f2 =
+        speed[2] * speed[2].abs() * 5.0_f32 + speed[2] * 20.0_f32 + f_sign(speed[2]) * 10.0_f32;
+    [
+        (f0 * mass) * CAR_INV_MASS_SCALE,
+        (f1 * mass) * CAR_INV_MASS_SCALE,
+        (f2 * mass) * CAR_INV_MASS_SCALE,
+    ]
+}
+
+/// Matches `Motorcycle::Friction` in `Motorcycle.cpp`.
+///
+/// Matches left-to-right `Vector3::operator*(Coord)` (`f32`) multiplication with `mass`
+/// followed by `Coord(1.0 / 4500)`.
+#[inline]
+pub fn motorcycle_friction(speed: [f32; 3], mass: f32) -> [f32; 3] {
+    let f0 =
+        speed[0] * speed[0].abs() * 10.0_f32 + speed[0] * 20.0_f32 + f_sign(speed[0]) * 10.0_f32;
+    let f1 =
+        speed[1] * speed[1].abs() * 7.0_f32 + speed[1] * 20.0_f32 + f_sign(speed[1]) * 10.0_f32;
+    let f2 =
+        speed[2] * speed[2].abs() * 5.0_f32 + speed[2] * 20.0_f32 + f_sign(speed[2]) * 10.0_f32;
+    [
+        (f0 * mass) * MOTORCYCLE_INV_MASS_SCALE,
+        (f1 * mass) * MOTORCYCLE_INV_MASS_SCALE,
+        (f2 * mass) * MOTORCYCLE_INV_MASS_SCALE,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,5 +949,91 @@ mod tests {
 
         let nan_dive = seagull_wing_up_force([1.0, 2.0, 3.0], 0.5, f32::NAN);
         assert!(nan_dive.iter().all(|v| v.is_nan()));
+    }
+
+    #[test]
+    fn helicopter_body_friction_cases() {
+        assert_eq!(helicopter_body_friction([0.0, 0.0, 0.0], 0.0, false), [0.0, 0.0, 0.0]);
+        assert_eq!(helicopter_body_friction([0.0, 0.0, 0.0], 1.0, true), [0.0, 0.0, 0.0]);
+
+        let small = helicopter_body_friction([2.0, -3.0, 4.0], 0.5, false);
+        let large = helicopter_body_friction([2.0, -3.0, 4.0], 0.5, true);
+        assert_eq!(small[0].to_bits(), large[0].to_bits());
+        assert!(small[1] < 0.0 && large[1] < small[1]);
+        assert!(large[2] > small[2]);
+
+        let neg_small = helicopter_body_friction([-2.0, 3.0, -4.0], 0.5, false);
+        assert_eq!(neg_small[0].to_bits(), (-small[0]).to_bits());
+        assert_eq!(neg_small[1].to_bits(), (-small[1]).to_bits());
+        assert_eq!(neg_small[2].to_bits(), (-small[2]).to_bits());
+
+        let nan_eff = helicopter_body_friction([1.0, 2.0, 3.0], f32::NAN, true);
+        assert!(nan_eff[0].is_nan() && nan_eff[1].is_nan());
+        assert!(nan_eff[2].is_finite());
+    }
+
+    #[test]
+    fn helicopter_rotor_up_force_cases() {
+        let base = helicopter_rotor_up_force([0.0, 0.0, 0.0], 0.0, 0.0);
+        assert_eq!(base[0].to_bits(), 0.0_f32.to_bits());
+        assert_eq!(base[1].to_bits(), (-7000.0_f32).to_bits());
+        assert_eq!(base[2].to_bits(), 0.0_f32.to_bits());
+
+        // High altitude scaling at alt = 2000 scales force by exact C++ altCoef; alt = 3000 zeroes force.
+        let at_1000 = helicopter_rotor_up_force([5.0, -2.0, 10.0], 0.5, 1000.0);
+        let at_2000 = helicopter_rotor_up_force([5.0, -2.0, 10.0], 0.5, 2000.0);
+        let at_3000 = helicopter_rotor_up_force([5.0, -2.0, 10.0], 0.5, 3000.0);
+        let coef_2000 = 1.0_f32 - 1000.0_f32 * (1.0_f32 / 2000.0_f32);
+        assert_eq!(at_2000[1].to_bits(), (at_1000[1] * coef_2000).to_bits());
+        assert_eq!(at_2000[2].to_bits(), (at_1000[2] * coef_2000).to_bits());
+        assert_eq!(at_3000[1], 0.0);
+        assert_eq!(at_3000[2], 0.0);
+
+        // Above altNoForce (3000) force flips negative (matches original C++ behavior).
+        let at_4000 = helicopter_rotor_up_force([5.0, -2.0, 10.0], 0.5, 4000.0);
+        let coef_4000 = 1.0_f32 - 3000.0_f32 * (1.0_f32 / 2000.0_f32);
+        assert_eq!(at_4000[1].to_bits(), (at_1000[1] * coef_4000).to_bits());
+        assert_eq!(at_4000[0].to_bits(), (-0.0_f32).to_bits());
+
+        let nan_out = helicopter_rotor_up_force([f32::NAN, 0.0, 0.0], 0.5, 500.0);
+        assert!(nan_out[1].is_nan());
+    }
+
+    #[test]
+    fn airplane_up_force_cases() {
+        // Out-of-range speed indices return 0.
+        assert_eq!(airplane_up_force(-10.0, 0.0, 100.0), 0.0);
+        assert_eq!(airplane_up_force(200.0, 0.0, 100.0), 0.0);
+
+        // Normal lift region.
+        let lift = airplane_up_force(100.0, 0.0, 200.0);
+        assert!(lift > 0.0 && lift.is_finite());
+
+        // Deep stall (aoa + neutral > 2 * maxAoa) clamps aoa to 0.
+        assert_eq!(airplane_up_force(100.0, 1.0, 200.0), 0.0);
+
+        // Negative aoa clamps to minAoa.
+        let neg_min = airplane_up_force(100.0, -1.0, 200.0);
+        let neg_more = airplane_up_force(100.0, -5.0, 200.0);
+        assert!(neg_min < 0.0);
+        assert_eq!(neg_min.to_bits(), neg_more.to_bits());
+    }
+
+    #[test]
+    fn car_and_motorcycle_friction_cases() {
+        assert_eq!(car_friction([0.0, 0.0, 0.0], 1700.0), [0.0, 0.0, 0.0]);
+        assert_eq!(motorcycle_friction([0.0, 0.0, 0.0], 4500.0), [0.0, 0.0, 0.0]);
+
+        let c_pos = car_friction([1.0, 2.0, 3.0], 1700.0);
+        let c_neg = car_friction([-1.0, -2.0, -3.0], 1700.0);
+        assert!(c_pos.iter().all(|&v| v > 0.0));
+        for i in 0..3 {
+            assert_eq!(c_neg[i].to_bits(), (-c_pos[i]).to_bits());
+        }
+
+        let m_pos = motorcycle_friction([1.0, 2.0, 3.0], 4500.0);
+        assert!(m_pos.iter().all(|&v| v > 0.0));
+        let m_zero_mass = motorcycle_friction([10.0, -5.0, 2.0], 0.0);
+        assert_eq!(m_zero_mass, [0.0, -0.0, 0.0]);
     }
 }

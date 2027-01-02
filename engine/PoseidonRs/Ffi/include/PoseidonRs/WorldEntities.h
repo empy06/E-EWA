@@ -72,6 +72,12 @@ extern "C"
     void prs_seagull_body_friction(const float o_speed[3], float out[3]);
     void prs_seagull_wing_up_force(const float o_speed[3], float coef, float wing_dive, float out[3]);
 
+    void prs_world_helicopter_body_friction(const float speed[3], float rotor_eff, bool large, float out[3]);
+    void prs_world_helicopter_rotor_up_force(const float speed[3], float coef, float alt, float out[3]);
+    float prs_world_airplane_up_force(float speed, float aoa, float max_speed);
+    void prs_world_car_friction(const float speed[3], float mass, float out[3]);
+    void prs_world_motorcycle_friction(const float speed[3], float mass, float out[3]);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

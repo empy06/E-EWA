@@ -350,3 +350,78 @@ pub unsafe extern "C" fn prs_seagull_wing_up_force(
     // SAFETY: caller promises `out` holds 3 writable floats.
     unsafe { (out as *mut [f32; 3]).write(res) };
 }
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_helicopter_body_friction(
+    speed: *const f32,
+    rotor_eff: f32,
+    large: bool,
+    out: *mut f32,
+) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::helicopter_body_friction(s, rotor_eff, large);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_helicopter_rotor_up_force(
+    speed: *const f32,
+    coef: f32,
+    alt: f32,
+    out: *mut f32,
+) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::helicopter_rotor_up_force(s, coef, alt);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+#[no_mangle]
+pub extern "C" fn prs_world_airplane_up_force(speed: f32, aoa: f32, max_speed: f32) -> f32 {
+    entities::airplane_up_force(speed, aoa, max_speed)
+}
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_car_friction(speed: *const f32, mass: f32, out: *mut f32) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::car_friction(s, mass);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_motorcycle_friction(
+    speed: *const f32,
+    mass: f32,
+    out: *mut f32,
+) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::motorcycle_friction(s, mass);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
