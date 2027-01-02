@@ -429,6 +429,83 @@ pub fn track_step_flip_quad_winding(normal_y: f32, verts: &mut [i32; 4]) -> bool
     }
 }
 
+/// Matches `Poseidon::Foundation::fSign` in
+/// `engine/Poseidon/Foundation/Math/MathOpt.hpp`.
+#[inline]
+fn f_sign(x: f32) -> f32 {
+    if x > 0.0_f32 {
+        1.0_f32
+    } else if x < 0.0_f32 {
+        -1.0_f32
+    } else {
+        0.0_f32
+    }
+}
+
+/// Matches `Parachute.cpp::BodyFriction`.
+///
+/// Preserves exact C++ `double` literal promotions (`0.75`, `0.25`, `0.95`, `0.05`).
+#[inline]
+pub fn parachute_body_friction(speed: [f32; 3], open: f32) -> [f32; 3] {
+    let open_factor = (f64::from(open * open) * 0.75_f64 + f64::from(open) * 0.25_f64) as f32;
+    let lin_coef = (f64::from(open_factor) * 0.95_f64 + 0.05_f64) as f32;
+    let quad_coef = (f64::from(open_factor) * 0.95_f64 + 0.05_f64) as f32;
+    [
+        speed[0] * speed[0].abs() * 10.0_f32 * quad_coef + speed[0] * 30.0_f32 * lin_coef,
+        speed[1] * speed[1].abs() * 30.0_f32 * quad_coef + speed[1] * 100.0_f32 * lin_coef,
+        speed[2] * speed[2].abs() * 10.0_f32 * quad_coef + speed[2] * 30.0_f32 * lin_coef,
+    ]
+}
+
+const SEAGULL_MASS_CORRECT: f32 = 1.0_f32;
+const SEAGULL_SPEED_CORRECT: f32 = (1.0_f64 / 7.5_f64) as f32;
+const SEAGULL_INV_SPEED_CORRECT: f32 = (1.0_f64 / SEAGULL_SPEED_CORRECT as f64) as f32;
+
+/// Matches `SeaGull.cpp::BodyFriction`.
+///
+/// Preserves exact C++ `double` promotion for `2.5` (which promotes the entire
+/// `friction[2]` sum to `f64` before narrowing back to `f32`).
+#[inline]
+pub fn seagull_body_friction(o_speed: [f32; 3]) -> [f32; 3] {
+    let s0 = o_speed[0] * SEAGULL_INV_SPEED_CORRECT;
+    let s1 = o_speed[1] * SEAGULL_INV_SPEED_CORRECT;
+    let s2 = o_speed[2] * SEAGULL_INV_SPEED_CORRECT;
+    let f0 = s0 * s0.abs() * 25.0_f32 + s0 * 1500.0_f32 + f_sign(s0) * 40.0_f32;
+    let f1 = s1 * s1.abs() * 12.0_f32 + s1 * 700.0_f32 + f_sign(s1) * 20.0_f32;
+    let f2 = (f64::from(s2 * s2.abs()) * 2.5_f64
+        + f64::from(s2 * 100.0_f32)
+        + f64::from(f_sign(s2) * 6.0_f32)) as f32;
+    [f0 * SEAGULL_MASS_CORRECT, f1 * SEAGULL_MASS_CORRECT, f2 * SEAGULL_MASS_CORRECT]
+}
+
+/// Matches `SeaGull.cpp::WingUpForce`.
+///
+/// Preserves exact C++ promotions:
+/// - `c = 1 - angle * angle * 0.5` (`f64` promotion)
+/// - `0.04 * oSpeed` calls `operator*(Coord, Vector3PPar)` where `Coord = float`
+/// - `wingRotInv * (0.04 * oSpeed)` evaluates `(0 * x + c * y + s * z)` for `speed[1]`
+/// - `wingRot.DirectionUp() * (forceUp * MassCorrect * 1.2)` (`f64` promotion for `1.2`)
+#[inline]
+pub fn seagull_wing_up_force(o_speed: [f32; 3], coef: f32, wing_dive: f32) -> [f32; 3] {
+    let angle = -wing_dive;
+    let s = angle;
+    let c = (1.0_f64 - f64::from(angle * angle) * 0.5_f64) as f32;
+
+    let scaled0 = o_speed[0] * 0.04_f32;
+    let scaled1 = o_speed[1] * 0.04_f32;
+    let scaled2 = o_speed[2] * 0.04_f32;
+    let speed1 = 0.0_f32 * scaled0 + c * scaled1 + s * scaled2;
+
+    let mut force_up = 0.0_f32;
+    let z_speed = o_speed[2].abs() - 2.0_f32;
+    let spd1 = speed1 + 6.0_f32 - 36.0_f32 * coef;
+    force_up += spd1 * spd1.abs() * -50.0_f32 + spd1 * -5000.0_f32;
+    force_up += z_speed * 20000.0_f32;
+
+    let scale = (f64::from(force_up * SEAGULL_MASS_CORRECT) * 1.2_f64) as f32;
+    [0.0_f32 * scale, c * scale, s * scale]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,5 +742,67 @@ mod tests {
         assert_eq!(v, [0, 1, 3, 2]);
         assert!(!track_step_flip_quad_winding(f32::NAN, &mut v));
         assert_eq!(v, [0, 1, 3, 2]);
+    }
+
+    #[test]
+    fn parachute_body_friction_cases() {
+        assert_eq!(parachute_body_friction([0.0, 0.0, 0.0], 0.0), [0.0, 0.0, 0.0]);
+        assert_eq!(parachute_body_friction([1.0, 2.0, -3.0], 1.0), [40.0, 320.0, -180.0]);
+        let neg = parachute_body_friction([-2.0, -1.0, 4.0], 0.5);
+        assert!(neg[0] < 0.0 && neg[1] < 0.0 && neg[2] > 0.0);
+        let tiny = parachute_body_friction([1e-10, -1e-10, 1e-20], 0.0);
+        assert!(tiny.iter().all(|v| v.is_finite()));
+        let big = parachute_body_friction([1e10, -1e10, 1e10], 1.0);
+        assert!(big[0] > 0.0 && big[1] < 0.0 && big[2] > 0.0);
+        let nan_out = parachute_body_friction([f32::NAN, 1.0, 2.0], 0.5);
+        assert!(nan_out[0].is_nan());
+        assert!(nan_out[1].is_finite());
+        let nan_open = parachute_body_friction([1.0, 2.0, 3.0], f32::NAN);
+        assert!(nan_open.iter().all(|v| v.is_nan()));
+    }
+
+    #[test]
+    fn seagull_body_friction_cases() {
+        assert_eq!(seagull_body_friction([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+        let pos = seagull_body_friction([1.0, 2.0, 3.0]);
+        assert!(pos[0] > 0.0 && pos[1] > 0.0 && pos[2] > 0.0);
+        let neg = seagull_body_friction([-1.0, -2.0, -3.0]);
+        assert_eq!(neg[0].to_bits(), (-pos[0]).to_bits());
+        assert_eq!(neg[1].to_bits(), (-pos[1]).to_bits());
+        assert_eq!(neg[2].to_bits(), (-pos[2]).to_bits());
+        let tiny = seagull_body_friction([1e-20, -1e-20, 1e-30]);
+        assert!(tiny.iter().all(|v| v.is_finite()));
+        let large = seagull_body_friction([1e6, -1e6, 1e6]);
+        assert!(large.iter().all(|v| v.is_finite()));
+        let nan_out = seagull_body_friction([f32::NAN, 1.0, 0.0]);
+        assert!(nan_out[0].is_nan());
+        assert!(nan_out[1].is_finite());
+        assert_eq!(nan_out[2], 0.0);
+    }
+
+    #[test]
+    fn seagull_wing_up_force_cases() {
+        let z = seagull_wing_up_force([0.0, 0.0, 0.0], 0.0, 0.0);
+        assert_eq!(z[0], 0.0);
+        assert!(z[1].is_finite());
+        assert_eq!(z[2], 0.0);
+
+        let d = seagull_wing_up_force([1.0, -2.0, 5.0], 0.75, 0.3);
+        assert_eq!(d[0], 0.0);
+        assert!(d[1].is_finite() && d[2].is_finite());
+        assert_ne!(d[2], 0.0);
+
+        let neg = seagull_wing_up_force([-3.0, 4.0, -6.0], -0.5, -0.4);
+        assert!(neg.iter().all(|v| v.is_finite()));
+
+        let big = seagull_wing_up_force([0.0, 1e8, 1e8], 2.0, 0.2);
+        assert!(big[1].is_finite() || big[1].is_infinite());
+
+        let nan_x = seagull_wing_up_force([f32::NAN, 1.0, 2.0], 0.5, 0.1);
+        assert!(nan_x[1].is_nan());
+        assert!(nan_x[2].is_nan());
+
+        let nan_dive = seagull_wing_up_force([1.0, 2.0, 3.0], 0.5, f32::NAN);
+        assert!(nan_dive.iter().all(|v| v.is_nan()));
     }
 }
