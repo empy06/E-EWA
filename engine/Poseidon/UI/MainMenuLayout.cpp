@@ -1,4 +1,7 @@
 #include <Poseidon/UI/MainMenuLayout.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -26,6 +29,18 @@ bool OverlapsForeground(const MainMenuControlRect& rect, const std::vector<MainM
 MainMenuModsPlacement CalculateMainMenuModsPlacement(const MainMenuControlRect& quit,
                                                      const std::vector<MainMenuControlRect>& foreground)
 {
+#if POSEIDON_USE_RUST
+    const PoseidonMainMenuControlRect q{quit.x, quit.y, quit.w, quit.h, quit.visible};
+    std::vector<PoseidonMainMenuControlRect> fg;
+    fg.reserve(foreground.size());
+    for (const MainMenuControlRect& c : foreground)
+    {
+        fg.push_back({c.x, c.y, c.w, c.h, c.visible});
+    }
+    const PoseidonMainMenuModsPlacement p =
+        prs_ui_calculate_main_menu_mods_placement(&q, fg.empty() ? nullptr : fg.data(), fg.size());
+    return {p.x, p.y, p.w, p.h, p.right_align};
+#else
     MainMenuModsPlacement placement;
     placement.w = quit.w;
     placement.h = quit.h;
@@ -60,6 +75,7 @@ MainMenuModsPlacement CalculateMainMenuModsPlacement(const MainMenuControlRect& 
     placement.x = 0.0f;
     placement.y = yAbove >= 0.0f ? yAbove : quit.y;
     return placement;
+#endif
 }
 
 } // namespace Poseidon

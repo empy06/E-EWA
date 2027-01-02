@@ -36,6 +36,7 @@ mod service;
 mod sim_leaf;
 mod stringtable;
 mod terrain_occlusion;
+mod ui_leaf;
 mod voice_net;
 mod wave;
 mod weapons_leaf;
@@ -127,6 +128,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         entities_leaf::OPS,
         ai_leaf::OPS,
         game_leaf::OPS,
+        ui_leaf::OPS,
         voice_net::OPS,
     ]
     .into_iter()

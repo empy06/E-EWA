@@ -1,6 +1,9 @@
 #include <Poseidon/UI/Settings/PresentationRects.hpp>
 
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -25,16 +28,26 @@ Rect PhysicalViewportRect()
 
 Rect Logical2DRect(const AspectSettings& aspect)
 {
+#if POSEIDON_USE_RUST
+    const PoseidonPresentationRect r =
+        prs_ui_logical_2d_rect(aspect.uiTopLeftX, aspect.uiTopLeftY, aspect.uiBottomRightX, aspect.uiBottomRightY);
+    return {r.x, r.y, r.w, r.h};
+#else
     Rect rect;
     rect.x = aspect.uiTopLeftX;
     rect.y = aspect.uiTopLeftY;
     rect.w = aspect.uiBottomRightX - aspect.uiTopLeftX;
     rect.h = aspect.uiBottomRightY - aspect.uiTopLeftY;
     return rect;
+#endif
 }
 
 Rect CenterRatioRect(float targetRatio, int viewportWidth, int viewportHeight)
 {
+#if POSEIDON_USE_RUST
+    const PoseidonPresentationRect r = prs_ui_center_ratio_rect(targetRatio, viewportWidth, viewportHeight);
+    return {r.x, r.y, r.w, r.h};
+#else
     targetRatio = SafeRatio(targetRatio);
     if (viewportWidth <= 0 || viewportHeight <= 0)
         return {};
@@ -51,10 +64,17 @@ Rect CenterRatioRect(float targetRatio, int viewportWidth, int viewportHeight)
     rect.h = viewportRatio / targetRatio;
     rect.y = (1.0f - rect.h) * 0.5f;
     return rect;
+#endif
 }
 
 Rect ResolveRect(RectKind kind, int viewportWidth, int viewportHeight, const AspectSettings& aspect)
 {
+#if POSEIDON_USE_RUST
+    const PoseidonPresentationRect r =
+        prs_ui_resolve_rect(static_cast<int32_t>(kind), viewportWidth, viewportHeight, aspect.uiTopLeftX,
+                            aspect.uiTopLeftY, aspect.uiBottomRightX, aspect.uiBottomRightY);
+    return {r.x, r.y, r.w, r.h};
+#else
     switch (kind)
     {
         case RectKind::Logical2DViewport:
@@ -72,10 +92,14 @@ Rect ResolveRect(RectKind kind, int viewportWidth, int viewportHeight, const Asp
         default:
             return PhysicalViewportRect();
     }
+#endif
 }
 
 const char* RectKindName(RectKind kind)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_rect_kind_name(static_cast<int32_t>(kind));
+#else
     switch (kind)
     {
         case RectKind::PhysicalViewport:
@@ -97,10 +121,20 @@ const char* RectKindName(RectKind kind)
         default:
             return "PhysicalViewport";
     }
+#endif
 }
 
 bool ParseRectKind(const char* name, RectKind& out)
 {
+#if POSEIDON_USE_RUST
+    int32_t kind = 0;
+    if (!prs_ui_parse_rect_kind(name, &kind))
+    {
+        return false;
+    }
+    out = static_cast<RectKind>(kind);
+    return true;
+#else
     if (!name)
         return false;
 
@@ -117,6 +151,7 @@ bool ParseRectKind(const char* name, RectKind& out)
         }
     }
     return false;
+#endif
 }
 
 } // namespace Presentation

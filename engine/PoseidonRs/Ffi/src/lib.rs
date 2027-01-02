@@ -14,6 +14,7 @@ pub mod gl33;
 pub mod input;
 pub mod net;
 pub mod render;
+pub mod ui_leaf;
 
 mod addon_fs;
 mod fs;
