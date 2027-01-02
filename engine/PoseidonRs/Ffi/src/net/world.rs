@@ -1,8 +1,10 @@
 //! C interface to `poseidon_net::world`; declared in `include/PoseidonRs/NetWorld.h`.
 
+use std::ffi::{c_char, CStr};
+
 use poseidon_net::world::{
-    self, MinMaxAvg, RemoteExecTargetSelector, MAX_REMOTE_EXEC_TARGET_ARRAY_COUNT,
-    MAX_REMOTE_EXEC_TARGET_ARRAY_DEPTH,
+    self, MinMaxAvg, NetTransportMessageAge, RemoteExecTargetSelector,
+    MAX_REMOTE_EXEC_TARGET_ARRAY_COUNT, MAX_REMOTE_EXEC_TARGET_ARRAY_DEPTH,
 };
 
 /// Flat pre-order representation of a `RemoteExecTargetSelector` tree.
@@ -313,4 +315,118 @@ pub unsafe extern "C" fn poseidon_net_world_free_remote_exec_nodes(
             drop(Box::from_raw(slice));
         }
     }
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_compute_message_age(
+    now: u64,
+    last: u64,
+) -> NetTransportMessageAge {
+    world::compute_net_transport_message_age(now, last)
+}
+
+/// # Safety
+/// String pointers must be valid NUL-terminated C strings (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_is_version_or_mod_mismatch(
+    session_required_version: i32,
+    session_actual_version: i32,
+    session_equal_mod_required: i32,
+    session_mod: *const c_char,
+    session_version_tag: *const c_char,
+    req_required_version: i32,
+    req_actual_version: i32,
+    req_mod: *const c_char,
+    req_version_tag: *const c_char,
+) -> bool {
+    let cstr = |p: *const c_char| -> &[u8] {
+        if p.is_null() {
+            &[]
+        } else {
+            // SAFETY: caller promises non-null pointers are NUL-terminated.
+            unsafe { CStr::from_ptr(p) }.to_bytes()
+        }
+    };
+    world::is_net_transport_create_player_version_or_mod_mismatch(
+        session_required_version,
+        session_actual_version,
+        session_equal_mod_required,
+        cstr(session_mod),
+        cstr(session_version_tag),
+        req_required_version,
+        req_actual_version,
+        cstr(req_mod),
+        cstr(req_version_tag),
+    )
+}
+
+/// # Safety
+/// String pointers must be valid NUL-terminated C strings (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_evaluate_create_player(
+    session_required_version: i32,
+    session_actual_version: i32,
+    session_equal_mod_required: i32,
+    session_mod: *const c_char,
+    session_version_tag: *const c_char,
+    server_password: *const c_char,
+    req_required_version: i32,
+    req_actual_version: i32,
+    req_mod: *const c_char,
+    req_version_tag: *const c_char,
+    req_password: *const c_char,
+    req_password_cap: usize,
+) -> i32 {
+    let cstr = |p: *const c_char| -> &[u8] {
+        if p.is_null() {
+            &[]
+        } else {
+            // SAFETY: caller promises non-null pointers are NUL-terminated.
+            unsafe { CStr::from_ptr(p) }.to_bytes()
+        }
+    };
+    world::evaluate_net_transport_create_player_request(
+        session_required_version,
+        session_actual_version,
+        session_equal_mod_required,
+        cstr(session_mod),
+        cstr(session_version_tag),
+        cstr(server_password),
+        req_required_version,
+        req_actual_version,
+        cstr(req_mod),
+        cstr(req_version_tag),
+        cstr(req_password),
+        req_password_cap,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_is_session_full(max_players: i32, user_count: u32) -> bool {
+    world::is_net_transport_session_full(max_players, user_count)
+}
+
+/// # Safety
+/// Input pointers must be NUL-terminated (or null); `out` must be writable for `outsz` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_session_name_fallback(
+    session_name_init: *const c_char,
+    hostname: *const c_char,
+    out: *mut c_char,
+    outsz: usize,
+) -> usize {
+    if out.is_null() || outsz == 0 {
+        return 0;
+    }
+    let cstr = |p: *const c_char| -> &[u8] {
+        if p.is_null() {
+            &[]
+        } else {
+            // SAFETY: caller promises non-null pointers are NUL-terminated.
+            unsafe { CStr::from_ptr(p) }.to_bytes()
+        }
+    };
+    // SAFETY: caller promises `out` holds `outsz` writable bytes.
+    let dst = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), outsz) };
+    world::build_net_transport_session_name_fallback(cstr(session_name_init), cstr(hostname), dst)
 }

@@ -1,11 +1,15 @@
 //! C interface to `poseidon_ui`.
 
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, c_void, CStr};
 
 use poseidon_ui::{
-    advance_meter_bar, calculate_main_menu_mods_placement, center_ratio_rect, logical_2d_rect,
-    meter_bar_geom, parse_rect_kind, progress_fill_rect, progress_percent, rect_kind_name,
-    resolve_rect, MainMenuControlRect, PresentationRect, RectKind,
+    advance_meter_bar, calculate_main_menu_mods_placement, can_row_adjust_value,
+    can_row_invoke_action, can_row_open_binding, can_row_receive_focus, center_ratio_rect,
+    compute_wrap_breaks, format_cell, format_marquee, format_truncated, is_gamepad_code,
+    is_wrap_whitespace, logical_2d_rect, marquee_offset, meter_bar_geom, normalize_audio_volumes,
+    normalize_gamepad_config, parse_rect_kind, progress_fill_rect, progress_percent,
+    rect_kind_name, resolve_rect, slot_for_control_idc, utf8_codepoint_bytes, utf8_length,
+    MainMenuControlRect, PresentationRect, RectKind, RowKind,
 };
 
 #[repr(C)]
@@ -226,4 +230,221 @@ pub unsafe extern "C" fn prs_ui_meter_bar_geom(
         // SAFETY: caller promises `out_peak_x` is writable when non-null.
         unsafe { *out_peak_x = peak_x };
     }
+}
+
+pub type PoseidonWrapMeasureFn =
+    Option<unsafe extern "C" fn(text: *const c_char, len: usize, user_data: *mut c_void) -> f32>;
+
+pub type PoseidonWrapPushBreakFn =
+    Option<unsafe extern "C" fn(offset: i32, user_data: *mut c_void)>;
+
+/// # Safety
+/// `text` must be readable for `len` bytes when `len > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_utf8_codepoint_bytes(text: *const c_char, len: usize) -> i32 {
+    if text.is_null() || len == 0 {
+        return 0;
+    }
+    // SAFETY: caller promises `text` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len) };
+    utf8_codepoint_bytes(slice) as i32
+}
+
+/// # Safety
+/// `text` must be readable for `byte_count` bytes when `byte_count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_is_wrap_whitespace(text: *const c_char, byte_count: i32) -> bool {
+    if text.is_null() || byte_count <= 0 {
+        return false;
+    }
+    // SAFETY: caller promises `text` holds `byte_count` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), byte_count as usize) };
+    is_wrap_whitespace(slice)
+}
+
+/// # Safety
+/// `text` must be readable for `len` bytes when `len > 0`. `measure` and `push_break`
+/// must be safe to call with `user_data`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_compute_wrap_breaks(
+    text: *const c_char,
+    len: usize,
+    line_width: f32,
+    measure: PoseidonWrapMeasureFn,
+    push_break: PoseidonWrapPushBreakFn,
+    user_data: *mut c_void,
+) {
+    if text.is_null() || len == 0 {
+        return;
+    }
+    let Some(measure_fn) = measure else {
+        return;
+    };
+    // SAFETY: caller promises `text` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len) };
+    let breaks = compute_wrap_breaks(slice, line_width, |ch| {
+        // SAFETY: `ch` is a subslice of `slice`, and caller vouches for `measure_fn`.
+        unsafe { measure_fn(ch.as_ptr().cast::<c_char>(), ch.len(), user_data) }
+    });
+    if let Some(push_fn) = push_break {
+        for off in breaks {
+            // SAFETY: caller vouches for `push_fn` and `user_data`.
+            unsafe { push_fn(off as i32, user_data) };
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_slot_for_control_idc(idc: i32) -> i32 {
+    slot_for_control_idc(idc)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_can_row_receive_focus(kind: i32) -> bool {
+    RowKind::from_i32(kind).is_some_and(can_row_receive_focus)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_can_row_adjust_value(kind: i32, disabled: bool) -> bool {
+    RowKind::from_i32(kind).is_some_and(|k| can_row_adjust_value(k, disabled))
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_can_row_invoke_action(kind: i32, disabled: bool) -> bool {
+    RowKind::from_i32(kind).is_some_and(|k| can_row_invoke_action(k, disabled))
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_can_row_open_binding(kind: i32, disabled: bool) -> bool {
+    RowKind::from_i32(kind).is_some_and(|k| can_row_open_binding(k, disabled))
+}
+
+/// # Safety
+/// `s` must be a valid NUL-terminated C string (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_utf8_length(s: *const c_char) -> i32 {
+    if s.is_null() {
+        return 0;
+    }
+    // SAFETY: caller promises `s` is NUL-terminated.
+    let bytes = unsafe { CStr::from_ptr(s) }.to_bytes();
+    utf8_length(bytes)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_marquee_offset(elapsed_ms: u32, val_len: i32, inner_chars: i32) -> i32 {
+    marquee_offset(elapsed_ms, val_len, inner_chars)
+}
+
+/// # Safety
+/// `val` must be NUL-terminated (or null); `out` must be writable for `outsz` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_format_truncated(
+    val: *const c_char,
+    inner_chars: i32,
+    out: *mut c_char,
+    outsz: usize,
+) -> usize {
+    if out.is_null() || outsz == 0 {
+        return 0;
+    }
+    let src = if val.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `val` is NUL-terminated.
+        unsafe { CStr::from_ptr(val) }.to_bytes()
+    };
+    // SAFETY: caller promises `out` holds `outsz` writable bytes.
+    let dst = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), outsz) };
+    format_truncated(src, inner_chars, dst)
+}
+
+/// # Safety
+/// `val` must be NUL-terminated (or null); `out` must be writable for `outsz` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_format_marquee(
+    val: *const c_char,
+    offset: i32,
+    inner_chars: i32,
+    out: *mut c_char,
+    outsz: usize,
+) -> usize {
+    if out.is_null() || outsz == 0 {
+        return 0;
+    }
+    let src = if val.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `val` is NUL-terminated.
+        unsafe { CStr::from_ptr(val) }.to_bytes()
+    };
+    // SAFETY: caller promises `out` holds `outsz` writable bytes.
+    let dst = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), outsz) };
+    format_marquee(src, offset, inner_chars, dst)
+}
+
+/// # Safety
+/// `val` must be NUL-terminated (or null); `out` must be writable for `outsz` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_format_cell(
+    val: *const c_char,
+    inner_chars: i32,
+    marquee: bool,
+    elapsed_ms: u32,
+    out: *mut c_char,
+    outsz: usize,
+) -> usize {
+    if out.is_null() || outsz == 0 {
+        return 0;
+    }
+    let src = if val.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `val` is NUL-terminated.
+        unsafe { CStr::from_ptr(val) }.to_bytes()
+    };
+    // SAFETY: caller promises `out` holds `outsz` writable bytes.
+    let dst = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), outsz) };
+    format_cell(src, inner_chars, marquee, elapsed_ms, dst)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_is_gamepad_code(packed_code: i32) -> bool {
+    is_gamepad_code(packed_code)
+}
+
+/// # Safety
+/// All three float pointers must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_normalize_gamepad_config(
+    deadzone_stick: *mut f32,
+    deadzone_trigger: *mut f32,
+    look_sensitivity: *mut f32,
+) -> bool {
+    if deadzone_stick.is_null() || deadzone_trigger.is_null() || look_sensitivity.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises all three pointers are valid for read/write.
+    unsafe {
+        normalize_gamepad_config(
+            &mut *deadzone_stick,
+            &mut *deadzone_trigger,
+            &mut *look_sensitivity,
+        )
+    }
+}
+
+/// # Safety
+/// All three int pointers must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_normalize_audio_volumes(
+    music: *mut i32,
+    effects: *mut i32,
+    speech: *mut i32,
+) -> bool {
+    if music.is_null() || effects.is_null() || speech.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises all three pointers are valid for read/write.
+    unsafe { normalize_audio_volumes(&mut *music, &mut *effects, &mut *speech) }
 }

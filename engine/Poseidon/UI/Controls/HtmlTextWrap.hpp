@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Strings/Mbcs.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 #include <vector>
 
@@ -23,12 +26,37 @@ inline int Utf8CharBytes(const char* text, int remaining)
 
 inline bool IsWrapWhitespace(const char* text, int byteCount)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_is_wrap_whitespace(text, byteCount);
+#else
     return byteCount == 1 && HTML_WRAP_ISSPACE(static_cast<unsigned char>(text[0]));
+#endif
 }
 
 template <class MeasureFn>
 inline std::vector<int> ComputeWrapBreaks(RString text, float lineWidth, MeasureFn&& measure)
 {
+#if POSEIDON_USE_RUST
+    struct Ctx
+    {
+        MeasureFn* fn;
+        std::vector<int>* breaks;
+    };
+    std::vector<int> breaks;
+    Ctx ctx{&measure, &breaks};
+    auto measureCb = [](const char* s, size_t len, void* userData) -> float
+    {
+        auto* c = static_cast<Ctx*>(userData);
+        RString ch(s, static_cast<int>(len));
+        return (*c->fn)(ch);
+    };
+    auto pushCb = [](int32_t offset, void* userData)
+    {
+        static_cast<Ctx*>(userData)->breaks->push_back(static_cast<int>(offset));
+    };
+    prs_ui_compute_wrap_breaks(text.Data(), static_cast<size_t>(text.GetLength()), lineWidth, measureCb, pushCb, &ctx);
+    return breaks;
+#else
     std::vector<int> breaks;
     float curW = 0;
     float wordW = 0;
@@ -77,6 +105,7 @@ inline std::vector<int> ComputeWrapBreaks(RString text, float lineWidth, Measure
     }
 
     return breaks;
+#endif
 }
 
 } // namespace HtmlTextWrap

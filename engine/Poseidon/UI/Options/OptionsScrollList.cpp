@@ -20,6 +20,9 @@ namespace Poseidon
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 namespace Poseidon
 {
 
@@ -95,40 +98,67 @@ float OptionsScrollList::SlotTrackY(int slot)
 
 int OptionsScrollList::SlotForControlIdc(int idc)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_slot_for_control_idc(idc);
+#else
     if (idc < 500 || idc >= 500 + kVisibleSlots * 10)
         return -1;
     return (idc - 500) / 10;
+#endif
 }
 
 bool OptionsScrollList::CanRowReceiveFocus(Kind kind)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_can_row_receive_focus(static_cast<int32_t>(kind));
+#else
     return kind != KindHeader;
+#endif
 }
 
 bool OptionsScrollList::CanRowAdjustValue(Kind kind, bool disabled)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_can_row_adjust_value(static_cast<int32_t>(kind), disabled);
+#else
     if (disabled)
         return false;
     return kind == KindStepper || kind == KindBoolean || kind == KindSlider;
+#endif
 }
 
 bool OptionsScrollList::CanRowInvokeAction(Kind kind, bool disabled)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_can_row_invoke_action(static_cast<int32_t>(kind), disabled);
+#else
     return kind == KindAction && !disabled;
+#endif
 }
 
 bool OptionsScrollList::CanRowOpenBinding(Kind kind, bool disabled)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_can_row_open_binding(static_cast<int32_t>(kind), disabled);
+#else
     return kind == KindBinding && !disabled;
+#endif
 }
 
 int OptionsScrollList::Utf8Length(const char* s)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_utf8_length(s);
+#else
     return CountUtf8Codepoints(s);
+#endif
 }
 
 void OptionsScrollList::FormatTruncated(const char* val, int innerChars, char* out, size_t outsz)
 {
+#if POSEIDON_USE_RUST
+    prs_ui_format_truncated(val, innerChars, out, outsz);
+#else
     // Truncate on codepoint boundaries, not bytes. innerChars is a codepoint
     // count; "%.*s" with a byte width would slice mid-sequence on multi-byte
     // UTF-8 (e.g. Russian "Полный экран") and leave a dangling lead byte that
@@ -144,10 +174,15 @@ void OptionsScrollList::FormatTruncated(const char* val, int innerChars, char* o
         nbytes = outsz - 1;
     memcpy(out, val, nbytes);
     out[nbytes] = '\0';
+#endif
 }
 
-int OptionsScrollList::MarqueeOffset(DWORD elapsedMs, int valLen, int /*innerChars*/)
+int OptionsScrollList::MarqueeOffset(DWORD elapsedMs, int valLen, int innerChars)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_marquee_offset(elapsedMs, valLen, innerChars);
+#else
+    (void)innerChars;
     // Right-to-left continuous scroll.  Cycle:
     //   pause kPauseMs at offset 0 (text fully visible at left)
     //   scroll forward — text shifts leftward; the next iteration's
@@ -164,10 +199,14 @@ int OptionsScrollList::MarqueeOffset(DWORD elapsedMs, int valLen, int /*innerCha
     if (t < (DWORD)kPauseMs)
         return 0;
     return int((t - (DWORD)kPauseMs) / (DWORD)kScrollPeriodMs);
+#endif
 }
 
 void OptionsScrollList::FormatMarquee(const char* val, int offset, int innerChars, char* out, size_t outsz)
 {
+#if POSEIDON_USE_RUST
+    prs_ui_format_marquee(val, offset, innerChars, out, outsz);
+#else
     // Walks codepoints, not bytes — the doubled-string trick (val +
     // spaces + val) breaks on multi-byte UTF-8 input if you shift by
     // bytes, because at certain offsets the buffer would contain a
@@ -205,11 +244,15 @@ void OptionsScrollList::FormatMarquee(const char* val, int offset, int innerChar
         }
     }
     *o = '\0';
+#endif
 }
 
 void OptionsScrollList::FormatCell(const char* val, int innerChars, bool marquee, DWORD elapsedMs, char* out,
                                    size_t outsz)
 {
+#if POSEIDON_USE_RUST
+    prs_ui_format_cell(val, innerChars, marquee, elapsedMs, out, outsz);
+#else
     const int cpLen = Utf8Length(val);
     if (marquee && cpLen > innerChars)
     {
@@ -220,6 +263,7 @@ void OptionsScrollList::FormatCell(const char* val, int innerChars, bool marquee
     {
         FormatTruncated(val, innerChars, out, outsz);
     }
+#endif
 }
 
 int OptionsScrollList::RowLabelInnerChars(int row) const

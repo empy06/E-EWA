@@ -39,6 +39,7 @@ mod sim_leaf;
 mod stringtable;
 mod terrain_occlusion;
 mod ui_leaf;
+mod ui_net_r5;
 mod voice_net;
 mod wave;
 mod weapons_leaf;
@@ -133,6 +134,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         game_leaf::OPS,
         game_r5::OPS,
         ui_leaf::OPS,
+        ui_net_r5::OPS,
         voice_net::OPS,
         net_world_leaf::OPS,
         world_r5::OPS,
