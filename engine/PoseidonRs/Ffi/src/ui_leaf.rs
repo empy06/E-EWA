@@ -3,18 +3,22 @@
 use std::ffi::{c_char, c_void, CStr};
 
 use poseidon_ui::{
-    advance_meter_bar, apply_centered_ui_band, build_settings_for_ratio,
-    calculate_main_menu_mods_placement, can_row_adjust_value, can_row_invoke_action,
-    can_row_open_binding, can_row_receive_focus, center_ratio_rect, compute_wrap_breaks,
-    derive_view_distances, effective_view, format_cell, format_marquee, format_truncated,
+    advance_meter_bar, apply_centered_ui_band, apply_graphics_preset_to_tiers,
+    build_settings_for_ratio, calculate_main_menu_mods_placement, can_row_adjust_value,
+    can_row_invoke_action, can_row_open_binding, can_row_receive_focus, center_ratio_rect,
+    compute_wrap_breaks, derive_graphics_preset_from_tiers, derive_view_distances, effective_view,
+    format_cell, format_marquee, format_truncated, graphics_fps_cap_for_refresh_rate,
     infer_preset_from_settings, is_gamepad_code, is_wrap_whitespace, lateral_pillarbox_width,
-    logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom, normalize_audio_volumes,
-    normalize_gamepad_config, parse_rect_kind, progress_fill_rect, progress_percent,
-    ratio_for_clamp, ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy,
-    resolve_rect, resolve_settings, resolve_view_distances, sanitize_ratio, slot_for_control_idc,
+    logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom, migrate_graphics_config,
+    migrate_mouse_sensitivity, normalize_audio_volumes, normalize_gamepad_config,
+    normalize_graphics_config, normalize_mouse_config, parse_rect_kind,
+    pick_graphics_preset_from_ram, progress_fill_rect, progress_percent, ratio_for_clamp,
+    ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy, resolve_rect,
+    resolve_settings, resolve_view_distances, sanitize_ratio, slot_for_control_idc,
     suggest_dimensions, utf8_codepoint_bytes, utf8_length, AspectSettings, DisplayStyle,
-    LiveControls, MainMenuControlRect, PolicyInput, PolicyResult, PresentationRect, Preset,
-    RectKind, RowKind, UltrawideClamp, ViewDistanceLimits, ViewDistances,
+    GraphicsConfigFields, LiveControls, MainMenuControlRect, MouseConfigTuning, PolicyInput,
+    PolicyResult, PresentationRect, Preset, RectKind, RowKind, UltrawideClamp, ViewDistanceLimits,
+    ViewDistances,
 };
 
 #[repr(C)]
@@ -792,4 +796,104 @@ pub unsafe extern "C" fn prs_ui_view_distance_resolve(
     };
     let mv = has_mission_view.then_some(mission_view);
     resolve_view_distances(preferred_view, respect_mission, mv, &lim).into()
+}
+
+// --- MouseConfig ---
+
+#[no_mangle]
+pub extern "C" fn prs_ui_mouse_migrate_sensitivity(
+    legacy_sens: f32,
+    legacy_base_scale: f32,
+    new_base_scale: f32,
+) -> f32 {
+    migrate_mouse_sensitivity(legacy_sens, legacy_base_scale, new_base_scale)
+}
+
+/// # Safety
+/// `cfg` must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_mouse_normalize(cfg: *mut MouseConfigTuning) -> bool {
+    if cfg.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `cfg` is valid for read/write.
+    unsafe { normalize_mouse_config(&mut *cfg) }
+}
+
+// --- GraphicsConfig ---
+
+#[no_mangle]
+pub extern "C" fn prs_ui_graphics_fps_cap_for_refresh_rate(refresh_hz: i32) -> i32 {
+    graphics_fps_cap_for_refresh_rate(refresh_hz)
+}
+
+/// # Safety
+/// `version`, `gamma`, and `fps_cap` must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_graphics_migrate(
+    version: *mut i32,
+    gamma: *mut f32,
+    fps_cap: *mut i32,
+    refresh_hz: i32,
+) -> bool {
+    if version.is_null() || gamma.is_null() || fps_cap.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises all three pointers are valid for read/write.
+    unsafe { migrate_graphics_config(&mut *version, &mut *gamma, &mut *fps_cap, refresh_hz) }
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_graphics_pick_preset_from_ram(ram_mb: i32) -> i32 {
+    pick_graphics_preset_from_ram(ram_mb)
+}
+
+/// # Safety
+/// All four tier pointers must be valid for write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_graphics_apply_preset_to_tiers(
+    preset: i32,
+    terrain_detail: *mut i32,
+    object_lod: *mut i32,
+    shadow_quality: *mut i32,
+    particles_quality: *mut i32,
+) {
+    if terrain_detail.is_null()
+        || object_lod.is_null()
+        || shadow_quality.is_null()
+        || particles_quality.is_null()
+    {
+        return;
+    }
+    // SAFETY: caller promises all four pointers are valid for write.
+    unsafe {
+        apply_graphics_preset_to_tiers(
+            preset,
+            &mut *terrain_detail,
+            &mut *object_lod,
+            &mut *shadow_quality,
+            &mut *particles_quality,
+        );
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_graphics_derive_preset_from_tiers(
+    terrain_detail: i32,
+    object_lod: i32,
+    shadow_quality: i32,
+    particles_quality: i32,
+) -> i32 {
+    derive_graphics_preset_from_tiers(terrain_detail, object_lod, shadow_quality, particles_quality)
+}
+
+/// # Safety
+/// `cfg` must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_graphics_normalize(cfg: *mut GraphicsConfigFields) -> bool {
+    if cfg.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `cfg` is valid for read/write.
+    unsafe { normalize_graphics_config(&mut *cfg) }
 }

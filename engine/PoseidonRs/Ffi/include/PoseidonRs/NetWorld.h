@@ -84,6 +84,24 @@ extern "C"
     void poseidon_net_world_build_terminate_packet(uint32_t reason, uint8_t* out_bytes);
     uint32_t poseidon_net_world_parse_terminate_reason(const uint8_t* data, size_t length);
 
+    uint64_t poseidon_net_world_compute_handshake_timeout(uint64_t now);
+    uint64_t poseidon_net_world_compute_handshake_next_retry(uint64_t now);
+    double poseidon_net_world_compute_handshake_elapsed_seconds(uint64_t now, uint64_t timeout);
+    bool poseidon_net_world_should_continue_handshake_wait(int32_t ack_player, uint64_t now, uint64_t timeout);
+    bool poseidon_net_world_try_apply_ack_player(int32_t packet_result, int32_t packet_player_no, int32_t* ack_player,
+                                                 int32_t* player_no);
+    int32_t poseidon_net_world_resolve_handshake_result(int32_t ack_player);
+
+    size_t poseidon_net_world_build_enum_port_list(uint16_t first_port, uint16_t* out_ports, size_t out_count);
+    void poseidon_net_world_build_enum_request(int32_t magic_app, uint8_t* out_bytes);
+
+    void poseidon_net_world_build_enum_response(const uint8_t* session_bytes, uint32_t magic, uint32_t request,
+                                                int32_t num_players, uint8_t* out_bytes);
+    bool poseidon_net_world_is_enum_response_size(size_t length);
+    bool poseidon_net_world_try_parse_enum_response(const uint8_t* data, size_t length, uint8_t* out_packet,
+                                                    char* out_mod, char* out_version_tag, bool* out_equal_mod_required);
+    uint32_t poseidon_net_world_compute_enum_ping_ms(uint64_t receive_time, uint64_t request_time);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

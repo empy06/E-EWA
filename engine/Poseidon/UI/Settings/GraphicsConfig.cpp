@@ -7,6 +7,9 @@
 #include <array>
 #include <cstdlib>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -86,6 +89,9 @@ void GraphicsConfig::LoadDefaults()
 
 int GraphicsConfig::FpsCapForRefreshRate(int refreshHz)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_graphics_fps_cap_for_refresh_rate(refreshHz);
+#else
     // Above any common refresh rate: with no display to pace to, this only has
     // to stop runaway submission.
     constexpr int kUnknownRefreshCap = 144;
@@ -97,10 +103,14 @@ int GraphicsConfig::FpsCapForRefreshRate(int refreshHz)
         if (allowed >= refreshHz)
             return allowed;
     return kAllowed.back();
+#endif
 }
 
 bool GraphicsConfig::Migrate(int refreshHz)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_graphics_migrate(&version, &gamma, &fpsCap, refreshHz);
+#else
     if (version >= kVersion)
         return false;
 
@@ -115,10 +125,14 @@ bool GraphicsConfig::Migrate(int refreshHz)
 
     version = kVersion;
     return true;
+#endif
 }
 
 GraphicsConfig::Preset GraphicsConfig::PickPresetFromRam(int ramMB)
 {
+#if POSEIDON_USE_RUST
+    return static_cast<Preset>(prs_ui_graphics_pick_preset_from_ram(ramMB));
+#else
     // Bucket boundaries in MB: 4 GB, 8 GB, 16 GB.  ramMB == 0 (unknown)
     // returns High — middle-of-the-road on uncertain input.
     if (ramMB <= 0)
@@ -130,10 +144,22 @@ GraphicsConfig::Preset GraphicsConfig::PickPresetFromRam(int ramMB)
     if (ramMB < 16 * 1024)
         return PresetHigh;
     return PresetUltra;
+#endif
 }
 
 void GraphicsConfig::ApplyPresetToTiers(Preset preset)
 {
+#if POSEIDON_USE_RUST
+    int32_t t = terrainDetail;
+    int32_t o = objectLod;
+    int32_t s = shadowQuality;
+    int32_t p = particlesQuality;
+    prs_ui_graphics_apply_preset_to_tiers(static_cast<int32_t>(preset), &t, &o, &s, &p);
+    terrainDetail = static_cast<Tier>(t);
+    objectLod = static_cast<Tier>(o);
+    shadowQuality = static_cast<Tier>(s);
+    particlesQuality = static_cast<Tier>(p);
+#else
     if (preset < PresetLow || preset > PresetUltra)
         return;
     const TierBundle& b = kTierBundles[preset];
@@ -141,10 +167,16 @@ void GraphicsConfig::ApplyPresetToTiers(Preset preset)
     objectLod = b.objectLod;
     shadowQuality = b.shadow;
     particlesQuality = b.particles;
+#endif
 }
 
 GraphicsConfig::Preset GraphicsConfig::DerivePresetFromTiers() const
 {
+#if POSEIDON_USE_RUST
+    return static_cast<Preset>(prs_ui_graphics_derive_preset_from_tiers(
+        static_cast<int32_t>(terrainDetail), static_cast<int32_t>(objectLod), static_cast<int32_t>(shadowQuality),
+        static_cast<int32_t>(particlesQuality)));
+#else
     for (int p = PresetLow; p <= PresetUltra; ++p)
     {
         const TierBundle& b = kTierBundles[p];
@@ -153,10 +185,39 @@ GraphicsConfig::Preset GraphicsConfig::DerivePresetFromTiers() const
             return static_cast<Preset>(p);
     }
     return PresetCustom;
+#endif
 }
 
 bool GraphicsConfig::Normalize(const Environment& /*env*/)
 {
+#if POSEIDON_USE_RUST
+    PoseidonGraphicsConfigFields fields{
+        static_cast<int32_t>(qualityPreset),
+        static_cast<int32_t>(terrainDetail),
+        static_cast<int32_t>(objectLod),
+        static_cast<int32_t>(shadowQuality),
+        static_cast<int32_t>(particlesQuality),
+        static_cast<int32_t>(vsync),
+        fpsCap,
+        renderScale,
+        msaaSamples,
+        brightness,
+        gamma,
+    };
+    const bool changed = prs_ui_graphics_normalize(&fields);
+    qualityPreset = static_cast<Preset>(fields.quality_preset);
+    terrainDetail = static_cast<Tier>(fields.terrain_detail);
+    objectLod = static_cast<Tier>(fields.object_lod);
+    shadowQuality = static_cast<Tier>(fields.shadow_quality);
+    particlesQuality = static_cast<Tier>(fields.particles_quality);
+    vsync = static_cast<VsyncMode>(fields.vsync);
+    fpsCap = fields.fps_cap;
+    renderScale = fields.render_scale;
+    msaaSamples = fields.msaa_samples;
+    brightness = fields.brightness;
+    gamma = fields.gamma;
+    return changed;
+#else
     bool changed = false;
 
     // Quality Preset.  Out-of-range → re-derive from current tiers
@@ -222,6 +283,7 @@ bool GraphicsConfig::Normalize(const Environment& /*env*/)
     }
 
     return changed;
+#endif
 }
 
 bool GraphicsConfig::Load(const std::string& path)

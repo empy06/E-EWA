@@ -165,6 +165,46 @@ extern "C"
                                                        bool has_mission_view, float mission_view,
                                                        const PoseidonViewDistanceLimits* limits);
 
+    typedef struct PoseidonMouseConfigTuning
+    {
+        float sensitivity_x;
+        float sensitivity_y;
+        float base_scale;
+        int32_t mouse_dpi;
+        int32_t reference_dpi;
+        float smoothing;
+        float accel_exponent;
+        float menu_cursor_scale;
+        bool extended_range;
+    } PoseidonMouseConfigTuning;
+
+    float prs_ui_mouse_migrate_sensitivity(float legacy_sens, float legacy_base_scale, float new_base_scale);
+    bool prs_ui_mouse_normalize(PoseidonMouseConfigTuning* cfg);
+
+    typedef struct PoseidonGraphicsConfigFields
+    {
+        int32_t quality_preset;
+        int32_t terrain_detail;
+        int32_t object_lod;
+        int32_t shadow_quality;
+        int32_t particles_quality;
+        int32_t vsync;
+        int32_t fps_cap;
+        float render_scale;
+        int32_t msaa_samples;
+        float brightness;
+        float gamma;
+    } PoseidonGraphicsConfigFields;
+
+    int32_t prs_ui_graphics_fps_cap_for_refresh_rate(int32_t refresh_hz);
+    bool prs_ui_graphics_migrate(int32_t* version, float* gamma, int32_t* fps_cap, int32_t refresh_hz);
+    int32_t prs_ui_graphics_pick_preset_from_ram(int32_t ram_mb);
+    void prs_ui_graphics_apply_preset_to_tiers(int32_t preset, int32_t* terrain_detail, int32_t* object_lod,
+                                               int32_t* shadow_quality, int32_t* particles_quality);
+    int32_t prs_ui_graphics_derive_preset_from_tiers(int32_t terrain_detail, int32_t object_lod, int32_t shadow_quality,
+                                                     int32_t particles_quality);
+    bool prs_ui_graphics_normalize(PoseidonGraphicsConfigFields* cfg);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

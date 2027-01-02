@@ -2,6 +2,8 @@
 //! - `engine/Poseidon/UI/Settings/GamepadConfig.cpp`
 //! - `engine/Poseidon/UI/Settings/AudioConfig.cpp`
 //! - `engine/Poseidon/UI/Settings/ViewDistance.hpp`
+//! - `engine/Poseidon/UI/Settings/MouseConfig.cpp`
+//! - `engine/Poseidon/UI/Settings/GraphicsConfig.cpp`
 
 use crate::widgets::cpp_clamp;
 
@@ -179,6 +181,315 @@ pub fn resolve_view_distances(
     )
 }
 
+// --- MouseConfig ---
+
+/// Mirrors `MouseConfig::MigrateSensitivity`.
+///
+/// Keeps `new_sens * new_base_scale == legacy_sens * legacy_base_scale` when
+/// `new_base_scale > 0.0f` (and also divides by NaN, matching C++ `<= 0.0f`).
+#[inline]
+pub fn migrate_mouse_sensitivity(
+    legacy_sens: f32,
+    legacy_base_scale: f32,
+    new_base_scale: f32,
+) -> f32 {
+    if new_base_scale <= 0.0_f32 {
+        return legacy_sens;
+    }
+    legacy_sens * (legacy_base_scale / new_base_scale)
+}
+
+/// Subset of `MouseConfig` normalized by `MouseConfig::Normalize`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MouseConfigTuning {
+    pub sensitivity_x: f32,
+    pub sensitivity_y: f32,
+    pub base_scale: f32,
+    pub mouse_dpi: i32,
+    pub reference_dpi: i32,
+    pub smoothing: f32,
+    pub accel_exponent: f32,
+    pub menu_cursor_scale: f32,
+    pub extended_range: bool,
+}
+
+/// Mirrors `MouseConfig::Normalize`.
+///
+/// Matches C++ `std::clamp` + `if (c != v)` semantics (including NaN: `c` stays
+/// `NaN` and `changed` becomes `true`).
+pub fn normalize_mouse_config(cfg: &mut MouseConfigTuning) -> bool {
+    let mut changed = false;
+    let clamp_f = |v: &mut f32, lo: f32, hi: f32, changed: &mut bool| {
+        let c = cpp_clamp(*v, lo, hi);
+        if c != *v {
+            *v = c;
+            *changed = true;
+        }
+    };
+    let clamp_i = |v: &mut i32, lo: i32, hi: i32, changed: &mut bool| {
+        let c = (*v).clamp(lo, hi);
+        if c != *v {
+            *v = c;
+            *changed = true;
+        }
+    };
+
+    let sens_lo = if cfg.extended_range { 0.05_f32 } else { 0.5_f32 };
+    let sens_hi = if cfg.extended_range { 3.0_f32 } else { 2.0_f32 };
+    clamp_f(&mut cfg.sensitivity_x, sens_lo, sens_hi, &mut changed);
+    clamp_f(&mut cfg.sensitivity_y, sens_lo, sens_hi, &mut changed);
+
+    clamp_f(&mut cfg.base_scale, 0.1_f32, 3.0_f32, &mut changed);
+    clamp_i(&mut cfg.mouse_dpi, 100, 32000, &mut changed);
+    clamp_i(&mut cfg.reference_dpi, 100, 32000, &mut changed);
+    clamp_f(&mut cfg.smoothing, 0.0_f32, 0.95_f32, &mut changed);
+    clamp_f(&mut cfg.accel_exponent, 1.0_f32, 2.0_f32, &mut changed);
+    clamp_f(&mut cfg.menu_cursor_scale, 0.1_f32, 4.0_f32, &mut changed);
+
+    changed
+}
+
+// --- GraphicsConfig ---
+
+pub const GRAPHICS_PRESET_LOW: i32 = 0;
+pub const GRAPHICS_PRESET_MEDIUM: i32 = 1;
+pub const GRAPHICS_PRESET_HIGH: i32 = 2;
+pub const GRAPHICS_PRESET_ULTRA: i32 = 3;
+pub const GRAPHICS_PRESET_CUSTOM: i32 = 4;
+
+pub const GRAPHICS_TIER_OFF: i32 = 0;
+pub const GRAPHICS_TIER_LOW: i32 = 1;
+pub const GRAPHICS_TIER_MEDIUM: i32 = 2;
+pub const GRAPHICS_TIER_HIGH: i32 = 3;
+pub const GRAPHICS_TIER_ULTRA: i32 = 4;
+pub const GRAPHICS_TIER_EXTREME: i32 = 5;
+
+pub const GRAPHICS_VSYNC_OFF: i32 = 0;
+pub const GRAPHICS_VSYNC_ON: i32 = 1;
+pub const GRAPHICS_VSYNC_ADAPTIVE: i32 = 2;
+
+pub const GRAPHICS_CONFIG_VERSION: i32 = 2;
+
+const GRAPHICS_ALLOWED_REFRESH_FPS: [i32; 6] = [30, 60, 90, 120, 144, 240];
+const GRAPHICS_ALLOWED_FPS: [i32; 7] = [0, 30, 60, 90, 120, 144, 240];
+
+/// `[terrain, objectLod, shadow, particles]` per preset (`Low`..=`Ultra`).
+const GRAPHICS_TIER_BUNDLES: [[i32; 4]; 4] = [
+    [GRAPHICS_TIER_LOW, GRAPHICS_TIER_LOW, GRAPHICS_TIER_OFF, GRAPHICS_TIER_OFF],
+    [GRAPHICS_TIER_MEDIUM, GRAPHICS_TIER_MEDIUM, GRAPHICS_TIER_LOW, GRAPHICS_TIER_LOW],
+    [GRAPHICS_TIER_HIGH, GRAPHICS_TIER_HIGH, GRAPHICS_TIER_MEDIUM, GRAPHICS_TIER_LOW],
+    [GRAPHICS_TIER_ULTRA, GRAPHICS_TIER_ULTRA, GRAPHICS_TIER_HIGH, GRAPHICS_TIER_HIGH],
+];
+
+/// Subset of `GraphicsConfig` normalized by `GraphicsConfig::Normalize`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphicsConfigFields {
+    pub quality_preset: i32,
+    pub terrain_detail: i32,
+    pub object_lod: i32,
+    pub shadow_quality: i32,
+    pub particles_quality: i32,
+    pub vsync: i32,
+    pub fps_cap: i32,
+    pub render_scale: f32,
+    pub msaa_samples: i32,
+    pub brightness: f32,
+    pub gamma: f32,
+}
+
+#[inline]
+fn is_valid_graphics_tier(v: i32, allow_off: bool) -> bool {
+    if allow_off && v == GRAPHICS_TIER_OFF {
+        return true;
+    }
+    matches!(v, GRAPHICS_TIER_LOW | GRAPHICS_TIER_MEDIUM | GRAPHICS_TIER_HIGH | GRAPHICS_TIER_ULTRA)
+}
+
+#[inline]
+fn is_valid_graphics_vsync(v: i32) -> bool {
+    matches!(v, GRAPHICS_VSYNC_OFF | GRAPHICS_VSYNC_ON | GRAPHICS_VSYNC_ADAPTIVE)
+}
+
+#[inline]
+fn is_allowed_graphics_fps(v: i32) -> bool {
+    GRAPHICS_ALLOWED_FPS.contains(&v)
+}
+
+fn nearest_allowed_graphics_fps(v: i32) -> i32 {
+    if v <= 0 {
+        return 0;
+    }
+    let mut best = GRAPHICS_ALLOWED_FPS[0];
+    let mut best_diff = v.wrapping_sub(best).wrapping_abs();
+    for allowed in GRAPHICS_ALLOWED_FPS {
+        let diff = v.wrapping_sub(allowed).wrapping_abs();
+        if diff < best_diff {
+            best = allowed;
+            best_diff = diff;
+        }
+    }
+    best
+}
+
+/// Mirrors `GraphicsConfig::FpsCapForRefreshRate`.
+pub fn graphics_fps_cap_for_refresh_rate(refresh_hz: i32) -> i32 {
+    const UNKNOWN_REFRESH_CAP: i32 = 144;
+    if refresh_hz <= 0 {
+        return UNKNOWN_REFRESH_CAP;
+    }
+    for allowed in GRAPHICS_ALLOWED_REFRESH_FPS {
+        if allowed >= refresh_hz {
+            return allowed;
+        }
+    }
+    GRAPHICS_ALLOWED_REFRESH_FPS[GRAPHICS_ALLOWED_REFRESH_FPS.len() - 1]
+}
+
+/// Mirrors `GraphicsConfig::Migrate`.
+pub fn migrate_graphics_config(
+    version: &mut i32,
+    gamma: &mut f32,
+    fps_cap: &mut i32,
+    refresh_hz: i32,
+) -> bool {
+    if *version >= GRAPHICS_CONFIG_VERSION {
+        return false;
+    }
+    if *version < 1 && *gamma == 1.0_f32 {
+        *gamma = 1.2_f32;
+    }
+    if *fps_cap == 0 {
+        *fps_cap = graphics_fps_cap_for_refresh_rate(refresh_hz);
+    }
+    *version = GRAPHICS_CONFIG_VERSION;
+    true
+}
+
+/// Mirrors `GraphicsConfig::PickPresetFromRam`.
+pub fn pick_graphics_preset_from_ram(ram_mb: i32) -> i32 {
+    if ram_mb <= 0 {
+        return GRAPHICS_PRESET_HIGH;
+    }
+    if ram_mb < 4 * 1024 {
+        return GRAPHICS_PRESET_LOW;
+    }
+    if ram_mb < 8 * 1024 {
+        return GRAPHICS_PRESET_MEDIUM;
+    }
+    if ram_mb < 16 * 1024 {
+        return GRAPHICS_PRESET_HIGH;
+    }
+    GRAPHICS_PRESET_ULTRA
+}
+
+/// Mirrors `GraphicsConfig::ApplyPresetToTiers`.
+pub fn apply_graphics_preset_to_tiers(
+    preset: i32,
+    terrain_detail: &mut i32,
+    object_lod: &mut i32,
+    shadow_quality: &mut i32,
+    particles_quality: &mut i32,
+) {
+    if !(GRAPHICS_PRESET_LOW..=GRAPHICS_PRESET_ULTRA).contains(&preset) {
+        return;
+    }
+    let b = GRAPHICS_TIER_BUNDLES[preset as usize];
+    *terrain_detail = b[0];
+    *object_lod = b[1];
+    *shadow_quality = b[2];
+    *particles_quality = b[3];
+}
+
+/// Mirrors `GraphicsConfig::DerivePresetFromTiers`.
+pub fn derive_graphics_preset_from_tiers(
+    terrain_detail: i32,
+    object_lod: i32,
+    shadow_quality: i32,
+    particles_quality: i32,
+) -> i32 {
+    for (p, b) in GRAPHICS_TIER_BUNDLES.iter().enumerate() {
+        if terrain_detail == b[0]
+            && object_lod == b[1]
+            && shadow_quality == b[2]
+            && particles_quality == b[3]
+        {
+            return p as i32;
+        }
+    }
+    GRAPHICS_PRESET_CUSTOM
+}
+
+/// Mirrors `GraphicsConfig::Normalize`.
+pub fn normalize_graphics_config(cfg: &mut GraphicsConfigFields) -> bool {
+    let mut changed = false;
+
+    if cfg.quality_preset < GRAPHICS_PRESET_LOW || cfg.quality_preset > GRAPHICS_PRESET_CUSTOM {
+        cfg.quality_preset = derive_graphics_preset_from_tiers(
+            cfg.terrain_detail,
+            cfg.object_lod,
+            cfg.shadow_quality,
+            cfg.particles_quality,
+        );
+        changed = true;
+    }
+
+    if cfg.terrain_detail != GRAPHICS_TIER_EXTREME
+        && !is_valid_graphics_tier(cfg.terrain_detail, false)
+    {
+        cfg.terrain_detail = GRAPHICS_TIER_ULTRA;
+        changed = true;
+    }
+    if !is_valid_graphics_tier(cfg.object_lod, false) {
+        cfg.object_lod = GRAPHICS_TIER_ULTRA;
+        changed = true;
+    }
+    if !is_valid_graphics_tier(cfg.shadow_quality, true) {
+        cfg.shadow_quality = GRAPHICS_TIER_HIGH;
+        changed = true;
+    }
+    if !is_valid_graphics_tier(cfg.particles_quality, true) {
+        cfg.particles_quality = GRAPHICS_TIER_HIGH;
+        changed = true;
+    }
+
+    if !is_valid_graphics_vsync(cfg.vsync) {
+        cfg.vsync = GRAPHICS_VSYNC_ON;
+        changed = true;
+    }
+    if !is_allowed_graphics_fps(cfg.fps_cap) {
+        cfg.fps_cap = nearest_allowed_graphics_fps(cfg.fps_cap);
+        changed = true;
+    }
+
+    let mut clamp_f = |v: &mut f32, lo: f32, hi: f32| {
+        let c = cpp_clamp(*v, lo, hi);
+        if c != *v {
+            *v = c;
+            changed = true;
+        }
+    };
+    clamp_f(&mut cfg.brightness, 0.4_f32, 1.8_f32);
+    clamp_f(&mut cfg.gamma, 0.5_f32, 2.3_f32);
+    clamp_f(&mut cfg.render_scale, 1.0_f32, 2.0_f32);
+
+    if !matches!(cfg.msaa_samples, 0 | 2 | 4 | 8) {
+        cfg.msaa_samples = if cfg.msaa_samples >= 8 {
+            8
+        } else if cfg.msaa_samples >= 4 {
+            4
+        } else if cfg.msaa_samples >= 2 {
+            2
+        } else {
+            0
+        };
+        changed = true;
+    }
+
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +563,142 @@ mod tests {
         let t = derive_view_distances(1000.0, &tight);
         assert_eq!(t.objects, 150.0);
         assert_eq!(t.shadows, 150.0);
+    }
+
+    #[test]
+    fn mouse_config_migrate_and_normalize() {
+        assert_eq!(migrate_mouse_sensitivity(1.0, 1.5, 1.5), 1.0);
+        assert_eq!(migrate_mouse_sensitivity(1.0, 1.5, 0.75), 2.0);
+        assert_eq!(migrate_mouse_sensitivity(1.25, 1.5, 0.0), 1.25);
+        assert_eq!(migrate_mouse_sensitivity(1.25, 1.5, -2.0), 1.25);
+        assert!(migrate_mouse_sensitivity(1.0, 1.5, f32::NAN).is_nan());
+
+        let mut ok = MouseConfigTuning {
+            sensitivity_x: 1.0,
+            sensitivity_y: 1.0,
+            base_scale: 1.5,
+            mouse_dpi: 1600,
+            reference_dpi: 1600,
+            smoothing: 0.0,
+            accel_exponent: 1.0,
+            menu_cursor_scale: 1.0,
+            extended_range: false,
+        };
+        assert!(!normalize_mouse_config(&mut ok));
+
+        let mut clamp_std = MouseConfigTuning {
+            sensitivity_x: 0.1,
+            sensitivity_y: 2.5,
+            base_scale: 0.0,
+            mouse_dpi: 50,
+            reference_dpi: 64000,
+            smoothing: 1.5,
+            accel_exponent: 0.5,
+            menu_cursor_scale: 9.0,
+            extended_range: false,
+        };
+        assert!(normalize_mouse_config(&mut clamp_std));
+        assert_eq!(clamp_std.sensitivity_x, 0.5);
+        assert_eq!(clamp_std.sensitivity_y, 2.0);
+        assert_eq!(clamp_std.base_scale, 0.1);
+        assert_eq!(clamp_std.mouse_dpi, 100);
+        assert_eq!(clamp_std.reference_dpi, 32000);
+        assert_eq!(clamp_std.smoothing, 0.95);
+        assert_eq!(clamp_std.accel_exponent, 1.0);
+        assert_eq!(clamp_std.menu_cursor_scale, 4.0);
+
+        let mut ext = MouseConfigTuning {
+            sensitivity_x: 0.01,
+            sensitivity_y: 2.5,
+            extended_range: true,
+            ..ok
+        };
+        assert!(normalize_mouse_config(&mut ext));
+        assert_eq!(ext.sensitivity_x, 0.05);
+        assert_eq!(ext.sensitivity_y, 2.5);
+
+        let mut nan_cfg = MouseConfigTuning { sensitivity_x: f32::NAN, ..ok };
+        assert!(normalize_mouse_config(&mut nan_cfg));
+        assert!(nan_cfg.sensitivity_x.is_nan());
+    }
+
+    #[test]
+    fn graphics_config_helpers_and_normalize() {
+        assert_eq!(graphics_fps_cap_for_refresh_rate(0), 144);
+        assert_eq!(graphics_fps_cap_for_refresh_rate(-60), 144);
+        assert_eq!(graphics_fps_cap_for_refresh_rate(29), 30);
+        assert_eq!(graphics_fps_cap_for_refresh_rate(60), 60);
+        assert_eq!(graphics_fps_cap_for_refresh_rate(75), 90);
+        assert_eq!(graphics_fps_cap_for_refresh_rate(165), 240);
+        assert_eq!(graphics_fps_cap_for_refresh_rate(360), 240);
+
+        let (mut ver, mut gamma, mut fps) = (0, 1.0_f32, 0);
+        assert!(migrate_graphics_config(&mut ver, &mut gamma, &mut fps, 75));
+        assert_eq!((ver, gamma, fps), (GRAPHICS_CONFIG_VERSION, 1.2, 90));
+        assert!(!migrate_graphics_config(&mut ver, &mut gamma, &mut fps, 60));
+
+        let (mut ver, mut gamma, mut fps) = (1, 1.0_f32, 0);
+        assert!(migrate_graphics_config(&mut ver, &mut gamma, &mut fps, 0));
+        assert_eq!((ver, gamma, fps), (GRAPHICS_CONFIG_VERSION, 1.0, 144));
+
+        assert_eq!(pick_graphics_preset_from_ram(0), GRAPHICS_PRESET_HIGH);
+        assert_eq!(pick_graphics_preset_from_ram(-1024), GRAPHICS_PRESET_HIGH);
+        assert_eq!(pick_graphics_preset_from_ram(4095), GRAPHICS_PRESET_LOW);
+        assert_eq!(pick_graphics_preset_from_ram(4096), GRAPHICS_PRESET_MEDIUM);
+        assert_eq!(pick_graphics_preset_from_ram(8192), GRAPHICS_PRESET_HIGH);
+        assert_eq!(pick_graphics_preset_from_ram(16384), GRAPHICS_PRESET_ULTRA);
+
+        let (mut t, mut o, mut s, mut p) = (9, 9, 9, 9);
+        apply_graphics_preset_to_tiers(GRAPHICS_PRESET_MEDIUM, &mut t, &mut o, &mut s, &mut p);
+        assert_eq!(
+            (t, o, s, p),
+            (GRAPHICS_TIER_MEDIUM, GRAPHICS_TIER_MEDIUM, GRAPHICS_TIER_LOW, GRAPHICS_TIER_LOW)
+        );
+        assert_eq!(derive_graphics_preset_from_tiers(t, o, s, p), GRAPHICS_PRESET_MEDIUM);
+        apply_graphics_preset_to_tiers(GRAPHICS_PRESET_CUSTOM, &mut t, &mut o, &mut s, &mut p);
+        assert_eq!(derive_graphics_preset_from_tiers(t, o, s, p), GRAPHICS_PRESET_MEDIUM);
+        assert_eq!(derive_graphics_preset_from_tiers(5, 4, 3, 3), GRAPHICS_PRESET_CUSTOM);
+
+        let mut cfg = GraphicsConfigFields {
+            quality_preset: 99,
+            terrain_detail: GRAPHICS_TIER_OFF,
+            object_lod: GRAPHICS_TIER_EXTREME,
+            shadow_quality: GRAPHICS_TIER_EXTREME,
+            particles_quality: -1,
+            vsync: 42,
+            fps_cap: 75, // tie between 60 and 90 -> picks 60
+            render_scale: 0.5,
+            msaa_samples: 6,
+            brightness: 5.0,
+            gamma: f32::NAN,
+        };
+        assert!(normalize_graphics_config(&mut cfg));
+        assert_eq!(cfg.quality_preset, GRAPHICS_PRESET_CUSTOM);
+        assert_eq!(cfg.terrain_detail, GRAPHICS_TIER_ULTRA);
+        assert_eq!(cfg.object_lod, GRAPHICS_TIER_ULTRA);
+        assert_eq!(cfg.shadow_quality, GRAPHICS_TIER_HIGH);
+        assert_eq!(cfg.particles_quality, GRAPHICS_TIER_HIGH);
+        assert_eq!(cfg.vsync, GRAPHICS_VSYNC_ON);
+        assert_eq!(cfg.fps_cap, 60);
+        assert_eq!(cfg.render_scale, 1.0);
+        assert_eq!(cfg.msaa_samples, 4);
+        assert_eq!(cfg.brightness, 1.8);
+        assert!(cfg.gamma.is_nan());
+
+        // Extreme terrain detail is valid; Off is valid for shadow and particles.
+        let mut valid_edge = GraphicsConfigFields {
+            quality_preset: GRAPHICS_PRESET_CUSTOM,
+            terrain_detail: GRAPHICS_TIER_EXTREME,
+            object_lod: GRAPHICS_TIER_LOW,
+            shadow_quality: GRAPHICS_TIER_OFF,
+            particles_quality: GRAPHICS_TIER_OFF,
+            vsync: GRAPHICS_VSYNC_ADAPTIVE,
+            fps_cap: 0,
+            render_scale: 2.0,
+            msaa_samples: 8,
+            brightness: 0.4,
+            gamma: 2.3,
+        };
+        assert!(!normalize_graphics_config(&mut valid_edge));
     }
 }
