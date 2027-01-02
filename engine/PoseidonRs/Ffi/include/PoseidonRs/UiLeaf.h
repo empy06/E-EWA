@@ -80,6 +80,91 @@ extern "C"
     bool prs_ui_normalize_gamepad_config(float* deadzone_stick, float* deadzone_trigger, float* look_sensitivity);
     bool prs_ui_normalize_audio_volumes(int32_t* music, int32_t* effects, int32_t* speech);
 
+    typedef struct PoseidonAspectSettings
+    {
+        float left_fov;
+        float top_fov;
+        float ui_top_left_x;
+        float ui_top_left_y;
+        float ui_bottom_right_x;
+        float ui_bottom_right_y;
+        float world_left;
+        float world_top;
+        float world_right;
+        float world_bottom;
+    } PoseidonAspectSettings;
+
+    typedef struct PoseidonAspectPolicyInput
+    {
+        int32_t viewport_width;
+        int32_t viewport_height;
+        int32_t style;
+        int32_t ultrawide_clamp;
+    } PoseidonAspectPolicyInput;
+
+    typedef struct PoseidonAspectPolicyResult
+    {
+        float viewport_ratio;
+        float effective_ratio;
+        PoseidonAspectSettings settings;
+    } PoseidonAspectPolicyResult;
+
+    typedef struct PoseidonAspectLiveControls
+    {
+        bool override_enabled;
+        int32_t style;
+        int32_t clamp;
+        bool pillarbox;
+        bool hud_clamp;
+        bool manual_rect;
+        float rect_l;
+        float rect_t;
+        float rect_r;
+        float rect_b;
+    } PoseidonAspectLiveControls;
+
+    float prs_ui_aspect_sanitize_ratio(float ratio);
+    float prs_ui_aspect_ratio_from_dimensions(int32_t width, int32_t height);
+    float prs_ui_aspect_ratio_for_clamp(int32_t clamp);
+    void prs_ui_aspect_apply_centered_ui_band(PoseidonAspectSettings* settings, float target_ratio,
+                                              int32_t viewport_width, int32_t viewport_height);
+    void prs_ui_aspect_suggest_dimensions(float ratio, int32_t* out_width, int32_t* out_height);
+    PoseidonAspectSettings prs_ui_aspect_build_settings_for_ratio(float ratio);
+    PoseidonAspectPolicyResult prs_ui_aspect_resolve_policy(const PoseidonAspectPolicyInput* input);
+    PoseidonAspectSettings prs_ui_aspect_resolve_settings(int32_t preset, int32_t width, int32_t height,
+                                                          float custom_ratio);
+    int32_t prs_ui_aspect_infer_preset(const PoseidonAspectSettings* settings);
+    bool prs_ui_aspect_matches_preset(float ratio, int32_t preset, float tolerance);
+    float prs_ui_aspect_lateral_pillarbox_width(int32_t viewport_width, int32_t viewport_height);
+    PoseidonAspectSettings prs_ui_aspect_resolve_live(const PoseidonAspectLiveControls* controls,
+                                                      int32_t viewport_width, int32_t viewport_height);
+
+    typedef struct PoseidonViewDistances
+    {
+        float view;
+        float objects;
+        float shadows;
+    } PoseidonViewDistances;
+
+    typedef struct PoseidonViewDistanceLimits
+    {
+        float min_view;
+        float max_view;
+        float min_object;
+        float object_cap;
+        float min_shadow;
+        float shadow_cap;
+        float object_ratio;
+        float shadow_ratio;
+    } PoseidonViewDistanceLimits;
+
+    float prs_ui_view_distance_effective_view(float preferred_view, bool respect_mission, bool has_mission_view,
+                                              float mission_view, const PoseidonViewDistanceLimits* limits);
+    PoseidonViewDistances prs_ui_view_distance_derive(float view, const PoseidonViewDistanceLimits* limits);
+    PoseidonViewDistances prs_ui_view_distance_resolve(float preferred_view, bool respect_mission,
+                                                       bool has_mission_view, float mission_view,
+                                                       const PoseidonViewDistanceLimits* limits);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

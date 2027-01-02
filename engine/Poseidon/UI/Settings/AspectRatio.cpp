@@ -2,6 +2,9 @@
 
 #include <cmath>
 #include <limits>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -34,10 +37,44 @@ const PresetDefinition kPresetDefinitions[] = {
     {Custom, "Custom", 0.0f, 0, 0},
 };
 
+#if !POSEIDON_USE_RUST
 bool NearlyEqual(float a, float b, float tolerance = kPresetTolerance)
 {
     return std::fabs(a - b) <= tolerance;
 }
+#else
+Settings FromFfiSettings(const PoseidonAspectSettings& s)
+{
+    Settings out{};
+    out.leftFOV = s.left_fov;
+    out.topFOV = s.top_fov;
+    out.uiTopLeftX = s.ui_top_left_x;
+    out.uiTopLeftY = s.ui_top_left_y;
+    out.uiBottomRightX = s.ui_bottom_right_x;
+    out.uiBottomRightY = s.ui_bottom_right_y;
+    out.worldLeft = s.world_left;
+    out.worldTop = s.world_top;
+    out.worldRight = s.world_right;
+    out.worldBottom = s.world_bottom;
+    return out;
+}
+
+PoseidonAspectSettings ToFfiSettings(const Settings& s)
+{
+    PoseidonAspectSettings out{};
+    out.left_fov = s.leftFOV;
+    out.top_fov = s.topFOV;
+    out.ui_top_left_x = s.uiTopLeftX;
+    out.ui_top_left_y = s.uiTopLeftY;
+    out.ui_bottom_right_x = s.uiBottomRightX;
+    out.ui_bottom_right_y = s.uiBottomRightY;
+    out.world_left = s.worldLeft;
+    out.world_top = s.worldTop;
+    out.world_right = s.worldRight;
+    out.world_bottom = s.worldBottom;
+    return out;
+}
+#endif
 } // namespace
 
 const PresetDefinition* PresetDefinitions()
@@ -58,18 +95,29 @@ const PresetDefinition& GetPresetDefinition(Preset preset)
 
 float SanitizeRatio(float ratio)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_aspect_sanitize_ratio(ratio);
+#else
     return ratio > 0.0f ? ratio : kBaseRatio;
+#endif
 }
 
 float RatioFromDimensions(int width, int height)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_aspect_ratio_from_dimensions(width, height);
+#else
     if (width <= 0 || height <= 0)
         return kBaseRatio;
     return static_cast<float>(width) / static_cast<float>(height);
+#endif
 }
 
 float RatioForClamp(UltrawideClamp clamp)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_aspect_ratio_for_clamp(static_cast<int32_t>(clamp));
+#else
     switch (clamp)
     {
         case Clamp21x9:
@@ -80,10 +128,16 @@ float RatioForClamp(UltrawideClamp clamp)
         default:
             return 0.0f;
     }
+#endif
 }
 
 void ApplyCenteredUiBand(Settings& settings, float targetRatio, int viewportWidth, int viewportHeight)
 {
+#if POSEIDON_USE_RUST
+    PoseidonAspectSettings ffi = ToFfiSettings(settings);
+    prs_ui_aspect_apply_centered_ui_band(&ffi, targetRatio, viewportWidth, viewportHeight);
+    settings = FromFfiSettings(ffi);
+#else
     if (targetRatio <= 0.0f || viewportWidth <= 0 || viewportHeight <= 0)
         return;
 
@@ -114,10 +168,18 @@ void ApplyCenteredUiBand(Settings& settings, float targetRatio, int viewportWidt
     settings.uiTopLeftY = 0.0f;
     settings.uiBottomRightX = 1.0f;
     settings.uiBottomRightY = 1.0f;
+#endif
 }
 
 void SuggestDimensions(float ratio, int& width, int& height)
 {
+#if POSEIDON_USE_RUST
+    int32_t w = 0;
+    int32_t h = 0;
+    prs_ui_aspect_suggest_dimensions(ratio, &w, &h);
+    width = w;
+    height = h;
+#else
     ratio = SanitizeRatio(ratio);
 
     float bestError = std::numeric_limits<float>::max();
@@ -139,10 +201,14 @@ void SuggestDimensions(float ratio, int& width, int& height)
 
     width = bestWidth;
     height = bestHeight;
+#endif
 }
 
 Settings BuildSettingsForRatio(float ratio)
 {
+#if POSEIDON_USE_RUST
+    return FromFfiSettings(prs_ui_aspect_build_settings_for_ratio(ratio));
+#else
     ratio = SanitizeRatio(ratio);
 
     Settings settings{};
@@ -170,10 +236,24 @@ Settings BuildSettingsForRatio(float ratio)
     settings.uiBottomRightX = 1.0f;
     settings.uiBottomRightY = 1.0f - insetY;
     return settings;
+#endif
 }
 
 PolicyResult ResolvePolicy(const PolicyInput& input)
 {
+#if POSEIDON_USE_RUST
+    PoseidonAspectPolicyInput ffiIn{};
+    ffiIn.viewport_width = input.viewportWidth;
+    ffiIn.viewport_height = input.viewportHeight;
+    ffiIn.style = static_cast<int32_t>(input.style);
+    ffiIn.ultrawide_clamp = static_cast<int32_t>(input.ultrawideClamp);
+    const PoseidonAspectPolicyResult ffiOut = prs_ui_aspect_resolve_policy(&ffiIn);
+    PolicyResult result{};
+    result.viewportRatio = ffiOut.viewport_ratio;
+    result.effectiveRatio = ffiOut.effective_ratio;
+    result.settings = FromFfiSettings(ffiOut.settings);
+    return result;
+#else
     PolicyResult result{};
     result.viewportRatio = RatioFromDimensions(input.viewportWidth, input.viewportHeight);
     result.effectiveRatio = result.viewportRatio;
@@ -218,6 +298,7 @@ PolicyResult ResolvePolicy(const PolicyInput& input)
         result.settings.uiBottomRightY = 1.0f;
     }
     return result;
+#endif
 }
 
 PolicyInput SafeDefaultPolicy(int viewportWidth, int viewportHeight)
@@ -232,6 +313,10 @@ PolicyInput SafeDefaultPolicy(int viewportWidth, int viewportHeight)
 
 Settings ResolveSettings(Preset preset, int width, int height, const Settings& legacySettings, float customRatio)
 {
+#if POSEIDON_USE_RUST
+    (void)legacySettings;
+    return FromFfiSettings(prs_ui_aspect_resolve_settings(static_cast<int32_t>(preset), width, height, customRatio));
+#else
     if (preset == Custom)
         return BuildSettingsForRatio(customRatio);
 
@@ -247,10 +332,15 @@ Settings ResolveSettings(Preset preset, int width, int height, const Settings& l
     }
 
     return BuildSettingsForRatio(ratio);
+#endif
 }
 
 Preset InferPresetFromSettings(const Settings& settings)
 {
+#if POSEIDON_USE_RUST
+    const PoseidonAspectSettings ffi = ToFfiSettings(settings);
+    return static_cast<Preset>(prs_ui_aspect_infer_preset(&ffi));
+#else
     const Settings base = BuildSettingsForRatio(kBaseRatio);
     if (NearlyEqual(settings.leftFOV, base.leftFOV) && NearlyEqual(settings.topFOV, base.topFOV))
         return Auto;
@@ -264,18 +354,26 @@ Preset InferPresetFromSettings(const Settings& settings)
     }
 
     return Custom;
+#endif
 }
 
 bool MatchesPreset(float ratio, Preset preset, float tolerance)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_aspect_matches_preset(ratio, static_cast<int32_t>(preset), tolerance);
+#else
     if (preset == Auto || preset == Custom)
         return true;
 
     return std::fabs(SanitizeRatio(ratio) - GetPresetDefinition(preset).ratio) <= tolerance;
+#endif
 }
 
 float LateralPillarboxWidth(int viewportWidth, int viewportHeight)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_aspect_lateral_pillarbox_width(viewportWidth, viewportHeight);
+#else
     if (viewportWidth <= 0 || viewportHeight <= 0)
         return 0.0f;
     const float w = static_cast<float>(viewportWidth);
@@ -284,6 +382,7 @@ float LateralPillarboxWidth(int viewportWidth, int viewportHeight)
     if (w <= centerW)
         return 0.0f;
     return (w - centerW) * 0.5f;
+#endif
 }
 
 namespace
@@ -312,6 +411,7 @@ void SetGameplayActive(bool active)
     s_gameplayActive = active;
 }
 
+#if !POSEIDON_USE_RUST
 namespace
 {
 float ClampUnit(float v)
@@ -323,6 +423,7 @@ float ClampUnit(float v)
     return v;
 }
 } // namespace
+#endif
 
 LiveControls& Live()
 {
@@ -332,6 +433,20 @@ LiveControls& Live()
 
 Settings ResolveLive(const LiveControls& c, int viewportWidth, int viewportHeight)
 {
+#if POSEIDON_USE_RUST
+    PoseidonAspectLiveControls ffi{};
+    ffi.override_enabled = c.overrideEnabled;
+    ffi.style = static_cast<int32_t>(c.style);
+    ffi.clamp = static_cast<int32_t>(c.clamp);
+    ffi.pillarbox = c.pillarbox;
+    ffi.hud_clamp = c.hudClamp;
+    ffi.manual_rect = c.manualRect;
+    ffi.rect_l = c.rectL;
+    ffi.rect_t = c.rectT;
+    ffi.rect_r = c.rectR;
+    ffi.rect_b = c.rectB;
+    return FromFfiSettings(prs_ui_aspect_resolve_live(&ffi, viewportWidth, viewportHeight));
+#else
     const float viewportRatio = RatioFromDimensions(viewportWidth, viewportHeight);
 
     // Clamp band as a centered width-fraction of the window.  bandFrac==1
@@ -429,6 +544,7 @@ Settings ResolveLive(const LiveControls& c, int viewportWidth, int viewportHeigh
     }
 
     return settings;
+#endif
 }
 
 } // namespace AspectRatio

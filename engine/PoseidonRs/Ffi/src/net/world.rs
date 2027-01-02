@@ -430,3 +430,228 @@ pub unsafe extern "C" fn poseidon_net_world_build_session_name_fallback(
     let dst = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), outsz) };
     world::build_net_transport_session_name_fallback(cstr(session_name_init), cstr(hostname), dst)
 }
+
+/// # Safety
+/// All scalar and buffer pointers must be valid and writable for their specified lengths.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn poseidon_net_world_reset_session_packet(
+    actual_version: *mut i32,
+    required_version: *mut i32,
+    game_state: *mut i32,
+    max_players: *mut i32,
+    num_players: *mut i32,
+    password: *mut i16,
+    port: *mut i16,
+    equal_mod_required: *mut i16,
+    name: *mut c_char,
+    name_len: usize,
+    mission: *mut c_char,
+    mission_len: usize,
+    mod_buf: *mut c_char,
+    mod_len: usize,
+    version_tag: *mut c_char,
+    version_tag_len: usize,
+) {
+    if actual_version.is_null()
+        || required_version.is_null()
+        || game_state.is_null()
+        || max_players.is_null()
+        || num_players.is_null()
+        || password.is_null()
+        || port.is_null()
+        || equal_mod_required.is_null()
+    {
+        return;
+    }
+    let slice_mut = |p: *mut c_char, len: usize| -> &mut [u8] {
+        if p.is_null() || len == 0 {
+            &mut []
+        } else {
+            // SAFETY: caller promises `p` holds `len` writable bytes.
+            unsafe { std::slice::from_raw_parts_mut(p.cast::<u8>(), len) }
+        }
+    };
+    // SAFETY: caller promises all scalar pointers are valid and writable.
+    unsafe {
+        world::reset_session_packet(
+            &mut *actual_version,
+            &mut *required_version,
+            &mut *game_state,
+            &mut *max_players,
+            &mut *num_players,
+            &mut *password,
+            &mut *port,
+            &mut *equal_mod_required,
+            slice_mut(name, name_len),
+            slice_mut(mission, mission_len),
+            slice_mut(mod_buf, mod_len),
+            slice_mut(version_tag, version_tag_len),
+        );
+    }
+}
+
+/// # Safety
+/// All scalar and buffer pointers must be valid; input strings must be NUL-terminated (or null).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn poseidon_net_world_init_session_packet(
+    actual_version: *mut i32,
+    required_version: *mut i32,
+    game_state: *mut i32,
+    max_players: *mut i32,
+    num_players: *mut i32,
+    password: *mut i16,
+    port: *mut i16,
+    equal_mod_required: *mut i16,
+    name: *mut c_char,
+    name_len: usize,
+    mission: *mut c_char,
+    mission_len: usize,
+    mod_buf: *mut c_char,
+    mod_len: usize,
+    version_tag: *mut c_char,
+    version_tag_len: usize,
+    version_actual: i32,
+    version_required: i32,
+    eq_mod_req: bool,
+    max_players_val: i32,
+    password_protected: bool,
+    session_port: u16,
+    session_name: *const c_char,
+    src_mod: *const c_char,
+    src_version_tag: *const c_char,
+) {
+    if actual_version.is_null()
+        || required_version.is_null()
+        || game_state.is_null()
+        || max_players.is_null()
+        || num_players.is_null()
+        || password.is_null()
+        || port.is_null()
+        || equal_mod_required.is_null()
+    {
+        return;
+    }
+    let slice_mut = |p: *mut c_char, len: usize| -> &mut [u8] {
+        if p.is_null() || len == 0 {
+            &mut []
+        } else {
+            // SAFETY: caller promises `p` holds `len` writable bytes.
+            unsafe { std::slice::from_raw_parts_mut(p.cast::<u8>(), len) }
+        }
+    };
+    let cstr = |p: *const c_char| -> &[u8] {
+        if p.is_null() {
+            &[]
+        } else {
+            // SAFETY: caller promises non-null pointers are NUL-terminated.
+            unsafe { CStr::from_ptr(p) }.to_bytes()
+        }
+    };
+    // SAFETY: caller promises all scalar pointers are valid and writable.
+    unsafe {
+        world::init_session_packet(
+            &mut *actual_version,
+            &mut *required_version,
+            &mut *game_state,
+            &mut *max_players,
+            &mut *num_players,
+            &mut *password,
+            &mut *port,
+            &mut *equal_mod_required,
+            slice_mut(name, name_len),
+            slice_mut(mission, mission_len),
+            slice_mut(mod_buf, mod_len),
+            slice_mut(version_tag, version_tag_len),
+            version_actual,
+            version_required,
+            eq_mod_req,
+            max_players_val,
+            password_protected,
+            session_port,
+            cstr(session_name),
+            cstr(src_mod),
+            cstr(src_version_tag),
+        );
+    }
+}
+
+/// # Safety
+/// `game_state` and `mission` must be writable; `mission_src` must be NUL-terminated (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_update_session_description(
+    game_state: *mut i32,
+    mission: *mut c_char,
+    mission_len: usize,
+    state: i32,
+    mission_src: *const c_char,
+) {
+    if game_state.is_null() {
+        return;
+    }
+    let dst = if mission.is_null() || mission_len == 0 {
+        &mut []
+    } else {
+        // SAFETY: caller promises `mission` holds `mission_len` writable bytes.
+        unsafe { std::slice::from_raw_parts_mut(mission.cast::<u8>(), mission_len) }
+    };
+    let src = if mission_src.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises non-null `mission_src` is NUL-terminated.
+        unsafe { CStr::from_ptr(mission_src) }.to_bytes()
+    };
+    // SAFETY: caller promises `game_state` is valid and writable.
+    unsafe {
+        world::update_session_packet_description(&mut *game_state, dst, state, src);
+    }
+}
+
+/// # Safety
+/// `num_players` must be valid and writable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_apply_session_player_delta(
+    num_players: *mut i32,
+    delta: i32,
+) {
+    if num_players.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `num_players` is valid and writable.
+    unsafe {
+        world::apply_session_player_delta(&mut *num_players, delta);
+    }
+}
+
+/// # Safety
+/// `out_bytes` must be writable for at least 8 bytes (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_terminate_packet(
+    reason: u32,
+    out_bytes: *mut u8,
+) {
+    if out_bytes.is_null() {
+        return;
+    }
+    let pkt = world::build_terminate_session_packet(reason);
+    // SAFETY: caller promises `out_bytes` holds at least 8 writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(pkt.as_ptr(), out_bytes, 8);
+    }
+}
+
+/// # Safety
+/// `data` must be readable for `length` bytes when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_parse_terminate_reason(
+    data: *const u8,
+    length: usize,
+) -> u32 {
+    if data.is_null() || length == 0 {
+        return world::NTR_OTHER;
+    }
+    // SAFETY: caller promises `data` holds `length` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(data, length) };
+    world::parse_terminate_reason(slice)
+}

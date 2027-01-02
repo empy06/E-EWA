@@ -7,6 +7,8 @@
 //! - `ComputeNetTransportMessageAge` (`engine/Poseidon/Network/NetTransportMessageAge.hpp`)
 //! - `NetTransportPlayerValidationPolicy` (`engine/Poseidon/Network/NetTransportPlayerValidationPolicy.hpp`)
 //! - `NetTransportSessionPolicy` (`engine/Poseidon/Network/NetTransportSessionPolicy.cpp`)
+//! - `NetTransportSessionPacketState` (`engine/Poseidon/Network/NetTransportSessionPacketState.cpp`)
+//! - `NetTransportTermination` (`engine/Poseidon/Network/NetTransportTermination.cpp`)
 
 /// `NetworkFileTransferSegmentSize` (`NetworkFileTransfer.hpp`).
 pub const NETWORK_FILE_TRANSFER_SEGMENT_SIZE: i32 = 1024;
@@ -401,6 +403,161 @@ pub fn build_net_transport_session_name_fallback(
     n
 }
 
+/// `MAGIC_TERMINATE_SESSION` (`NetTransportProtocol.hpp`).
+pub const MAGIC_TERMINATE_SESSION: u32 = 0x7778_14a1;
+
+/// `LEN_SESSION_NAME` (`NetTransportProtocol.hpp`).
+pub const LEN_SESSION_NAME: usize = 256;
+
+/// `LEN_MISSION_NAME` (`NetTransportProtocol.hpp`).
+pub const LEN_MISSION_NAME: usize = 40;
+
+/// `MOD_LENGTH` (`NetTransport.hpp`).
+pub const MOD_LENGTH: usize = 80;
+
+/// `VERSION_TAG_LENGTH` (`NetTransport.hpp`).
+pub const VERSION_TAG_LENGTH: usize = 24;
+
+/// `NetTerminationReason` values (`NetTransport.hpp`).
+pub const NTR_TIMEOUT: u32 = 0;
+pub const NTR_DISCONNECTED: u32 = 1;
+pub const NTR_KICKED: u32 = 2;
+pub const NTR_BANNED: u32 = 3;
+pub const NTR_MISSING_ADDON: u32 = 4;
+pub const NTR_VERSION: u32 = 5;
+pub const NTR_OTHER: u32 = 6;
+
+/// Copies up to `dst.len()` bytes stopping at the first NUL byte, zero-pads the
+/// remainder (matching `strncpy`), and forces the final byte to NUL.
+fn strncpy_zero_terminated(dst: &mut [u8], src: &[u8]) {
+    if dst.is_empty() {
+        return;
+    }
+    let src = c_bytes(src);
+    let n = src.len().min(dst.len());
+    dst[..n].copy_from_slice(&src[..n]);
+    for b in &mut dst[n..] {
+        *b = 0;
+    }
+    dst[dst.len() - 1] = 0;
+}
+
+/// Mirrors `ResetNetTransportSessionPacket` (`NetTransportSessionPacketState.cpp`).
+#[allow(clippy::too_many_arguments)]
+pub fn reset_session_packet(
+    actual_version: &mut i32,
+    required_version: &mut i32,
+    game_state: &mut i32,
+    max_players: &mut i32,
+    num_players: &mut i32,
+    password: &mut i16,
+    port: &mut i16,
+    equal_mod_required: &mut i16,
+    name: &mut [u8],
+    mission: &mut [u8],
+    mod_buf: &mut [u8],
+    version_tag: &mut [u8],
+) {
+    *actual_version = 0;
+    *required_version = 0;
+    *game_state = 0;
+    *max_players = 0;
+    *num_players = 0;
+    *password = 0;
+    *port = 0;
+    *equal_mod_required = 0;
+    if let Some(first) = name.first_mut() {
+        *first = 0;
+    }
+    if let Some(first) = mission.first_mut() {
+        *first = 0;
+    }
+    if let Some(first) = mod_buf.first_mut() {
+        *first = 0;
+    }
+    if let Some(first) = version_tag.first_mut() {
+        *first = 0;
+    }
+}
+
+/// Mirrors `InitializeNetTransportSessionPacket` (`NetTransportSessionPacketState.cpp`).
+#[allow(clippy::too_many_arguments)]
+pub fn init_session_packet(
+    actual_version: &mut i32,
+    required_version: &mut i32,
+    game_state: &mut i32,
+    max_players: &mut i32,
+    num_players: &mut i32,
+    password: &mut i16,
+    port: &mut i16,
+    equal_mod_required: &mut i16,
+    name: &mut [u8],
+    mission: &mut [u8],
+    mod_buf: &mut [u8],
+    version_tag: &mut [u8],
+    version_actual: i32,
+    version_required: i32,
+    eq_mod_req: bool,
+    max_players_val: i32,
+    password_protected: bool,
+    session_port: u16,
+    session_name: &[u8],
+    src_mod: &[u8],
+    src_version_tag: &[u8],
+) {
+    *actual_version = version_actual;
+    *required_version = version_required;
+    *equal_mod_required = i16::from(eq_mod_req);
+    *max_players = max_players_val;
+    *num_players = 0;
+    *password = i16::from(password_protected);
+    *port = session_port as i16;
+    strncpy_zero_terminated(name, session_name);
+    strncpy_zero_terminated(mod_buf, src_mod);
+    strncpy_zero_terminated(version_tag, src_version_tag);
+    if let Some(first) = mission.first_mut() {
+        *first = 0;
+    }
+    *game_state = 0;
+}
+
+/// Mirrors `UpdateNetTransportSessionPacketDescription` (`NetTransportSessionPacketState.cpp`).
+pub fn update_session_packet_description(
+    game_state: &mut i32,
+    mission: &mut [u8],
+    state: i32,
+    mission_src: &[u8],
+) {
+    *game_state = state;
+    strncpy_zero_terminated(mission, mission_src);
+}
+
+/// Mirrors `ApplyNetTransportSessionPlayerDelta` (`NetTransportSessionPacketState.cpp`).
+pub fn apply_session_player_delta(num_players: &mut i32, delta: i32) {
+    *num_players = num_players.wrapping_add(delta);
+    if *num_players < 0 {
+        *num_players = 0;
+    }
+}
+
+/// Mirrors `BuildNetTransportTerminateSessionPacket` (`NetTransportTermination.cpp`).
+///
+/// Layout matches `#pragma pack(push, 1) struct TerminateSessionPacket { u32 magic; u32 reason; }`.
+pub fn build_terminate_session_packet(reason: u32) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    out[0..4].copy_from_slice(&MAGIC_TERMINATE_SESSION.to_le_bytes());
+    out[4..8].copy_from_slice(&reason.to_le_bytes());
+    out
+}
+
+/// Mirrors `ParseNetTransportTerminateReason` (`NetTransportTermination.cpp`).
+pub fn parse_terminate_reason(data: &[u8]) -> u32 {
+    if data.len() < 8 {
+        return NTR_OTHER;
+    }
+    u32::from_le_bytes([data[4], data[5], data[6], data[7]])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -642,5 +799,117 @@ mod tests {
         assert_eq!(buf[7], 0);
 
         assert_eq!(build_net_transport_session_name_fallback(b"a", b"b", &mut []), 0);
+    }
+
+    #[test]
+    fn session_packet_state_helpers() {
+        let mut actual_version = 10;
+        let mut required_version = 9;
+        let mut game_state = 3;
+        let mut max_players = 16;
+        let mut num_players = 5;
+        let mut password = 1_i16;
+        let mut port = 2302_i16;
+        let mut equal_mod_required = 1_i16;
+        let mut name = [b'x'; LEN_SESSION_NAME];
+        let mut mission = [b'y'; LEN_MISSION_NAME];
+        let mut mod_buf = [b'z'; MOD_LENGTH];
+        let mut version_tag = [b'w'; VERSION_TAG_LENGTH];
+
+        reset_session_packet(
+            &mut actual_version,
+            &mut required_version,
+            &mut game_state,
+            &mut max_players,
+            &mut num_players,
+            &mut password,
+            &mut port,
+            &mut equal_mod_required,
+            &mut name,
+            &mut mission,
+            &mut mod_buf,
+            &mut version_tag,
+        );
+        assert_eq!(
+            (
+                actual_version,
+                required_version,
+                game_state,
+                max_players,
+                num_players,
+                password,
+                port,
+                equal_mod_required,
+            ),
+            (0, 0, 0, 0, 0, 0, 0, 0)
+        );
+        assert_eq!((name[0], mission[0], mod_buf[0], version_tag[0]), (0, 0, 0, 0));
+
+        // Fill buffers with sentinel to verify strncpy zero-padding.
+        name.fill(0xAA);
+        mod_buf.fill(0xBB);
+        version_tag.fill(0xCC);
+        mission.fill(0xDD);
+
+        let long_name = [b'N'; LEN_SESSION_NAME + 10];
+        init_session_packet(
+            &mut actual_version,
+            &mut required_version,
+            &mut game_state,
+            &mut max_players,
+            &mut num_players,
+            &mut password,
+            &mut port,
+            &mut equal_mod_required,
+            &mut name,
+            &mut mission,
+            &mut mod_buf,
+            &mut version_tag,
+            199,
+            196,
+            true,
+            32,
+            true,
+            2305,
+            &long_name,
+            b"@mod1;@mod2",
+            b"1.99",
+        );
+        assert_eq!((actual_version, required_version, equal_mod_required), (199, 196, 1));
+        assert_eq!((max_players, num_players, password, port, game_state), (32, 0, 1, 2305, 0));
+        assert!(name[..LEN_SESSION_NAME - 1].iter().all(|&b| b == b'N'));
+        assert_eq!(name[LEN_SESSION_NAME - 1], 0);
+        assert_eq!(&mod_buf[..11], b"@mod1;@mod2");
+        assert!(mod_buf[11..].iter().all(|&b| b == 0));
+        assert_eq!(&version_tag[..4], b"1.99");
+        assert!(version_tag[4..].iter().all(|&b| b == 0));
+        assert_eq!(mission[0], 0);
+
+        mission.fill(0xEE);
+        update_session_packet_description(&mut game_state, &mut mission, 7, b"co10_test");
+        assert_eq!(game_state, 7);
+        assert_eq!(&mission[..9], b"co10_test");
+        assert!(mission[9..].iter().all(|&b| b == 0));
+
+        apply_session_player_delta(&mut num_players, 3);
+        assert_eq!(num_players, 3);
+        apply_session_player_delta(&mut num_players, -10);
+        assert_eq!(num_players, 0);
+    }
+
+    #[test]
+    fn terminate_session_packet_roundtrip_and_fallback() {
+        let pkt = build_terminate_session_packet(NTR_BANNED);
+        assert_eq!(&pkt[0..4], &MAGIC_TERMINATE_SESSION.to_le_bytes());
+        assert_eq!(&pkt[4..8], &NTR_BANNED.to_le_bytes());
+        assert_eq!(parse_terminate_reason(&pkt), NTR_BANNED);
+
+        // Short / empty buffers fall back to NTR_OTHER.
+        assert_eq!(parse_terminate_reason(&[]), NTR_OTHER);
+        assert_eq!(parse_terminate_reason(&[0, 1, 2, 3, 4, 5, 6]), NTR_OTHER);
+
+        // Arbitrary magic is ignored by ParseNetTransportTerminateReason (matches C++).
+        let custom = [0, 0, 0, 0, NTR_KICKED as u8, 0, 0, 0, 0xFF];
+        assert_eq!(parse_terminate_reason(&custom), NTR_KICKED);
     }
 }
