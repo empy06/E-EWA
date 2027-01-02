@@ -19,6 +19,7 @@ poseidon-render = { path = "../Render" }
 poseidon-script = { path = "../Script" }
 poseidon-world = { path = "../World" }
 poseidon-game = { path = "../Game" }
+poseidon-ui = { path = "../Ui" }
 tempfile = "3"
 
 [lints.rust]

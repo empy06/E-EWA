@@ -1,0 +1,17 @@
+[package]
+name = "poseidon-ui"
+version = "0.1.0"
+edition = "2021"
+description = "UI layout and widget leaf math for the Poseidon engine"
+license = "GPL-3.0-or-later"
+rust-version = "1.79"
+publish = false
+
+[dependencies]
+poseidon-core = { path = "../Core" }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
