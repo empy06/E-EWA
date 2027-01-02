@@ -79,7 +79,7 @@ std::string HexF32(float v)
     return std::string(buf);
 }
 
-void DumpVec3Hex(Dump& out, const std::string& prefix, const Vector3& v)
+void DumpVec3Hex(Oracle::Dump& out, const std::string& prefix, const Vector3& v)
 {
     out.Text(prefix + ".x", HexF32(v.X()));
     out.Text(prefix + ".y", HexF32(v.Y()));

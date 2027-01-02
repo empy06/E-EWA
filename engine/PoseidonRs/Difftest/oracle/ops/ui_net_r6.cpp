@@ -5,6 +5,11 @@
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
 #include <Poseidon/UI/Settings/ViewDistance.hpp>
 
+namespace Poseidon::AspectRatio
+{
+void ApplyCenteredUiBand(Settings& settings, float targetRatio, int viewportWidth, int viewportHeight);
+}
+
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -292,8 +297,8 @@ void RunSessionPacketState(Cursor& cur, Oracle::Dump& out)
     MPVersionInfo ver{};
     ver.versionActual = va;
     ver.versionRequired = vr;
-    ver.mod = modStr.c_str();
-    ver.versionTag = verTag.c_str();
+    std::strncpy(ver.mod, modStr.c_str(), sizeof(ver.mod) - 1);
+    std::strncpy(ver.versionTag, verTag.c_str(), sizeof(ver.versionTag) - 1);
 
     InitializeNetTransportSessionPacket(pkt, ver, eqU != 0, maxp, pwU != 0, port, sessionName.c_str());
     out.Int("ini_av", pkt.actualVersion);

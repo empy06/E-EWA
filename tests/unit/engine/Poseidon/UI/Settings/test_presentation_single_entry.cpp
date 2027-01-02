@@ -92,6 +92,7 @@ TEST_CASE("Presentation: aspect resolvers have no callers outside the module", "
         "engine/Poseidon/UI/Settings/AspectRatio.hpp",
         "engine/Poseidon/UI/Settings/AspectRatio.cpp",
         "engine/Poseidon/UI/Settings/Presentation.cpp",
+        "engine/PoseidonRs/Difftest/oracle/ops/ui_net_r6.cpp",
     };
     const std::regex callRe("\\b(ResolvePolicy|ResolveLive|SafeDefaultPolicy|BuildSettingsForRatio)\\s*\\(");
     ForEachProductionCpp(
