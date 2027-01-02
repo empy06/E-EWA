@@ -790,6 +790,112 @@ pub fn ai_exposure_dirty_cells(
     }
 }
 
+/// Matches `TargetSide` enum values in `engine/Poseidon/World/Scene/Object.hpp`.
+pub const TARGET_SIDE_EAST: i32 = 0;
+pub const TARGET_SIDE_WEST: i32 = 1;
+pub const TARGET_SIDE_GUERRILA: i32 = 2;
+pub const TARGET_SIDE_CIVILIAN: i32 = 3;
+pub const TARGET_SIDE_UNKNOWN: i32 = 4;
+pub const TARGET_SIDE_ENEMY: i32 = 5;
+pub const TARGET_SIDE_FRIENDLY: i32 = 6;
+pub const TARGET_SIDE_LOGIC: i32 = 7;
+
+/// Matches language constants in `engine/Poseidon/UI/Locale/Languages.hpp`.
+pub const LANG_CZECH: i32 = 0x05;
+pub const LANG_ENGLISH: i32 = 0x09;
+
+/// Key fields of `AITargetChange` used by `AIMap::AddChange` pair cancellation
+/// (`engine/Poseidon/AI/AICenterStats.cpp`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AiTargetChangeKey {
+    pub id_exact: u64,
+    pub type_id: u64,
+    pub erase: bool,
+    pub enemy: bool,
+}
+
+/// Matches the backward insert-delete cancellation scan in `AIMap::AddChange`
+/// (`engine/Poseidon/AI/AICenterStats.cpp`).
+///
+/// When `erase && id_exact != 0`, scans `queue` in reverse for the first entry with
+/// `entry.id_exact == id_exact`. Returns its index if `!entry.erase && entry.enemy == enemy
+/// && entry.type_id == type_id`; otherwise breaks and returns `-1`.
+pub fn ai_map_find_cancel_change(
+    queue: &[AiTargetChangeKey],
+    erase: bool,
+    enemy: bool,
+    id_exact: u64,
+    type_id: u64,
+) -> i32 {
+    if !erase || id_exact == 0 {
+        return -1;
+    }
+    for (i, change) in queue.iter().enumerate().rev() {
+        if change.id_exact == id_exact {
+            if !change.erase && change.enemy == enemy && change.type_id == type_id {
+                return i as i32;
+            }
+            break;
+        }
+    }
+    -1
+}
+
+/// Matches `AICenter::GetLanguage()` in `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// Returns `Czech` (`0x05`) for `TEast` and `English` (`0x09`) for all other sides
+/// (including the default fallback without invoking `Fail`).
+pub fn ai_center_get_language(side: i32) -> i32 {
+    match side {
+        TARGET_SIDE_EAST => LANG_CZECH,
+        TARGET_SIDE_WEST | TARGET_SIDE_GUERRILA | TARGET_SIDE_CIVILIAN | TARGET_SIDE_LOGIC => {
+            LANG_ENGLISH
+        }
+        _ => LANG_ENGLISH,
+    }
+}
+
+/// Matches `AICenter::IsFriendly(TargetSide side)` in `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// In C++, `0.6` is a `double` literal, so `_friends[side]` is promoted to `f64` before
+/// comparison. Out-of-range sides (other than `TFriendly` / `TEnemy`) and `NaN` return `false`.
+pub fn ai_center_is_friendly(friends: &[f32], side: i32) -> bool {
+    if side == TARGET_SIDE_FRIENDLY {
+        return true;
+    }
+    if side == TARGET_SIDE_ENEMY {
+        return false;
+    }
+    if !(0..TARGET_SIDE_UNKNOWN).contains(&side) {
+        return false;
+    }
+    match friends.get(side as usize) {
+        Some(&f) => f64::from(f) >= 0.6_f64,
+        None => false,
+    }
+}
+
+/// Matches `AICenter::IsEnemy(TargetSide side)` in `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// In C++, `0.6` is a `double` literal, so `_friends[side]` is promoted to `f64` before
+/// comparison. Out-of-range sides (other than `TFriendly` / `TEnemy`) and `NaN` return `false`.
+pub fn ai_center_is_enemy(friends: &[f32], side: i32) -> bool {
+    if side == TARGET_SIDE_FRIENDLY {
+        return false;
+    }
+    if side == TARGET_SIDE_ENEMY {
+        return true;
+    }
+    if !(0..TARGET_SIDE_UNKNOWN).contains(&side) {
+        return false;
+    }
+    match friends.get(side as usize) {
+        Some(&f) => f64::from(f) < 0.6_f64,
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1373,5 +1479,66 @@ mod tests {
         let r3 = collect(50, 60, 125.0, land_range, land_mask);
         assert_eq!(r3.len(), 29);
         assert!(r3.windows(2).all(|w| w[0].1 < w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
+    }
+
+    #[test]
+    fn ai_map_find_cancel_change_cases() {
+        let q = [
+            AiTargetChangeKey { id_exact: 10, type_id: 1, erase: false, enemy: true },
+            AiTargetChangeKey { id_exact: 20, type_id: 2, erase: false, enemy: false },
+            AiTargetChangeKey { id_exact: 10, type_id: 1, erase: true, enemy: true },
+        ];
+        // Non-erase or null id_exact never cancels.
+        assert_eq!(ai_map_find_cancel_change(&q, false, true, 10, 1), -1);
+        assert_eq!(ai_map_find_cancel_change(&q, true, true, 0, 1), -1);
+        // Empty queue returns -1.
+        assert_eq!(ai_map_find_cancel_change(&[], true, true, 10, 1), -1);
+        // Matching insert at index 1.
+        assert_eq!(ai_map_find_cancel_change(&q, true, false, 20, 2), 1);
+        // Mismatched enemy/type stops scan and returns -1.
+        assert_eq!(ai_map_find_cancel_change(&q, true, true, 20, 2), -1);
+        assert_eq!(ai_map_find_cancel_change(&q, true, false, 20, 99), -1);
+        // Most recent entry with id_exact=10 is erase=true -> breaks without matching index 0.
+        assert_eq!(ai_map_find_cancel_change(&q, true, true, 10, 1), -1);
+        // Unknown id_exact returns -1.
+        assert_eq!(ai_map_find_cancel_change(&q, true, true, 999, 1), -1);
+    }
+
+    #[test]
+    fn ai_center_side_helpers_cases() {
+        assert_eq!(ai_center_get_language(TARGET_SIDE_EAST), LANG_CZECH);
+        assert_eq!(ai_center_get_language(TARGET_SIDE_WEST), LANG_ENGLISH);
+        assert_eq!(ai_center_get_language(TARGET_SIDE_GUERRILA), LANG_ENGLISH);
+        assert_eq!(ai_center_get_language(TARGET_SIDE_CIVILIAN), LANG_ENGLISH);
+        assert_eq!(ai_center_get_language(TARGET_SIDE_LOGIC), LANG_ENGLISH);
+        assert_eq!(ai_center_get_language(TARGET_SIDE_UNKNOWN), LANG_ENGLISH);
+        assert_eq!(ai_center_get_language(-1), LANG_ENGLISH);
+
+        // Threshold around 0.6_f64:
+        // 0.6_f32 (0x3f19999a) = 0.6000000238418579 >= 0.6_f64
+        // next down (0x3f199999) = 0.5999999642372131 < 0.6_f64
+        let below = f32::from_bits(0x3f19_9999);
+        let at_or_above = 0.6_f32;
+        let friends = [below, at_or_above, 0.0_f32, f32::NAN];
+
+        assert!(!ai_center_is_friendly(&friends, TARGET_SIDE_EAST));
+        assert!(ai_center_is_enemy(&friends, TARGET_SIDE_EAST));
+        assert!(ai_center_is_friendly(&friends, TARGET_SIDE_WEST));
+        assert!(!ai_center_is_enemy(&friends, TARGET_SIDE_WEST));
+        assert!(!ai_center_is_friendly(&friends, TARGET_SIDE_GUERRILA));
+        assert!(ai_center_is_enemy(&friends, TARGET_SIDE_GUERRILA));
+        // NaN returns false for both.
+        assert!(!ai_center_is_friendly(&friends, TARGET_SIDE_CIVILIAN));
+        assert!(!ai_center_is_enemy(&friends, TARGET_SIDE_CIVILIAN));
+        // Special sides.
+        assert!(ai_center_is_friendly(&friends, TARGET_SIDE_FRIENDLY));
+        assert!(!ai_center_is_enemy(&friends, TARGET_SIDE_FRIENDLY));
+        assert!(!ai_center_is_friendly(&friends, TARGET_SIDE_ENEMY));
+        assert!(ai_center_is_enemy(&friends, TARGET_SIDE_ENEMY));
+        // Out-of-range sides return false for both.
+        for s in [-1, TARGET_SIDE_UNKNOWN, TARGET_SIDE_LOGIC, 99] {
+            assert!(!ai_center_is_friendly(&friends, s));
+            assert!(!ai_center_is_enemy(&friends, s));
+        }
     }
 }

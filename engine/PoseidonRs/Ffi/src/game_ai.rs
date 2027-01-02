@@ -1,8 +1,8 @@
 //! C interface to `poseidon_game::ai`.
 
 use poseidon_game::ai::{
-    self, ExperienceDestroyInfo, LicensePlateTextFrame, LicensePlateTextTuning, LockerItemCell,
-    PathNode,
+    self, AiTargetChangeKey, ExperienceDestroyInfo, LicensePlateTextFrame, LicensePlateTextTuning,
+    LockerItemCell, PathNode,
 };
 
 /// # Safety
@@ -528,4 +528,71 @@ pub unsafe extern "C" fn prs_ai_exposure_dirty_cells(
             unsafe { cb(ctx, cx, cz) };
         },
     );
+}
+
+/// Matches the backward insert-delete cancellation scan in `AIMap::AddChange`
+/// (`engine/Poseidon/AI/AICenterStats.cpp`).
+///
+/// # Safety
+/// `queue` must be readable for `count` elements when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_map_find_cancel_change(
+    queue: *const AiTargetChangeKey,
+    count: usize,
+    erase: bool,
+    enemy: bool,
+    id_exact: u64,
+    type_id: u64,
+) -> i32 {
+    let slice = if count == 0 || queue.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `queue` holds `count` readable entries.
+        unsafe { std::slice::from_raw_parts(queue, count) }
+    };
+    ai::ai_map_find_cancel_change(slice, erase, enemy, id_exact, type_id)
+}
+
+/// Matches `AICenter::GetLanguage()` in `engine/Poseidon/AI/AICenterStats.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_ai_center_get_language(side: i32) -> i32 {
+    ai::ai_center_get_language(side)
+}
+
+/// Matches `AICenter::IsFriendly(TargetSide side)` in `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// # Safety
+/// `friends` must be readable for `count` floats when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_center_is_friendly(
+    friends: *const f32,
+    count: usize,
+    side: i32,
+) -> bool {
+    let slice = if count == 0 || friends.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `friends` holds `count` readable floats.
+        unsafe { std::slice::from_raw_parts(friends, count) }
+    };
+    ai::ai_center_is_friendly(slice, side)
+}
+
+/// Matches `AICenter::IsEnemy(TargetSide side)` in `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// # Safety
+/// `friends` must be readable for `count` floats when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_center_is_enemy(
+    friends: *const f32,
+    count: usize,
+    side: i32,
+) -> bool {
+    let slice = if count == 0 || friends.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `friends` holds `count` readable floats.
+        unsafe { std::slice::from_raw_parts(friends, count) }
+    };
+    ai::ai_center_is_enemy(slice, side)
 }

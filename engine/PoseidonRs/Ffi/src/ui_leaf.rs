@@ -15,7 +15,8 @@ use poseidon_ui::{
     graphics_fps_cap_for_refresh_rate, graphics_object_lod_tier_to_bias,
     graphics_terrain_grid_for_tier, graphics_vsync_to_interval, has_any_modifier,
     infer_preset_from_settings, is_display_windowed_size, is_gamepad_code, is_kbm_code,
-    is_mission_relative_asset_path, is_stringtable_token_char, is_wrap_whitespace,
+    is_mission_relative_asset_path, is_posix_locale_alias_match, is_stringtable_token_char,
+    is_supported_language_alias_match, is_wrap_whitespace,
     lateral_pillarbox_width, logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom,
     migrate_graphics_config, migrate_legacy_display_style, migrate_mouse_sensitivity,
     normalize_audio_volumes, normalize_display_monitor_and_mode,
@@ -1394,4 +1395,56 @@ pub unsafe extern "C" fn prs_ui_normalize_mission_relative_path(
         *out.add(n) = 0;
     }
     n
+}
+
+// --- SupportedLanguages ---
+
+/// # Safety
+/// `language` must be readable for `language_len` bytes when `language_len > 0` (or null).
+/// `alias` must be readable for `alias_len` bytes when `alias_len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_is_supported_language_alias_match(
+    language: *const c_char,
+    language_len: usize,
+    alias: *const c_char,
+    alias_len: usize,
+) -> bool {
+    let lang = if language.is_null() || language_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `language` holds `language_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(language.cast::<u8>(), language_len) }
+    };
+    let al = if alias.is_null() || alias_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `alias` holds `alias_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(alias.cast::<u8>(), alias_len) }
+    };
+    is_supported_language_alias_match(lang, al)
+}
+
+/// # Safety
+/// `loc` must be readable for `loc_len` bytes when `loc_len > 0` (or null).
+/// `alias` must be readable for `alias_len` bytes when `alias_len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_is_posix_locale_alias_match(
+    loc: *const c_char,
+    loc_len: usize,
+    alias: *const c_char,
+    alias_len: usize,
+) -> bool {
+    let l = if loc.is_null() || loc_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `loc` holds `loc_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(loc.cast::<u8>(), loc_len) }
+    };
+    let al = if alias.is_null() || alias_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `alias` holds `alias_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(alias.cast::<u8>(), alias_len) }
+    };
+    is_posix_locale_alias_match(l, al)
 }

@@ -2,7 +2,7 @@
 
 use poseidon_game::mission::{
     self, AsoDoor, AsoIterField, AsoIteratorState, OperDoor, OperFieldRasterizeBounds,
-    OperMapFieldCell, OperPathStep, TitleEffectTimed,
+    OperMapCellRange, OperMapFieldCell, OperPathStep, TitleEffectTimed,
 };
 
 /// Matches `OperHeuristic(float dx, float dz)`.
@@ -802,4 +802,83 @@ pub unsafe extern "C" fn prs_oper_result_path_clamp_costs(
             unsafe { cb(ctx, idx) };
         }
     })
+}
+
+/// Intersects `[x_min..=x_max] x [z_min..=z_max]` with `[0, land_range) x [0, land_range)`
+/// for `OperMap::CreateMap` (`engine/Poseidon/Game/OperMap.cpp`).
+///
+/// # Safety
+/// If `out` is non-null, it must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_map_clamp_create_range(
+    x_min: i32,
+    z_min: i32,
+    x_max: i32,
+    z_max: i32,
+    land_range: i32,
+    out: *mut OperMapCellRange,
+) -> bool {
+    let Some(range) = mission::oper_map_clamp_create_range(x_min, z_min, x_max, z_max, land_range)
+    else {
+        return false;
+    };
+    if !out.is_null() {
+        // SAFETY: caller promises `out` is valid and writable when non-null.
+        unsafe { out.write(range) };
+    }
+    true
+}
+
+/// Matches `operator<(OperItem& a, OperItem& b)` in `engine/Poseidon/Game/OperMap.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_oper_item_less(a_cost: f32, a_heur: f32, b_cost: f32, b_heur: f32) -> bool {
+    mission::oper_item_less(a_cost, a_heur, b_cost, b_heur)
+}
+
+/// Matches `operator<=(OperItem& a, OperItem& b)` in `engine/Poseidon/Game/OperMap.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_oper_item_less_or_equal(
+    a_cost: f32,
+    a_heur: f32,
+    b_cost: f32,
+    b_heur: f32,
+) -> bool {
+    mission::oper_item_less_or_equal(a_cost, a_heur, b_cost, b_heur)
+}
+
+/// Matches the sample center `(xt, zt)` computation in `OperField::CreateField`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+///
+/// # Safety
+/// Non-null `out_xt` and `out_zt` must be valid and writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn prs_oper_field_sample_center(
+    field_x: i32,
+    field_z: i32,
+    ix: i32,
+    iz: i32,
+    land_grid: f32,
+    oper_item_grid: f32,
+    out_xt: *mut f32,
+    out_zt: *mut f32,
+) {
+    let [xt, zt] =
+        mission::oper_field_sample_center(field_x, field_z, ix, iz, land_grid, oper_item_grid);
+    // SAFETY: caller promises non-null output pointers are valid and writable.
+    unsafe {
+        if !out_xt.is_null() {
+            out_xt.write(xt);
+        }
+        if !out_zt.is_null() {
+            out_zt.write(zt);
+        }
+    }
+}
+
+/// Matches the water classification check in `OperField::CreateField`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+#[no_mangle]
+pub extern "C" fn prs_oper_field_classify_water(yt: f32) -> i32 {
+    mission::oper_field_classify_water(yt)
 }

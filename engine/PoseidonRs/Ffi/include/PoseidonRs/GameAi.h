@@ -93,6 +93,20 @@ extern "C"
     void prs_ai_exposure_dirty_cells(int32_t x, int32_t z, float max_range, float inv_land_grid, int32_t land_range,
                                      int32_t land_range_mask, void* ctx, PrsAiCellCallback callback);
 
+    typedef struct PrsAiTargetChangeKey
+    {
+        uint64_t id_exact;
+        uint64_t type_id;
+        bool erase;
+        bool enemy;
+    } PrsAiTargetChangeKey;
+
+    int32_t prs_ai_map_find_cancel_change(const PrsAiTargetChangeKey* queue, size_t count, bool erase, bool enemy,
+                                          uint64_t id_exact, uint64_t type_id);
+    int32_t prs_ai_center_get_language(int32_t side);
+    bool prs_ai_center_is_friendly(const float* friends, size_t count, int32_t side);
+    bool prs_ai_center_is_enemy(const float* friends, size_t count, int32_t side);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

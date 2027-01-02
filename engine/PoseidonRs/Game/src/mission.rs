@@ -449,6 +449,91 @@ pub fn oper_result_path_clamp_costs(
     high_count
 }
 
+/// Clamped `[x_min..=x_max] x [z_min..=z_max]` range returned by
+/// [`oper_map_clamp_create_range`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperMapCellRange {
+    pub x_min: i32,
+    pub z_min: i32,
+    pub x_max: i32,
+    pub z_max: i32,
+}
+
+/// Intersects `[x_min..=x_max] x [z_min..=z_max]` with `[0, land_range) x [0, land_range)`
+/// for `OperMap::CreateMap` in `engine/Poseidon/Game/OperMap.cpp`.
+///
+/// Returns `None` when the intersection is empty (including `land_range <= 0` or inverted
+/// bounds `x_min > x_max` / `z_min > z_max`).
+pub fn oper_map_clamp_create_range(
+    x_min: i32,
+    z_min: i32,
+    x_max: i32,
+    z_max: i32,
+    land_range: i32,
+) -> Option<OperMapCellRange> {
+    if land_range <= 0 || x_min > x_max || z_min > z_max {
+        return None;
+    }
+    let max_coord = land_range - 1;
+    let cx_min = x_min.max(0);
+    let cx_max = x_max.min(max_coord);
+    let cz_min = z_min.max(0);
+    let cz_max = z_max.min(max_coord);
+    if cx_min > cx_max || cz_min > cz_max {
+        return None;
+    }
+    Some(OperMapCellRange { x_min: cx_min, z_min: cz_min, x_max: cx_max, z_max: cz_max })
+}
+
+/// Matches `operator<(OperItem& a, OperItem& b)` in `engine/Poseidon/Game/OperMap.cpp`.
+pub fn oper_item_less(a_cost: f32, a_heur: f32, b_cost: f32, b_heur: f32) -> bool {
+    (a_cost + a_heur) < (b_cost + b_heur)
+}
+
+/// Matches `operator<=(OperItem& a, OperItem& b)` in `engine/Poseidon/Game/OperMap.cpp`.
+pub fn oper_item_less_or_equal(a_cost: f32, a_heur: f32, b_cost: f32, b_heur: f32) -> bool {
+    (a_cost + a_heur) <= (b_cost + b_heur)
+}
+
+/// Matches `const float maxWater = -0.5;` in `OperField::CreateField`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+pub const OPER_FIELD_MAX_WATER: f32 = -0.5_f32;
+
+/// Matches `OITNormal` in `engine/Poseidon/Game/OperMap.hpp`.
+pub const OIT_NORMAL: i32 = 0;
+
+/// Matches `OITWater` in `engine/Poseidon/Game/OperMap.hpp`.
+pub const OIT_WATER: i32 = 4;
+
+/// Matches the sample center `(xt, zt)` computation in `OperField::CreateField`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+pub fn oper_field_sample_center(
+    field_x: i32,
+    field_z: i32,
+    ix: i32,
+    iz: i32,
+    land_grid: f32,
+    oper_item_grid: f32,
+) -> [f32; 2] {
+    let half = oper_item_grid * 0.5_f32;
+    let xt = (field_x as f32) * land_grid + (ix as f32) * oper_item_grid + half;
+    let zt = (field_z as f32) * land_grid + (iz as f32) * oper_item_grid + half;
+    [xt, zt]
+}
+
+/// Matches the water classification check in `OperField::CreateField`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+///
+/// Returns `OIT_WATER` (`4`) if `yt < -0.5f`, else `OIT_NORMAL` (`0`).
+pub fn oper_field_classify_water(yt: f32) -> i32 {
+    if yt < OPER_FIELD_MAX_WATER {
+        OIT_WATER
+    } else {
+        OIT_NORMAL
+    }
+}
+
 /// Matches `EndsWithIgnoreCase(const char* value, const char* suffix)` in
 /// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp` (ASCII case-insensitive).
 pub fn ends_with_ignore_case(value: &[u8], suffix: &[u8]) -> bool {
@@ -1771,5 +1856,60 @@ mod tests {
         assert_eq!(oper_result_path_clamp_costs(&p2, &mut c2, 0.1, |idx| f2.push(idx)), 0);
         assert!(f2.is_empty());
         assert_eq!(c2[1].to_bits(), (0.1_f32 * 20.0_f32).to_bits());
+    }
+
+    #[test]
+    fn oper_map_clamp_create_range_cases() {
+        assert_eq!(
+            oper_map_clamp_create_range(2, 3, 5, 7, 256),
+            Some(OperMapCellRange { x_min: 2, z_min: 3, x_max: 5, z_max: 7 })
+        );
+        // Clamped on all four sides.
+        assert_eq!(
+            oper_map_clamp_create_range(-5, -10, 300, 260, 256),
+            Some(OperMapCellRange { x_min: 0, z_min: 0, x_max: 255, z_max: 255 })
+        );
+        // Completely outside returns None.
+        assert_eq!(oper_map_clamp_create_range(-10, 0, -1, 5, 256), None);
+        assert_eq!(oper_map_clamp_create_range(256, 0, 260, 5, 256), None);
+        assert_eq!(oper_map_clamp_create_range(0, -10, 5, -1, 256), None);
+        assert_eq!(oper_map_clamp_create_range(0, 256, 5, 260, 256), None);
+        // Inverted or degenerate land_range returns None.
+        assert_eq!(oper_map_clamp_create_range(5, 0, 4, 5, 256), None);
+        assert_eq!(oper_map_clamp_create_range(0, 5, 5, 4, 256), None);
+        assert_eq!(oper_map_clamp_create_range(0, 0, 5, 5, 0), None);
+        assert_eq!(oper_map_clamp_create_range(0, 0, 5, 5, -1), None);
+    }
+
+    #[test]
+    fn oper_item_compare_cases() {
+        assert!(oper_item_less(1.0, 2.0, 1.5, 2.0));
+        assert!(oper_item_less_or_equal(1.0, 2.0, 1.5, 2.0));
+        assert!(!oper_item_less(1.5, 1.5, 2.0, 1.0));
+        assert!(oper_item_less_or_equal(1.5, 1.5, 2.0, 1.0));
+        // NaN returns false for both.
+        assert!(!oper_item_less(f32::NAN, 1.0, 2.0, 1.0));
+        assert!(!oper_item_less_or_equal(f32::NAN, 1.0, 2.0, 1.0));
+        assert!(!oper_item_less(1.0, 1.0, f32::NAN, 1.0));
+        assert!(!oper_item_less_or_equal(1.0, 1.0, f32::NAN, 1.0));
+        // Infinities.
+        assert!(!oper_item_less(f32::INFINITY, 0.0, f32::INFINITY, 0.0));
+        assert!(oper_item_less_or_equal(f32::INFINITY, 0.0, f32::INFINITY, 0.0));
+        assert!(oper_item_less(f32::NEG_INFINITY, 0.0, f32::INFINITY, 0.0));
+        assert!(!oper_item_less(f32::INFINITY, f32::NEG_INFINITY, 0.0, 0.0));
+        assert!(!oper_item_less_or_equal(f32::INFINITY, f32::NEG_INFINITY, 0.0, 0.0));
+    }
+
+    #[test]
+    fn oper_field_create_cases() {
+        let [xt, zt] = oper_field_sample_center(2, 3, 1, 4, 50.0, 3.125);
+        assert_eq!(xt.to_bits(), (2.0_f32 * 50.0 + 1.0 * 3.125 + 3.125 * 0.5).to_bits());
+        assert_eq!(zt.to_bits(), (3.0_f32 * 50.0 + 4.0 * 3.125 + 3.125 * 0.5).to_bits());
+
+        assert_eq!(oper_field_classify_water(-0.500_000_1), OIT_WATER);
+        assert_eq!(oper_field_classify_water(-0.5), OIT_NORMAL);
+        assert_eq!(oper_field_classify_water(0.0), OIT_NORMAL);
+        assert_eq!(oper_field_classify_water(f32::NAN), OIT_NORMAL);
+        assert_eq!(oper_field_classify_water(f32::NEG_INFINITY), OIT_WATER);
     }
 }

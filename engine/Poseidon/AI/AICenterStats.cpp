@@ -854,6 +854,31 @@ void AIMap::SetDirty(int x, int z, BYTE dirty)
 
 void AIMap::AddChange(bool erase, bool enemy, const AITargetInfo& info)
 {
+#if POSEIDON_USE_RUST
+    if (erase && info._idExact != nullptr)
+    {
+        const int count = _changesQueue.Size();
+        AutoArray<PrsAiTargetChangeKey> keys;
+        keys.Resize(count);
+        for (int i = 0; i < count; i++)
+        {
+            const AITargetChange& c = _changesQueue[i];
+            keys[i].id_exact = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(c.idExact.GetLink()));
+            keys[i].type_id = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(c.type));
+            keys[i].erase = c.erase;
+            keys[i].enemy = c.enemy;
+        }
+        const int32_t match = prs_ai_map_find_cancel_change(
+            keys.Data(), static_cast<size_t>(count), erase, enemy,
+            static_cast<uint64_t>(reinterpret_cast<uintptr_t>(info._idExact.GetLink())),
+            static_cast<uint64_t>(reinterpret_cast<uintptr_t>(info._type)));
+        if (match >= 0)
+        {
+            _changesQueue.Delete(match);
+            return;
+        }
+    }
+#else
     if (erase && info._idExact != nullptr)
     {
         // try to eliminate pairs insert - delete
@@ -877,6 +902,7 @@ void AIMap::AddChange(bool erase, bool enemy, const AITargetInfo& info)
             }
         }
     }
+#endif
 
     int index = _changesQueue.Add();
     AITargetChange& change = _changesQueue[index];
@@ -1391,6 +1417,9 @@ AICenter* CreateCenter(ArcadeTemplate& t, TargetSide side, AICenter::Mode mode)
 
 int AICenter::GetLanguage() const
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_center_get_language(static_cast<int32_t>(_side));
+#else
     switch (_side)
     {
         case TWest:
@@ -1407,10 +1436,14 @@ int AICenter::GetLanguage() const
             Fail("Side");
             return English;
     }
+#endif
 }
 
 bool AICenter::IsFriendly(TargetSide side) const
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_center_is_friendly(_friends, static_cast<size_t>(TSideUnknown), static_cast<int32_t>(side));
+#else
     if (side == TFriendly)
     {
         return true;
@@ -1425,6 +1458,7 @@ bool AICenter::IsFriendly(TargetSide side) const
     }
 
     return _friends[side] >= 0.6;
+#endif
 }
 
 bool AICenter::IsNeutral(TargetSide side) const
@@ -1434,6 +1468,9 @@ bool AICenter::IsNeutral(TargetSide side) const
 
 bool AICenter::IsEnemy(TargetSide side) const
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_center_is_enemy(_friends, static_cast<size_t>(TSideUnknown), static_cast<int32_t>(side));
+#else
     if (side == TFriendly)
     {
         return false;
@@ -1448,6 +1485,7 @@ bool AICenter::IsEnemy(TargetSide side) const
     }
 
     return _friends[side] < 0.6;
+#endif
 }
 
 bool AICenter::IsUnknown(TargetSide side) const
