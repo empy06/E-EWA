@@ -14,6 +14,9 @@
 // be unit-tested without a live notebook.
 
 #include <Poseidon/UI/Controls/UIControls.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -41,8 +44,14 @@ struct ProgressFillGeom
 // stale or garbage value can never paint outside the track.
 inline ProgressFillGeom ProgressFillRect(const ProgressBarLayout& layout, float fraction01)
 {
+#if POSEIDON_USE_RUST
+    const PoseidonPresentationRect r =
+        prs_ui_progress_fill_rect(layout.trackX, layout.trackY, layout.trackW, layout.trackH, fraction01);
+    return {r.x, r.y, r.w, r.h};
+#else
     const float f = std::clamp(fraction01, 0.0f, 1.0f);
     return {layout.trackX, layout.trackY, layout.trackW * f, layout.trackH};
+#endif
 }
 
 inline void RenderProgressBar(ControlObjectContainer& notebook, int idcFill, const ProgressBarLayout& layout,
@@ -55,7 +64,11 @@ inline void RenderProgressBar(ControlObjectContainer& notebook, int idcFill, con
 // "0%".."100%" — single source of truth for the percent readout next to a bar.
 inline std::string FormatProgressPercent(float fraction01)
 {
+#if POSEIDON_USE_RUST
+    const int pct = prs_ui_progress_percent(fraction01);
+#else
     const int pct = static_cast<int>(std::clamp(fraction01, 0.0f, 1.0f) * 100.0f + 0.5f);
+#endif
     char buf[8];
     snprintf(buf, sizeof(buf), "%d%%", pct);
     return buf;
