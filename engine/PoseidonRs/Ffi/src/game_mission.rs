@@ -1,6 +1,6 @@
 //! C interface to `poseidon_game::mission`.
 
-use poseidon_game::mission::{self, TitleEffectTimed};
+use poseidon_game::mission::{self, OperDoor, OperPathStep, TitleEffectTimed};
 
 /// Matches `OperHeuristic(float dx, float dz)`.
 #[no_mangle]
@@ -199,4 +199,208 @@ pub unsafe extern "C" fn prs_endings_from_sensor_flags(
     // SAFETY: caller promises `has_end` holds 6 readable bools.
     let s = unsafe { std::slice::from_raw_parts(has_end, 6) };
     mission::endings_from_sensor_flags(has_loose, [s[0], s[1], s[2], s[3], s[4], s[5]])
+}
+
+/// Matches `OperMap::FindDoor(int x, int z)`. Returns door index, or `-1` when not found.
+///
+/// # Safety
+/// `doors` must be readable for `count` elements when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_find_door(
+    doors: *const OperDoor,
+    count: usize,
+    x: i32,
+    z: i32,
+) -> i32 {
+    if count == 0 || doors.is_null() {
+        return -1;
+    }
+    // SAFETY: caller promises `doors` holds `count` readable entries.
+    let slice = unsafe { std::slice::from_raw_parts(doors, count) };
+    mission::find_door(slice, x, z).and_then(|i| i32::try_from(i).ok()).unwrap_or(-1)
+}
+
+/// Matches `OperMap::FindDoor(int x, int z, Object* house)`. Returns door index, or `-1`.
+///
+/// # Safety
+/// `doors` must be readable for `count` elements when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_find_door_house(
+    doors: *const OperDoor,
+    count: usize,
+    x: i32,
+    z: i32,
+    house_id: usize,
+) -> i32 {
+    if count == 0 || doors.is_null() {
+        return -1;
+    }
+    // SAFETY: caller promises `doors` holds `count` readable entries.
+    let slice = unsafe { std::slice::from_raw_parts(doors, count) };
+    mission::find_door_house(slice, x, z, house_id)
+        .and_then(|i| i32::try_from(i).ok())
+        .unwrap_or(-1)
+}
+
+/// Matches `OperMap::FindDoor(OperInfo&, xs, zs, xe, ze)` and `FindDoor(xs, zs, xe, ze)`.
+///
+/// # Safety
+/// `doors` must be readable for `count` elements when `count > 0`. `out_d1` and `out_d2`
+/// must be valid writable pointers when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_find_door_pair(
+    doors: *const OperDoor,
+    count: usize,
+    xs: i32,
+    zs: i32,
+    xe: i32,
+    ze: i32,
+    out_d1: *mut i32,
+    out_d2: *mut i32,
+) -> bool {
+    if count == 0 || doors.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `doors` holds `count` readable entries.
+    let slice = unsafe { std::slice::from_raw_parts(doors, count) };
+    match mission::find_door_pair(slice, xs, zs, xe, ze) {
+        Some((d1, d2)) => {
+            if let (Ok(i1), Ok(i2)) = (i32::try_from(d1), i32::try_from(d2)) {
+                // SAFETY: caller promises non-null out pointers are valid and writable.
+                unsafe {
+                    if !out_d1.is_null() {
+                        out_d1.write(i1);
+                    }
+                    if !out_d2.is_null() {
+                        out_d2.write(i2);
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        }
+        None => false,
+    }
+}
+
+/// Matches the consecutive same-house step collapsing pass in `OperMap::ResultPath`.
+///
+/// # Safety
+/// `steps` must be readable and writable for `count` elements when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_collapse_path_steps(
+    steps: *mut OperPathStep,
+    count: usize,
+) -> usize {
+    if count == 0 || steps.is_null() {
+        return 0;
+    }
+    // SAFETY: caller promises `steps` holds `count` valid mutable entries.
+    let slice = unsafe { std::slice::from_raw_parts_mut(steps, count) };
+    mission::collapse_same_house_steps(slice)
+}
+
+/// Same as [`prs_oper_collapse_path_steps`], additionally writing surviving original
+/// indices into `out_kept_indices[..new_len]`.
+///
+/// # Safety
+/// `steps` and `out_kept_indices` must be valid for `count` elements when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_collapse_path_steps_indexed(
+    steps: *mut OperPathStep,
+    count: usize,
+    out_kept_indices: *mut usize,
+) -> usize {
+    if count == 0 || steps.is_null() || out_kept_indices.is_null() {
+        return 0;
+    }
+    // SAFETY: caller promises `steps` holds `count` valid mutable entries.
+    let slice = unsafe { std::slice::from_raw_parts_mut(steps, count) };
+    // SAFETY: caller promises `out_kept_indices` holds `count` valid mutable entries.
+    let kept = unsafe { std::slice::from_raw_parts_mut(out_kept_indices, count) };
+    mission::collapse_same_house_steps_indexed(slice, kept)
+}
+
+/// Matches `EndsWithIgnoreCase(value, suffix)` in `MissionTemplateCatalog.cpp`.
+///
+/// # Safety
+/// `value` must be readable for `value_len` bytes when `value_len > 0`; `suffix` must be
+/// readable for `suffix_len` bytes when `suffix_len > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ends_with_ignore_case(
+    value: *const u8,
+    value_len: usize,
+    suffix: *const u8,
+    suffix_len: usize,
+) -> bool {
+    let v = if value_len == 0 || value.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `value` holds `value_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(value, value_len) }
+    };
+    let s = if suffix_len == 0 || suffix.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `suffix` holds `suffix_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(suffix, suffix_len) }
+    };
+    mission::ends_with_ignore_case(v, s)
+}
+
+/// Matches the prefix length of `StripSuffix(value, suffix)` in `MissionTemplateCatalog.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_strip_suffix_len(value_len: usize, suffix_len: usize) -> usize {
+    mission::strip_suffix_len(value_len, suffix_len)
+}
+
+/// Matches `GetMissionTemplateRoot(bool multiplayer)`.
+/// Returns a static NUL-terminated ASCII pointer (`"Templates"` or `"SPTemplates"`).
+#[no_mangle]
+pub extern "C" fn prs_mission_template_root(multiplayer: bool) -> *const i8 {
+    if multiplayer {
+        c"Templates".as_ptr()
+    } else {
+        c"SPTemplates".as_ptr()
+    }
+}
+
+/// Matches `GetMissionTemplateBasePath(multiplayer, templ, world)`.
+///
+/// Writes `<root>\<templ>.<world>` into `out_buf` (up to `out_cap` bytes) and returns
+/// the total byte length required (excluding any NUL terminator).
+///
+/// # Safety
+/// `templ`, `world` must be readable for their lengths when non-zero; `out_buf` must be
+/// writable for `out_cap` bytes when non-null and `out_cap > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_mission_template_base_path(
+    multiplayer: bool,
+    templ: *const u8,
+    templ_len: usize,
+    world: *const u8,
+    world_len: usize,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> usize {
+    let t = if templ_len == 0 || templ.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `templ` holds `templ_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(templ, templ_len) }
+    };
+    let w = if world_len == 0 || world.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `world` holds `world_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(world, world_len) }
+    };
+    let path = mission::get_mission_template_base_path(multiplayer, t, w);
+    if !out_buf.is_null() && out_cap > 0 {
+        let to_copy = path.len().min(out_cap);
+        // SAFETY: caller promises `out_buf` holds `out_cap >= to_copy` writable bytes.
+        unsafe { std::ptr::copy_nonoverlapping(path.as_ptr(), out_buf, to_copy) };
+    }
+    path.len()
 }

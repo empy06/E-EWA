@@ -44,6 +44,33 @@ extern "C"
 
     uint8_t prs_endings_from_sensor_flags(bool has_loose, const bool has_end[6]);
 
+    typedef struct PrsOperDoor
+    {
+        int32_t x;
+        int32_t z;
+        size_t house_id;
+        int32_t exit;
+    } PrsOperDoor;
+
+    typedef struct PrsOperPathStep
+    {
+        size_t house_id;
+        int32_t from;
+    } PrsOperPathStep;
+
+    int32_t prs_oper_find_door(const PrsOperDoor* doors, size_t count, int32_t x, int32_t z);
+    int32_t prs_oper_find_door_house(const PrsOperDoor* doors, size_t count, int32_t x, int32_t z, size_t house_id);
+    bool prs_oper_find_door_pair(const PrsOperDoor* doors, size_t count, int32_t xs, int32_t zs, int32_t xe, int32_t ze,
+                                 int32_t* out_d1, int32_t* out_d2);
+    size_t prs_oper_collapse_path_steps(PrsOperPathStep* steps, size_t count);
+    size_t prs_oper_collapse_path_steps_indexed(PrsOperPathStep* steps, size_t count, size_t* out_kept_indices);
+
+    bool prs_ends_with_ignore_case(const uint8_t* value, size_t value_len, const uint8_t* suffix, size_t suffix_len);
+    size_t prs_strip_suffix_len(size_t value_len, size_t suffix_len);
+    const char* prs_mission_template_root(bool multiplayer);
+    size_t prs_mission_template_base_path(bool multiplayer, const uint8_t* templ, size_t templ_len,
+                                          const uint8_t* world, size_t world_len, uint8_t* out_buf, size_t out_cap);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

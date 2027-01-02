@@ -9,6 +9,9 @@
 #include <set>
 #include <string.h>
 #include <string>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameMission.h>
+#endif
 
 namespace Poseidon
 {
@@ -18,14 +21,25 @@ namespace
 
 bool EndsWithIgnoreCase(const char* value, const char* suffix)
 {
+#if POSEIDON_USE_RUST
+    return prs_ends_with_ignore_case(reinterpret_cast<const uint8_t*>(value), strlen(value),
+                                     reinterpret_cast<const uint8_t*>(suffix), strlen(suffix));
+#else
     const size_t valueLen = strlen(value);
     const size_t suffixLen = strlen(suffix);
     return valueLen >= suffixLen && stricmp(value + valueLen - suffixLen, suffix) == 0;
+#endif
 }
 
 RString StripSuffix(RString value, const char* suffix)
 {
+#if POSEIDON_USE_RUST
+    const size_t keep =
+        prs_strip_suffix_len(static_cast<size_t>(value.GetLength()), strlen(suffix));
+    return value.Substring(0, static_cast<int>(keep));
+#else
     return value.Substring(0, value.GetLength() - (int)strlen(suffix));
+#endif
 }
 
 void AddTemplate(AutoArray<MissionTemplateEntry>& templates, RString name, RString basePath, bool bank)
@@ -69,12 +83,31 @@ void ScanTemplateEntries(AutoArray<MissionTemplateEntry>& templates, std::set<st
 
 RString GetMissionTemplateRoot(bool multiplayer)
 {
+#if POSEIDON_USE_RUST
+    return RString(prs_mission_template_root(multiplayer));
+#else
     return multiplayer ? RString("Templates") : RString("SPTemplates");
+#endif
 }
 
 RString GetMissionTemplateBasePath(bool multiplayer, RString templ, RString world)
 {
+#if POSEIDON_USE_RUST
+    const uint8_t* tData = reinterpret_cast<const uint8_t*>(static_cast<const char*>(templ));
+    const size_t tLen = static_cast<size_t>(templ.GetLength());
+    const uint8_t* wData = reinterpret_cast<const uint8_t*>(static_cast<const char*>(world));
+    const size_t wLen = static_cast<size_t>(world.GetLength());
+    const size_t total = prs_mission_template_base_path(multiplayer, tData, tLen, wData, wLen, nullptr, 0);
+    std::string buf(total, '\0');
+    if (total > 0)
+    {
+        prs_mission_template_base_path(multiplayer, tData, tLen, wData, wLen,
+                                       reinterpret_cast<uint8_t*>(buf.data()), total);
+    }
+    return RString(buf.c_str());
+#else
     return GetMissionTemplateRoot(multiplayer) + RString("\\") + templ + RString(".") + world;
+#endif
 }
 
 RString ResolveMissionTemplateDisplayName(RString missionDirectory, RString fallback)

@@ -6,6 +6,9 @@
 //! - `engine/Poseidon/Game/TitEffects.cpp` (`TitleEffectTimed`, `SubtitleShadowOffset`,
 //!   `SplitTitleLines`)
 //! - `engine/Poseidon/Game/Mission/MissionInfo.cpp` (`EndingsFromSensorFlags`)
+//! - `engine/Poseidon/Game/OperMapDoor.cpp` (`FindDoor`, `ResultPath` same-house collapse)
+//! - `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp` (`EndsWithIgnoreCase`,
+//!   `StripSuffix`, `GetMissionTemplateRoot`, `GetMissionTemplateBasePath`)
 
 /// Matches `Poseidon::Foundation::HPi` (`H_PI`) in `MathDefs.hpp`.
 pub const H_PI: f32 = std::f32::consts::PI;
@@ -246,6 +249,160 @@ pub fn endings_from_sensor_flags(_has_loose: bool, has_end: [bool; 6]) -> u8 {
     mask
 }
 
+/// Mirrors `OperDoor` in `engine/Poseidon/Game/OperMap.hpp` for FFI queries.
+///
+/// `house_id` is the opaque building identity (0 represents null).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperDoor {
+    pub x: i32,
+    pub z: i32,
+    pub house_id: usize,
+    pub exit: i32,
+}
+
+/// Matches `OperMap::FindDoor(int x, int z)` in `engine/Poseidon/Game/OperMapDoor.cpp`.
+///
+/// Returns the index of the first door at `(x, z)` with a non-zero `house_id`.
+pub fn find_door(doors: &[OperDoor], x: i32, z: i32) -> Option<usize> {
+    doors.iter().position(|d| d.x == x && d.z == z && d.house_id != 0)
+}
+
+/// Matches `OperMap::FindDoor(int x, int z, Object* house)` in
+/// `engine/Poseidon/Game/OperMapDoor.cpp`.
+///
+/// Preserves the C++ behavior of matching `house_id == 0` when queried with `0`.
+pub fn find_door_house(doors: &[OperDoor], x: i32, z: i32, house_id: usize) -> Option<usize> {
+    doors.iter().position(|d| d.x == x && d.z == z && d.house_id == house_id)
+}
+
+/// Matches `OperMap::FindDoor(OperInfo& info, int xs, int zs, int xe, int ze)` and
+/// `OperMap::FindDoor(int xs, int zs, int xe, int ze)` in
+/// `engine/Poseidon/Game/OperMapDoor.cpp`.
+///
+/// Returns `(start_door_index, end_door_index)` for the first non-zero-house door at
+/// `(xs, zs)` that has a matching same-house door at `(xe, ze)`.
+pub fn find_door_pair(
+    doors: &[OperDoor],
+    xs: i32,
+    zs: i32,
+    xe: i32,
+    ze: i32,
+) -> Option<(usize, usize)> {
+    for (d1, door1) in doors.iter().enumerate() {
+        if door1.x != xs || door1.z != zs || door1.house_id == 0 {
+            continue;
+        }
+        if let Some(d2) = find_door_house(doors, xe, ze, door1.house_id) {
+            return Some((d1, d2));
+        }
+    }
+    None
+}
+
+/// Entry for the same-house step collapsing pass in `OperMap::ResultPath`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperPathStep {
+    pub house_id: usize,
+    pub from: i32,
+}
+
+/// Collapses consecutive same-house path steps in place, matching lines 145-160 of
+/// `engine/Poseidon/Game/OperMapDoor.cpp`.
+///
+/// When `last.house_id != 0 && cur.house_id == last.house_id`, `cur.from` is set to
+/// `last.from` and `last` is deleted. Returns the new length.
+pub fn collapse_same_house_steps(steps: &mut [OperPathStep]) -> usize {
+    let mut write = 0_usize;
+    for read in 0..steps.len() {
+        if write > 0
+            && steps[write - 1].house_id != 0
+            && steps[read].house_id == steps[write - 1].house_id
+        {
+            let from = steps[write - 1].from;
+            steps[write - 1] = OperPathStep { house_id: steps[read].house_id, from };
+        } else {
+            steps[write] = steps[read];
+            write += 1;
+        }
+    }
+    write
+}
+
+/// Same as [`collapse_same_house_steps`], additionally writing the original surviving
+/// index of each compacted entry into `out_kept_indices[..new_len]` so callers with
+/// extra per-step fields (like `OperInfo`) keep the trailing entry's metadata.
+pub fn collapse_same_house_steps_indexed(
+    steps: &mut [OperPathStep],
+    out_kept_indices: &mut [usize],
+) -> usize {
+    let mut write = 0_usize;
+    for read in 0..steps.len() {
+        if write > 0
+            && steps[write - 1].house_id != 0
+            && steps[read].house_id == steps[write - 1].house_id
+        {
+            let from = steps[write - 1].from;
+            steps[write - 1] = OperPathStep { house_id: steps[read].house_id, from };
+            out_kept_indices[write - 1] = read;
+        } else {
+            steps[write] = steps[read];
+            out_kept_indices[write] = read;
+            write += 1;
+        }
+    }
+    write
+}
+
+/// Matches `EndsWithIgnoreCase(const char* value, const char* suffix)` in
+/// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp` (ASCII case-insensitive).
+pub fn ends_with_ignore_case(value: &[u8], suffix: &[u8]) -> bool {
+    if value.len() < suffix.len() {
+        return false;
+    }
+    value[value.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+}
+
+/// Returns the prefix length produced by `StripSuffix(value, suffix)` in
+/// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp`.
+///
+/// DIVERGENCE: C++ computes `value.GetLength() - (int)strlen(suffix)` which can become
+/// negative if `suffix` is longer than `value`; Rust clamps to `0` via `saturating_sub`.
+pub fn strip_suffix_len(value_len: usize, suffix_len: usize) -> usize {
+    value_len.saturating_sub(suffix_len)
+}
+
+/// Matches `StripSuffix(RString value, const char* suffix)` in
+/// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp`.
+pub fn strip_suffix<'a>(value: &'a [u8], suffix: &[u8]) -> &'a [u8] {
+    &value[..strip_suffix_len(value.len(), suffix.len())]
+}
+
+/// Matches `GetMissionTemplateRoot(bool multiplayer)` in
+/// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp`.
+pub fn get_mission_template_root(multiplayer: bool) -> &'static [u8] {
+    if multiplayer {
+        b"Templates"
+    } else {
+        b"SPTemplates"
+    }
+}
+
+/// Matches `GetMissionTemplateBasePath(bool multiplayer, RString templ, RString world)` in
+/// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp`.
+pub fn get_mission_template_base_path(multiplayer: bool, templ: &[u8], world: &[u8]) -> Vec<u8> {
+    let root = get_mission_template_root(multiplayer);
+    let mut out = Vec::with_capacity(root.len() + 1 + templ.len() + 1 + world.len());
+    out.extend_from_slice(root);
+    out.push(b'\\');
+    out.extend_from_slice(templ);
+    out.push(b'.');
+    out.extend_from_slice(world);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,5 +532,97 @@ mod tests {
             endings_from_sensor_flags(true, [true, false, true, false, false, true]),
             0b0010_0101
         );
+    }
+
+    #[test]
+    fn oper_find_door_cases() {
+        let empty: [OperDoor; 0] = [];
+        assert_eq!(find_door(&empty, 1, 2), None);
+        assert_eq!(find_door_house(&empty, 1, 2, 0), None);
+        assert_eq!(find_door_pair(&empty, 1, 2, 3, 4), None);
+
+        let doors = [
+            OperDoor { x: 1, z: 2, house_id: 0, exit: 10 },
+            OperDoor { x: 1, z: 2, house_id: 100, exit: 1 },
+            OperDoor { x: 3, z: 4, house_id: 200, exit: 2 },
+            OperDoor { x: 3, z: 4, house_id: 100, exit: 3 },
+            OperDoor { x: 5, z: 6, house_id: 200, exit: 4 },
+        ];
+        // FindDoor(x, z) skips house_id == 0.
+        assert_eq!(find_door(&doors, 1, 2), Some(1));
+        assert_eq!(find_door(&doors, 9, 9), None);
+
+        // FindDoor(x, z, house) matches house_id == 0 verbatim.
+        assert_eq!(find_door_house(&doors, 1, 2, 0), Some(0));
+        assert_eq!(find_door_house(&doors, 3, 4, 100), Some(3));
+        assert_eq!(find_door_house(&doors, 3, 4, 999), None);
+
+        // FindDoor pair finds matching same-house start/end doors.
+        assert_eq!(find_door_pair(&doors, 1, 2, 3, 4), Some((1, 3)));
+        assert_eq!(find_door_pair(&doors, 3, 4, 5, 6), Some((2, 4)));
+        assert_eq!(find_door_pair(&doors, 1, 2, 5, 6), None);
+        // Zero-house doors never start a teleport pair.
+        let only_zero = [
+            OperDoor { x: 0, z: 0, house_id: 0, exit: 1 },
+            OperDoor { x: 1, z: 1, house_id: 0, exit: 2 },
+        ];
+        assert_eq!(find_door_pair(&only_zero, 0, 0, 1, 1), None);
+    }
+
+    #[test]
+    fn collapse_same_house_steps_cases() {
+        let mut empty: [OperPathStep; 0] = [];
+        assert_eq!(collapse_same_house_steps(&mut empty), 0);
+
+        let mut single = [OperPathStep { house_id: 10, from: 3 }];
+        assert_eq!(collapse_same_house_steps(&mut single), 1);
+        assert_eq!(single, [OperPathStep { house_id: 10, from: 3 }]);
+
+        // Triple consecutive same-house run keeps first `from` and trailing index.
+        let mut triple = [
+            OperPathStep { house_id: 0, from: 0 },
+            OperPathStep { house_id: 42, from: 1 },
+            OperPathStep { house_id: 42, from: 2 },
+            OperPathStep { house_id: 42, from: 3 },
+            OperPathStep { house_id: 0, from: 4 },
+            OperPathStep { house_id: 0, from: 5 },
+            OperPathStep { house_id: 7, from: 6 },
+            OperPathStep { house_id: 42, from: 7 },
+        ];
+        let mut kept = [0_usize; 8];
+        let new_len = collapse_same_house_steps_indexed(&mut triple, &mut kept);
+        assert_eq!(new_len, 6);
+        assert_eq!(
+            &triple[..new_len],
+            &[
+                OperPathStep { house_id: 0, from: 0 },
+                OperPathStep { house_id: 42, from: 1 },
+                OperPathStep { house_id: 0, from: 4 },
+                OperPathStep { house_id: 0, from: 5 },
+                OperPathStep { house_id: 7, from: 6 },
+                OperPathStep { house_id: 42, from: 7 },
+            ]
+        );
+        assert_eq!(&kept[..new_len], &[0, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn mission_template_catalog_cases() {
+        assert!(ends_with_ignore_case(b"", b""));
+        assert!(ends_with_ignore_case(b"coop.eden.PBO", b".Eden.pbo"));
+        assert!(!ends_with_ignore_case(b"a.pbo", b"longer.pbo"));
+        assert!(!ends_with_ignore_case(b"coop.eden.pbo", b".malden.pbo"));
+        assert!(ends_with_ignore_case(b"abc", b""));
+
+        assert_eq!(strip_suffix(b"coop.eden.pbo", b".eden.pbo"), b"coop");
+        assert_eq!(strip_suffix(b"short", b"much_longer_suffix"), b"");
+        assert_eq!(strip_suffix(b"", b""), b"");
+        assert_eq!(strip_suffix(b"abc", b""), b"abc");
+        assert_eq!(strip_suffix(b"abc", b"xyz"), b"");
+
+        assert_eq!(get_mission_template_root(true), b"Templates");
+        assert_eq!(get_mission_template_root(false), b"SPTemplates");
+        assert_eq!(get_mission_template_base_path(true, b"coop", b"eden"), b"Templates\\coop.eden");
+        assert_eq!(get_mission_template_base_path(false, b"", b"abel"), b"SPTemplates\\.abel");
     }
 }
