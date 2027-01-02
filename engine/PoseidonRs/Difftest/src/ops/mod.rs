@@ -7,6 +7,7 @@ use crate::dump::Dump;
 mod addon_fs;
 mod ai_game_r6;
 mod ai_game_r7;
+mod ai_game_r8;
 mod ai_leaf;
 mod archive;
 mod audio;
@@ -44,12 +45,14 @@ mod ui_leaf;
 mod ui_net_r5;
 mod ui_net_r6;
 mod ui_net_r7;
+mod ui_net_r8;
 mod voice_net;
 mod wave;
 mod weapons_leaf;
 mod world_r5;
 mod world_r6;
 mod world_r7;
+mod world_r8;
 mod wrp;
 
 pub struct Op {
@@ -139,17 +142,20 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         ai_leaf::OPS,
         ai_game_r6::OPS,
         ai_game_r7::OPS,
+        ai_game_r8::OPS,
         game_leaf::OPS,
         game_r5::OPS,
         ui_leaf::OPS,
         ui_net_r5::OPS,
         ui_net_r6::OPS,
         ui_net_r7::OPS,
+        ui_net_r8::OPS,
         voice_net::OPS,
         net_world_leaf::OPS,
         world_r5::OPS,
         world_r6::OPS,
         world_r7::OPS,
+        world_r8::OPS,
     ]
     .into_iter()
     .flatten()

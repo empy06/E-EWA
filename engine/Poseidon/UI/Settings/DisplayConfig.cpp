@@ -98,7 +98,7 @@ bool DisplayConfig::Normalize(const Environment& env)
     }
 
     std::vector<int32_t> rates;
-    if (refreshRate != 0)
+    if (refreshRate > 0)
     {
         const auto listedRates = env.ListRefreshRates(monitor, resolutionWidth, resolutionHeight);
         rates.assign(listedRates.begin(), listedRates.end());

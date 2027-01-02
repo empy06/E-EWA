@@ -143,18 +143,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     {
         let mut b = Vec::new();
         push_u8(&mut b, 3);
-        let dir_pairs: &[(i32, i32)] = &[
-            (0, 0),
-            (0, 7),
-            (0, 8),
-            (0, 15),
-            (15, 0),
-            (10, 1),
-            (9, 0),
-            (8, 0),
-            (3, 12),
-            (12, 3),
-        ];
+        let dir_pairs: &[(i32, i32)] =
+            &[(0, 0), (0, 7), (0, 8), (0, 15), (15, 0), (10, 1), (9, 0), (8, 0), (3, 12), (12, 3)];
         push_i32(&mut b, dir_pairs.len() as i32);
         for &(df, dt) in dir_pairs {
             push_i32(&mut b, df);

@@ -9,16 +9,16 @@ use std::path::Path;
 use poseidon_net::world::{
     build_ack_player_packet, build_create_player_packet, build_net_transport_create_player_info,
     build_net_transport_delete_player_info, build_reconnect_player_packet,
-    was_net_transport_create_player_name_truncated, CONNECT_RESULT_ERROR, CONNECT_RESULT_OK,
-    CONNECT_RESULT_PASSWORD, CONNECT_RESULT_VERSION, CREATE_PLAYER_INFO_NAME_LENGTH,
-    LEN_PASSWORD_NAME, LEN_PLAYER_NAME, MOD_LENGTH, VERSION_TAG_LENGTH,
+    was_net_transport_create_player_name_truncated, CONNECT_RESULT_OK, CONNECT_RESULT_PASSWORD,
+    CONNECT_RESULT_VERSION, CREATE_PLAYER_INFO_NAME_LENGTH, LEN_PASSWORD_NAME, LEN_PLAYER_NAME,
+    MOD_LENGTH, VERSION_TAG_LENGTH,
 };
 use poseidon_ui::{
     is_display_windowed_size, normalize_display_monitor_and_mode,
-    normalize_display_refresh_and_aspect, normalize_display_resolution,
-    DISPLAY_STYLE_COUNT, DISPLAY_STYLE_LEGACY, DISPLAY_STYLE_MODERN,
-    DISPLAY_WINDOW_MODE_BORDERLESS, DISPLAY_WINDOW_MODE_FULLSCREEN, DISPLAY_WINDOW_MODE_WINDOWED,
-    ULTRAWIDE_CLAMP_16X9, ULTRAWIDE_CLAMP_21X9, ULTRAWIDE_CLAMP_COUNT, ULTRAWIDE_CLAMP_OFF,
+    normalize_display_refresh_and_aspect, normalize_display_resolution, DISPLAY_STYLE_COUNT,
+    DISPLAY_STYLE_LEGACY, DISPLAY_STYLE_MODERN, DISPLAY_WINDOW_MODE_BORDERLESS,
+    DISPLAY_WINDOW_MODE_FULLSCREEN, DISPLAY_WINDOW_MODE_WINDOWED, ULTRAWIDE_CLAMP_16X9,
+    ULTRAWIDE_CLAMP_21X9, ULTRAWIDE_CLAMP_COUNT, ULTRAWIDE_CLAMP_OFF,
 };
 
 use super::{no_setup, Op};
@@ -81,7 +81,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     let mut out = Vec::new();
 
     // Seed group 0: DisplayConfig (IsWindowedSize + Normalize with lazy env tracking).
-    let cases: &[(i32, i32, i32, i32, i32, i32, i32, i32, &[(i32, i32)], &[i32])] = &[
+    type DisplayCase<'a> = (i32, i32, i32, i32, i32, i32, i32, i32, &'a [(i32, i32)], &'a [i32]);
+    let cases: &[DisplayCase<'_>] = &[
         (
             2,
             0,
@@ -118,18 +119,7 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
             &[(1920, 1080)],
             &[60, 144],
         ),
-        (
-            1,
-            -1,
-            DISPLAY_WINDOW_MODE_FULLSCREEN,
-            1920,
-            0,
-            75,
-            -1,
-            -1,
-            &[(1920, 1080)],
-            &[60, 144],
-        ),
+        (1, -1, DISPLAY_WINDOW_MODE_FULLSCREEN, 1920, 0, 75, -1, -1, &[(1920, 1080)], &[60, 144]),
         (
             0,
             0,
@@ -305,7 +295,7 @@ fn run_display_config(cur: &mut Cursor<'_>, out: &mut Dump) {
     else {
         return;
     };
-    if res_count < 0 || res_count > 64 {
+    if !(0..=64).contains(&res_count) {
         return;
     }
     let mut res_list = Vec::with_capacity(res_count as usize);
@@ -314,7 +304,7 @@ fn run_display_config(cur: &mut Cursor<'_>, out: &mut Dump) {
         res_list.push((w, h));
     }
     let Some(rate_count) = cur.read_i32() else { return };
-    if rate_count < 0 || rate_count > 64 {
+    if !(0..=64).contains(&rate_count) {
         return;
     }
     let mut rate_list = Vec::with_capacity(rate_count as usize);
@@ -334,7 +324,7 @@ fn run_display_config(cur: &mut Cursor<'_>, out: &mut Dump) {
         (rw, rh, false)
     };
     let mut rate_calls = 0_i64;
-    let rates_slice: &[i32] = if rr != 0 {
+    let rates_slice: &[i32] = if rr > 0 {
         rate_calls += 1;
         &rate_list
     } else {

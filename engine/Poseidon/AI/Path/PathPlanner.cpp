@@ -1553,7 +1553,7 @@ int AIPathPlanner::FindBestIndex(Vector3Par pos) const
     }
 
 #if POSEIDON_USE_RUST
-    AutoArray<float, MemAllocLocal<float, 96>> positions;
+    AutoArray<float> positions;
     positions.Resize(n * 3);
     for (int i = 0; i < n; i++)
     {

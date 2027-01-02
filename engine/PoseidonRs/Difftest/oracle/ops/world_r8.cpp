@@ -8,9 +8,6 @@
 #include <cstring>
 #include <vector>
 
-using Poseidon::Vector3;
-using Poseidon::VZero;
-
 namespace
 {
 class Cursor
