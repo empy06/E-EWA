@@ -30,6 +30,10 @@
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Types/RemoveLinks.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
+
 #define ARROWS 0
 
 #pragma warning(disable : 4355)
@@ -307,12 +311,19 @@ void Tank::UnloadSound()
 
 Vector3 Tank::Friction(Vector3Par speed)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+    float outFriction[3] = {0.0f, 0.0f, 0.0f};
+    prs_world_tank_friction(inSpeed, GetMass(), outFriction);
+    return Vector3(outFriction[0], outFriction[1], outFriction[2]);
+#else
     Vector3 friction;
     friction.Init();
     friction[0] = speed[0] * fabs(speed[0]) * 50 + speed[0] * 1500 + fSign(speed[0]) * 300;
     friction[1] = speed[1] * fabs(speed[1]) * 50 + speed[1] * 1100 + fSign(speed[1]) * 60;
     friction[2] = speed[2] * fabs(speed[2]) * 15 + speed[2] * 100 + fSign(speed[2]) * 10;
     return friction * GetMass() * (1.0f / 60000);
+#endif
 }
 
 void Tank::MoveWeapons(float deltaT)
@@ -449,6 +460,14 @@ void Tank::LandFriction(Vector3& friction, Vector3& torqueFriction, Vector3& tor
                         Vector3Par fSpeed, Vector3Par speed, Vector3Par pCenter, float coefNPoints, Texture* texture)
 {
     Vector3 pForce;
+#if POSEIDON_USE_RUST
+    {
+        const float inFSpeed[3] = {fSpeed[0], fSpeed[1], fSpeed[2]};
+        float outForce[3] = {0.0f, 0.0f, 0.0f};
+        prs_world_tank_land_friction_force(inFSpeed, brakeFriction, outForce);
+        pForce = Vector3(outForce[0], outForce[1], outForce[2]);
+    }
+#else
     pForce.Init();
     // second is "land friction" - causing no momentum
     pForce[0] = fSpeed[0] * 2000 + fSign(fSpeed[0]) * 30000;
@@ -461,6 +480,7 @@ void Tank::LandFriction(Vector3& friction, Vector3& torqueFriction, Vector3& tor
     {
         pForce[2] = fSpeed[2] * 100 + fSign(fSpeed[2]) * 2000;
     }
+#endif
 
 #if ARROWS
     Vector3 wCenter(VFastTransform, ModelToWorld(), GetCenterOfMass());
@@ -476,6 +496,16 @@ void Tank::LandFriction(Vector3& friction, Vector3& torqueFriction, Vector3& tor
 
     // some friction is caused by moving the land aside
     // this applies only to soft surfaces
+#if POSEIDON_USE_RUST
+    {
+        const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+        float outForce[3] = {0.0f, 0.0f, 0.0f};
+        const bool hasTexture = texture != nullptr;
+        const float roughness = hasTexture ? texture->Roughness() : 0.0f;
+        prs_world_tank_land_moved_friction_force(inSpeed, hasTexture, roughness, brakeFriction, outForce);
+        pForce = Vector3(outForce[0], outForce[1], outForce[2]);
+    }
+#else
     float soft = 0;
     if (texture)
     {
@@ -491,6 +521,7 @@ void Tank::LandFriction(Vector3& friction, Vector3& torqueFriction, Vector3& tor
     pForce[0] = speed[0] * 35.0f * landMoved;
     pForce[1] = 0;
     pForce[2] = speed[2] * 6.0f * landMoved;
+#endif
     pForce = DirectionModelToWorld(pForce) * GetMass();
 #if ARROWS
     AddForce(wCenter + pCenter, -pForce * InvMass(), Color(1, 1, 0, 0.5f));
@@ -763,6 +794,13 @@ void Tank::PlaceOnSurface(Matrix4& trans)
 
 static Vector3 AddFriction(Vector3Val force, Vector3Val friction)
 {
+#if POSEIDON_USE_RUST
+    const float inForce[3] = {force[0], force[1], force[2]};
+    const float inFriction[3] = {friction[0], friction[1], friction[2]};
+    float outRes[3] = {0.0f, 0.0f, 0.0f};
+    prs_world_tank_add_friction(inForce, inFriction, outRes);
+    return Vector3(outRes[0], outRes[1], outRes[2]);
+#else
     Vector3 res = force + friction;
     if (res[0] * force[0] <= 0)
     {
@@ -777,6 +815,7 @@ static Vector3 AddFriction(Vector3Val force, Vector3Val friction)
         res[2] = 0;
     }
     return res;
+#endif
 }
 
 void Tank::Simulate(float deltaT, SimulationImportance prec)

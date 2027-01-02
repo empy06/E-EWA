@@ -425,3 +425,102 @@ pub unsafe extern "C" fn prs_world_motorcycle_friction(
     // SAFETY: caller promises `out` holds 3 writable floats.
     unsafe { (out as *mut [f32; 3]).write(res) };
 }
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_tank_friction(speed: *const f32, mass: f32, out: *mut f32) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::tank_friction(s, mass);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `f_speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_tank_land_friction_force(
+    f_speed: *const f32,
+    brake_friction: bool,
+    out: *mut f32,
+) {
+    if f_speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `f_speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(f_speed as *const [f32; 3]) };
+    let res = entities::tank_land_friction_force(s, brake_friction);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_tank_land_moved_friction_force(
+    speed: *const f32,
+    has_texture: bool,
+    roughness: f32,
+    brake_friction: bool,
+    out: *mut f32,
+) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::tank_land_moved_friction_force(s, has_texture, roughness, brake_friction);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `force` and `friction` must each point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_tank_add_friction(
+    force: *const f32,
+    friction: *const f32,
+    out: *mut f32,
+) {
+    if force.is_null() || friction.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `force` and `friction` hold 3 readable floats and `out` holds 3 writable floats.
+    let f = unsafe { *(force as *const [f32; 3]) };
+    let fr = unsafe { *(friction as *const [f32; 3]) };
+    let res = entities::tank_add_friction(f, fr);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_ship_drag_friction(speed: *const f32, mass: f32, out: *mut f32) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::ship_drag_friction(s, mass);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_world_ship_drag_force(speed: *const f32, mass: f32, out: *mut f32) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::ship_drag_force(s, mass);
+    // SAFETY: caller promises `out` holds 3 writable floats.
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}

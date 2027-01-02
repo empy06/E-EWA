@@ -78,6 +78,14 @@ extern "C"
     void prs_world_car_friction(const float speed[3], float mass, float out[3]);
     void prs_world_motorcycle_friction(const float speed[3], float mass, float out[3]);
 
+    void prs_world_tank_friction(const float speed[3], float mass, float out[3]);
+    void prs_world_tank_land_friction_force(const float f_speed[3], bool brake_friction, float out[3]);
+    void prs_world_tank_land_moved_friction_force(const float speed[3], bool has_texture, float roughness,
+                                                  bool brake_friction, float out[3]);
+    void prs_world_tank_add_friction(const float force[3], const float friction[3], float out[3]);
+    void prs_world_ship_drag_friction(const float speed[3], float mass, float out[3]);
+    void prs_world_ship_drag_force(const float speed[3], float mass, float out[3]);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

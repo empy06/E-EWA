@@ -25,6 +25,10 @@
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
+
 #pragma warning(disable : 4355)
 #pragma warning(disable : 4065)
 
@@ -240,22 +244,36 @@ void Ship::InitVirtual(CameraType camType, float& heading, float& dive, float& f
 
 Vector3 Ship::DragFriction(Vector3Par speed)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+    float outFriction[3] = {0.0f, 0.0f, 0.0f};
+    prs_world_ship_drag_friction(inSpeed, GetMass(), outFriction);
+    return Vector3(outFriction[0], outFriction[1], outFriction[2]);
+#else
     Vector3 friction;
     friction.Init();
     friction[1] = speed[1] * fabs(speed[1]) * 70 + speed[1] * 1100 + fSign(speed[1]) * 20;
     friction[0] = fSign(speed[0]) * 50;
     friction[2] = fSign(speed[2]) * 5;
     return friction * GetMass() * (1.0 / 60000);
+#endif
 }
 
 Vector3 Ship::DragForce(Vector3Par speed)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+    float outForce[3] = {0.0f, 0.0f, 0.0f};
+    prs_world_ship_drag_force(inSpeed, GetMass(), outForce);
+    return Vector3(outForce[0], outForce[1], outForce[2]);
+#else
     Vector3 friction;
     friction.Init();
     friction[0] = -speed[0] * fabs(speed[0]) * 3000 - speed[0] * 30000;
     friction[1] = 0;
     friction[2] = -speed[2] * fabs(speed[2]) * 70 - speed[2] * 50;
     return friction * GetMass() * (1.0 / 60000);
+#endif
 }
 
 static const Color ShipLightColor(0.9, 0.8, 0.8);

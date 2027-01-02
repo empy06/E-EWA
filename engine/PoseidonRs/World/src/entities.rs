@@ -647,6 +647,115 @@ pub fn motorcycle_friction(speed: [f32; 3], mass: f32) -> [f32; 3] {
     ]
 }
 
+const TANK_INV_MASS_SCALE: f32 = 1.0_f32 / 60000.0_f32;
+const SHIP_INV_MASS_SCALE: f32 = (1.0_f64 / 60000.0_f64) as f32;
+
+/// Matches `Tank::Friction` in `Tank.cpp`.
+///
+/// Preserves exact C++ `f32` arithmetic and left-to-right `Vector3::operator*(Coord)`
+/// multiplication with `mass` followed by `1.0f / 60000`.
+#[inline]
+pub fn tank_friction(speed: [f32; 3], mass: f32) -> [f32; 3] {
+    let f0 =
+        speed[0] * speed[0].abs() * 50.0_f32 + speed[0] * 1500.0_f32 + f_sign(speed[0]) * 300.0_f32;
+    let f1 =
+        speed[1] * speed[1].abs() * 50.0_f32 + speed[1] * 1100.0_f32 + f_sign(speed[1]) * 60.0_f32;
+    let f2 =
+        speed[2] * speed[2].abs() * 15.0_f32 + speed[2] * 100.0_f32 + f_sign(speed[2]) * 10.0_f32;
+    [
+        (f0 * mass) * TANK_INV_MASS_SCALE,
+        (f1 * mass) * TANK_INV_MASS_SCALE,
+        (f2 * mass) * TANK_INV_MASS_SCALE,
+    ]
+}
+
+/// Matches the pure local-space land friction force `pForce` in `Tank::LandFriction`
+/// (`Tank.cpp`).
+#[inline]
+pub fn tank_land_friction_force(f_speed: [f32; 3], brake_friction: bool) -> [f32; 3] {
+    let f0 = f_speed[0] * 2000.0_f32 + f_sign(f_speed[0]) * 30000.0_f32;
+    let f1 = f_speed[1] * 8000.0_f32 + f_sign(f_speed[1]) * 5000.0_f32;
+    let f2 = if brake_friction {
+        f_speed[2] * 200.0_f32 + f_sign(f_speed[2]) * 40000.0_f32
+    } else {
+        f_speed[2] * 100.0_f32 + f_sign(f_speed[2]) * 2000.0_f32
+    };
+    [f0, f1, f2]
+}
+
+/// Matches the soft-surface land-moved friction force `pForce` in `Tank::LandFriction`
+/// (`Tank.cpp`).
+///
+/// Uses `if soft > 1.0 { soft = 1.0; }` to preserve `saturateMin(soft, 1)` NaN behavior.
+#[inline]
+pub fn tank_land_moved_friction_force(
+    speed: [f32; 3],
+    has_texture: bool,
+    roughness: f32,
+    brake_friction: bool,
+) -> [f32; 3] {
+    let mut soft = 0.0_f32;
+    if has_texture {
+        soft = roughness * 0.7_f32;
+        if soft > 1.0_f32 {
+            soft = 1.0_f32;
+        }
+    }
+    let mut land_moved = 0.01_f32 * soft;
+    if brake_friction {
+        land_moved *= 2.0_f32;
+    }
+    [speed[0] * 35.0_f32 * land_moved, 0.0_f32, speed[2] * 6.0_f32 * land_moved]
+}
+
+/// Matches static `AddFriction(Vector3Val force, Vector3Val friction)` in `Tank.cpp`.
+///
+/// Differs from `poseidon_world::sim::add_friction`: `Tank.cpp` clamps when
+/// `res[i] * force[i] <= 0` (so zero products yield `+0.0`), whereas `Simul.cpp` uses `< 0`.
+#[inline]
+pub fn tank_add_friction(force: [f32; 3], friction: [f32; 3]) -> [f32; 3] {
+    let mut res = [force[0] + friction[0], force[1] + friction[1], force[2] + friction[2]];
+    for i in 0..3 {
+        if res[i] * force[i] <= 0.0_f32 {
+            res[i] = 0.0_f32;
+        }
+    }
+    res
+}
+
+/// Matches `Ship::DragFriction` in `Ship.cpp`.
+///
+/// Matches left-to-right `Vector3::operator*(Coord)` (`f32`) multiplication with `mass`
+/// followed by `Coord(1.0 / 60000)`.
+#[inline]
+pub fn ship_drag_friction(speed: [f32; 3], mass: f32) -> [f32; 3] {
+    let f0 = f_sign(speed[0]) * 50.0_f32;
+    let f1 =
+        speed[1] * speed[1].abs() * 70.0_f32 + speed[1] * 1100.0_f32 + f_sign(speed[1]) * 20.0_f32;
+    let f2 = f_sign(speed[2]) * 5.0_f32;
+    [
+        (f0 * mass) * SHIP_INV_MASS_SCALE,
+        (f1 * mass) * SHIP_INV_MASS_SCALE,
+        (f2 * mass) * SHIP_INV_MASS_SCALE,
+    ]
+}
+
+/// Matches `Ship::DragForce` in `Ship.cpp`.
+///
+/// Matches left-to-right `Vector3::operator*(Coord)` (`f32`) multiplication with `mass`
+/// followed by `Coord(1.0 / 60000)`.
+#[inline]
+pub fn ship_drag_force(speed: [f32; 3], mass: f32) -> [f32; 3] {
+    let f0 = -speed[0] * speed[0].abs() * 3000.0_f32 - speed[0] * 30000.0_f32;
+    let f1 = 0.0_f32;
+    let f2 = -speed[2] * speed[2].abs() * 70.0_f32 - speed[2] * 50.0_f32;
+    [
+        (f0 * mass) * SHIP_INV_MASS_SCALE,
+        (f1 * mass) * SHIP_INV_MASS_SCALE,
+        (f2 * mass) * SHIP_INV_MASS_SCALE,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1031,5 +1140,84 @@ mod tests {
         assert!(m_pos.iter().all(|&v| v > 0.0));
         let m_zero_mass = motorcycle_friction([10.0, -5.0, 2.0], 0.0);
         assert_eq!(m_zero_mass, [0.0, -0.0, 0.0]);
+    }
+
+    #[test]
+    fn tank_friction_and_land_friction_cases() {
+        assert_eq!(tank_friction([0.0, 0.0, 0.0], 60000.0), [0.0, 0.0, 0.0]);
+        let t_pos = tank_friction([1.0, 2.0, 3.0], 60000.0);
+        let t_neg = tank_friction([-1.0, -2.0, -3.0], 60000.0);
+        assert!(t_pos.iter().all(|&v| v > 0.0));
+        for i in 0..3 {
+            assert_eq!(t_neg[i].to_bits(), (-t_pos[i]).to_bits());
+        }
+        assert!(tank_friction([f32::NAN, 1.0, 2.0], 40000.0)[0].is_nan());
+        assert_eq!(tank_friction([5.0, -3.0, 2.0], 0.0), [0.0, -0.0, 0.0]);
+
+        assert_eq!(tank_land_friction_force([0.0, 0.0, 0.0], false), [0.0, 0.0, 0.0]);
+        assert_eq!(tank_land_friction_force([0.0, 0.0, 0.0], true), [0.0, 0.0, 0.0]);
+        let lf = tank_land_friction_force([1.0, -2.0, 3.0], false);
+        let lf_b = tank_land_friction_force([1.0, -2.0, 3.0], true);
+        assert_eq!(lf[0].to_bits(), lf_b[0].to_bits());
+        assert_eq!(lf[1].to_bits(), lf_b[1].to_bits());
+        assert!(lf_b[2] > lf[2]);
+
+        let lmf_none = tank_land_moved_friction_force([10.0, 5.0, -4.0], false, 2.0, true);
+        assert_eq!(lmf_none, [0.0, 0.0, -0.0]);
+        let lmf = tank_land_moved_friction_force([10.0, 5.0, -4.0], true, 0.5, false);
+        let lmf_b = tank_land_moved_friction_force([10.0, 5.0, -4.0], true, 0.5, true);
+        assert_eq!(lmf[1], 0.0);
+        assert_eq!(lmf_b[0].to_bits(), (lmf[0] * 2.0_f32).to_bits());
+        assert_eq!(lmf_b[2].to_bits(), (lmf[2] * 2.0_f32).to_bits());
+        // Roughness saturates at 1.0 after * 0.7.
+        let lmf_sat = tank_land_moved_friction_force([10.0, 0.0, 10.0], true, 5.0, false);
+        let lmf_cap = tank_land_moved_friction_force([10.0, 0.0, 10.0], true, 1.0 / 0.7, false);
+        assert_eq!(lmf_sat[0].to_bits(), lmf_cap[0].to_bits());
+        // NaN roughness propagates through saturateMin.
+        let lmf_nan = tank_land_moved_friction_force([1.0, 1.0, 1.0], true, f32::NAN, false);
+        assert!(lmf_nan[0].is_nan() && lmf_nan[2].is_nan());
+        assert_eq!(lmf_nan[1], 0.0);
+    }
+
+    #[test]
+    fn tank_add_friction_cases() {
+        // Normal reduction.
+        assert_eq!(tank_add_friction([10.0, -10.0, 5.0], [-3.0, 4.0, -2.0]), [7.0, -6.0, 3.0]);
+        // Sign reversal clamps to +0.0.
+        let clamped = tank_add_friction([10.0, -10.0, 0.0], [-15.0, 15.0, -5.0]);
+        assert_eq!(clamped[0].to_bits(), 0.0_f32.to_bits());
+        assert_eq!(clamped[1].to_bits(), 0.0_f32.to_bits());
+        // Zero force satisfies `res * force <= 0`, yielding +0.0 (unlike Simul.cpp `< 0`).
+        assert_eq!(clamped[2].to_bits(), 0.0_f32.to_bits());
+        // Exact cancellation produces +0.0.
+        assert_eq!(tank_add_friction([-5.0, 5.0, -0.0], [5.0, -5.0, -0.0]), [0.0, 0.0, 0.0]);
+        // NaN fails `<= 0` and stays NaN.
+        let n = tank_add_friction([f32::NAN, 1.0, 2.0], [1.0, f32::NAN, 0.0]);
+        assert!(n[0].is_nan() && n[1].is_nan());
+        assert_eq!(n[2].to_bits(), 2.0_f32.to_bits());
+    }
+
+    #[test]
+    fn ship_drag_cases() {
+        assert_eq!(ship_drag_friction([0.0, 0.0, 0.0], 60000.0), [0.0, 0.0, 0.0]);
+        assert_eq!(ship_drag_force([0.0, 0.0, 0.0], 60000.0), [-0.0, 0.0, -0.0]);
+
+        let sf_pos = ship_drag_friction([2.0, 3.0, 4.0], 60000.0);
+        let sf_neg = ship_drag_friction([-2.0, -3.0, -4.0], 60000.0);
+        assert!(sf_pos.iter().all(|&v| v > 0.0));
+        for i in 0..3 {
+            assert_eq!(sf_neg[i].to_bits(), (-sf_pos[i]).to_bits());
+        }
+
+        let df_pos = ship_drag_force([2.0, 3.0, 4.0], 60000.0);
+        let df_neg = ship_drag_force([-2.0, -3.0, -4.0], 60000.0);
+        assert!(df_pos[0] < 0.0 && df_pos[1] == 0.0 && df_pos[2] < 0.0);
+        assert_eq!(df_neg[0].to_bits(), (-df_pos[0]).to_bits());
+        assert_eq!(df_neg[1], 0.0);
+        assert_eq!(df_neg[2].to_bits(), (-df_pos[2]).to_bits());
+
+        assert!(ship_drag_friction([f32::NAN, 1.0, 1.0], 60000.0)[0].is_finite());
+        assert!(ship_drag_friction([1.0, f32::NAN, 1.0], 60000.0)[1].is_nan());
+        assert!(ship_drag_force([f32::NAN, 1.0, 1.0], 60000.0)[0].is_nan());
     }
 }
