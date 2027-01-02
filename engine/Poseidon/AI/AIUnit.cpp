@@ -71,6 +71,18 @@ AILocker::~AILocker() = default;
 
 void AILocker::LockItem(int x, int z, bool soldier)
 {
+#if POSEIDON_USE_RUST
+    PrsLockerItemCell cell{};
+    if (!prs_ai_locker_item_cell(x, z, OperItemRange, LandRange, &cell))
+    {
+        return;
+    }
+
+    int x0 = cell.x0;
+    int z0 = cell.z0;
+    int x1 = cell.x1;
+    int z1 = cell.z1;
+#else
     if (x < 0 || x >= OperItemRange * LandRange || z < 0 || z >= OperItemRange * LandRange)
     {
         return;
@@ -80,6 +92,7 @@ void AILocker::LockItem(int x, int z, bool soldier)
     int z0 = z / OperItemRange;
     int x1 = x - x0 * OperItemRange;
     int z1 = z - z0 * OperItemRange;
+#endif
     LockField* fld = nullptr;
     for (int i = 0; i < _fields.Size(); i++)
     {
@@ -100,6 +113,18 @@ void AILocker::LockItem(int x, int z, bool soldier)
 
 void AILocker::UnlockItem(int x, int z, bool soldier)
 {
+#if POSEIDON_USE_RUST
+    PrsLockerItemCell cell{};
+    if (!prs_ai_locker_item_cell(x, z, OperItemRange, LandRange, &cell))
+    {
+        return;
+    }
+
+    int x0 = cell.x0;
+    int z0 = cell.z0;
+    int x1 = cell.x1;
+    int z1 = cell.z1;
+#else
     if (x < 0 || x >= OperItemRange * LandRange || z < 0 || z >= OperItemRange * LandRange)
     {
         return;
@@ -109,6 +134,7 @@ void AILocker::UnlockItem(int x, int z, bool soldier)
     int z0 = z / OperItemRange;
     int x1 = x - x0 * OperItemRange;
     int z1 = z - z0 * OperItemRange;
+#endif
     LockField* fld = nullptr;
     for (int i = 0; i < _fields.Size(); i++)
     {
@@ -285,6 +311,10 @@ void AILocker::UnlockPosition(Vector3Val pos, float radius, bool soldier)
 
 void AILocker::LockPositionMan(Vector3Val pos, float radius)
 {
+#if POSEIDON_USE_RUST
+    auto lockCb = [](void* ctx, int32_t cx, int32_t cz) { static_cast<AILocker*>(ctx)->LockItem(cx, cz, false); };
+    prs_ai_locker_position_cells(pos.X(), pos.Z(), radius, OperItemGrid, InvOperItemGrid, this, lockCb);
+#else
     int LockRange = toIntCeil(radius * InvOperItemGrid);
     if (LockRange < 0)
     {
@@ -305,10 +335,15 @@ void AILocker::LockPositionMan(Vector3Val pos, float radius)
             }
         }
     }
+#endif
 }
 
 void AILocker::UnlockPositionMan(Vector3Val pos, float radius)
 {
+#if POSEIDON_USE_RUST
+    auto unlockCb = [](void* ctx, int32_t cx, int32_t cz) { static_cast<AILocker*>(ctx)->UnlockItem(cx, cz, false); };
+    prs_ai_locker_position_cells(pos.X(), pos.Z(), radius, OperItemGrid, InvOperItemGrid, this, unlockCb);
+#else
     int LockRange = toIntCeil(radius * InvOperItemGrid);
     if (LockRange < 0)
     {
@@ -329,6 +364,7 @@ void AILocker::UnlockPositionMan(Vector3Val pos, float radius)
             }
         }
     }
+#endif
 }
 
 const Vector3 VUndefined(0, 1e9, 0);

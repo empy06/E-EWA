@@ -870,6 +870,98 @@ pub fn oper_map_is_intersection(
     }
 }
 
+/// Cell decomposition `(x0, z0)` (land cell) and `(x1, z1)` (sub-cell) for
+/// `OperMap::GetFieldCost` in `engine/Poseidon/Game/OperMap.cpp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperMapFieldCell {
+    pub x0: i32,
+    pub z0: i32,
+    pub x1: i32,
+    pub z1: i32,
+}
+
+/// Matches the bounds check and `OperItemRange` cell decomposition in
+/// `OperMap::GetFieldCost` (`engine/Poseidon/Game/OperMap.cpp`).
+///
+/// Returns `None` when `oper_item_range <= 0`, when `x`/`z` is negative, or when
+/// `x >= oper_item_range * land_range` or `z >= oper_item_range * land_range`.
+/// Uses `wrapping_mul` for the upper bound to match 32-bit C++ `int` multiplication.
+pub fn oper_map_field_cell(
+    x: i32,
+    z: i32,
+    oper_item_range: i32,
+    land_range: i32,
+) -> Option<OperMapFieldCell> {
+    if oper_item_range <= 0 {
+        return None;
+    }
+    let limit = oper_item_range.wrapping_mul(land_range);
+    if x < 0 || x >= limit || z < 0 || z >= limit {
+        return None;
+    }
+    let x0 = x / oper_item_range;
+    let z0 = z / oper_item_range;
+    let x1 = x - x0 * oper_item_range;
+    let z1 = z - z0 * oper_item_range;
+    Some(OperMapFieldCell { x0, z0, x1, z1 })
+}
+
+/// Matches the initial `nMax` calculation and `< 160` guard in
+/// `OperMap::FindNearestEmpty` (`engine/Poseidon/Game/OperMap.cpp`).
+///
+/// Returns `None` when `n_max >= 160`.
+pub fn oper_map_find_nearest_empty_nmax(
+    x: i32,
+    z: i32,
+    xbase: i32,
+    zbase: i32,
+    xsize: i32,
+    zsize: i32,
+) -> Option<i32> {
+    let xrest = x.wrapping_sub(xbase);
+    let zrest = z.wrapping_sub(zbase);
+    let mut n_max = xrest;
+    if zrest > n_max {
+        n_max = zrest;
+    }
+    let tx = xsize.wrapping_sub(1).wrapping_sub(xrest);
+    if tx > n_max {
+        n_max = tx;
+    }
+    let tz = zsize.wrapping_sub(1).wrapping_sub(zrest);
+    if tz > n_max {
+        n_max = tz;
+    }
+    if n_max >= 160 {
+        return None;
+    }
+    Some(n_max)
+}
+
+/// Matches the soldier house-distance `nMax` clamp in `OperMap::FindNearestEmpty`
+/// (`engine/Poseidon/Game/OperMap.cpp`).
+///
+/// In C++, `1e9` is a `double` literal, so `nearestDist2` is promoted to `f64` for
+/// the comparison. `sqrt(nearestDist2) * H_SQRT2` is evaluated in `f32`.
+pub fn oper_map_clamp_nmax_for_house_dist(
+    n_max: i32,
+    nearest_dist2: f32,
+    inv_oper_item_grid: f32,
+) -> i32 {
+    if f64::from(nearest_dist2) < 1e9_f64 {
+        let max_dist = nearest_dist2.sqrt() * H_SQRT2;
+        let max_dist_grid = poseidon_core::math::round_up(max_dist * inv_oper_item_grid);
+        if max_dist_grid < n_max {
+            max_dist_grid
+        } else {
+            n_max
+        }
+    } else {
+        n_max
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1362,5 +1454,55 @@ mod tests {
                 },
             );
         assert!(hit);
+    }
+
+    #[test]
+    fn oper_map_field_cell_cases() {
+        let range = 16;
+        let land = 256;
+        assert_eq!(
+            oper_map_field_cell(0, 0, range, land),
+            Some(OperMapFieldCell { x0: 0, z0: 0, x1: 0, z1: 0 })
+        );
+        assert_eq!(
+            oper_map_field_cell(35, 19, range, land),
+            Some(OperMapFieldCell { x0: 2, z0: 1, x1: 3, z1: 3 })
+        );
+        assert_eq!(oper_map_field_cell(-1, 5, range, land), None);
+        assert_eq!(oper_map_field_cell(5, -1, range, land), None);
+        assert_eq!(oper_map_field_cell(range * land, 5, range, land), None);
+        assert_eq!(oper_map_field_cell(5, range * land, range, land), None);
+        assert_eq!(oper_map_field_cell(0, 0, 0, land), None);
+        assert_eq!(oper_map_field_cell(0, 0, -4, land), None);
+        assert_eq!(oper_map_field_cell(0, 0, range, 0), None);
+    }
+
+    #[test]
+    fn oper_map_find_nearest_empty_nmax_cases() {
+        // Centered in a 10x10 box: xrest=5, zrest=5, tx=4, tz=4 -> 5.
+        assert_eq!(oper_map_find_nearest_empty_nmax(15, 25, 10, 20, 10, 10), Some(5));
+        // Corner (0, 0) in a 10x12 box -> max(0, 0, 9, 11) = 11.
+        assert_eq!(oper_map_find_nearest_empty_nmax(10, 20, 10, 20, 10, 12), Some(11));
+        // Negative coordinates outside base still compute max(xrest, zrest, tx, tz).
+        assert_eq!(oper_map_find_nearest_empty_nmax(-5, -2, 0, 0, 10, 10), Some(14));
+        // Boundary: 159 is accepted, 160 is rejected.
+        assert_eq!(oper_map_find_nearest_empty_nmax(159, 0, 0, 0, 10, 10), Some(159));
+        assert_eq!(oper_map_find_nearest_empty_nmax(160, 0, 0, 0, 10, 10), None);
+        assert_eq!(oper_map_find_nearest_empty_nmax(0, 0, 0, 0, 161, 10), None);
+    }
+
+    #[test]
+    fn oper_map_clamp_nmax_for_house_dist_cases() {
+        let inv_grid = 1.0_f32 / 3.125_f32;
+        // At or above 1e9 leaves n_max untouched.
+        assert_eq!(oper_map_clamp_nmax_for_house_dist(50, 1e9_f32, inv_grid), 50);
+        assert_eq!(oper_map_clamp_nmax_for_house_dist(50, 1e10_f32, inv_grid), 50);
+        // Zero distance clamps to 0 when n_max > 0, preserves negative n_max.
+        assert_eq!(oper_map_clamp_nmax_for_house_dist(50, 0.0_f32, inv_grid), 0);
+        assert_eq!(oper_map_clamp_nmax_for_house_dist(-3, 0.0_f32, inv_grid), -3);
+        // dist2 = 9.0 -> max_dist = 3 * sqrt(2) ~= 4.2426 -> * 0.32 ~= 1.3576 -> ceil = 2.
+        assert_eq!(oper_map_clamp_nmax_for_house_dist(10, 9.0_f32, inv_grid), 2);
+        // Smaller n_max is preserved.
+        assert_eq!(oper_map_clamp_nmax_for_house_dist(1, 9.0_f32, inv_grid), 1);
     }
 }

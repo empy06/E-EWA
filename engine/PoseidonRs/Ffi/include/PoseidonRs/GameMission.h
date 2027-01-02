@@ -125,6 +125,20 @@ extern "C"
     bool prs_oper_map_is_intersection(int32_t xs, int32_t zs, int32_t xe, int32_t ze, float get_unaccessible, void* ctx,
                                       PrsFieldCostCallback field_cost, float* out_cost, float* out_cost_per_item);
 
+    typedef struct PrsOperMapFieldCell
+    {
+        int32_t x0;
+        int32_t z0;
+        int32_t x1;
+        int32_t z1;
+    } PrsOperMapFieldCell;
+
+    bool prs_oper_map_field_cell(int32_t x, int32_t z, int32_t oper_item_range, int32_t land_range,
+                                 PrsOperMapFieldCell* out);
+    bool prs_oper_map_find_nearest_empty_nmax(int32_t x, int32_t z, int32_t xbase, int32_t zbase, int32_t xsize,
+                                              int32_t zsize, int32_t* out_nmax);
+    int32_t prs_oper_map_clamp_nmax_for_house_dist(int32_t n_max, float nearest_dist2, float inv_oper_item_grid);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

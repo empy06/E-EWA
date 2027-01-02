@@ -1,7 +1,8 @@
 //! C interface to `poseidon_game::ai`.
 
 use poseidon_game::ai::{
-    self, ExperienceDestroyInfo, LicensePlateTextFrame, LicensePlateTextTuning, PathNode,
+    self, ExperienceDestroyInfo, LicensePlateTextFrame, LicensePlateTextTuning, LockerItemCell,
+    PathNode,
 };
 
 /// # Safety
@@ -423,6 +424,29 @@ pub unsafe extern "C" fn prs_ai_rotate_arcade_xz(
             out_angle_deg.write(res.angle_deg);
         }
     }
+}
+
+/// Matches the bounds check and `OperItemRange` cell decomposition in
+/// `AILocker::LockItem` and `AILocker::UnlockItem` (`engine/Poseidon/AI/AIUnit.cpp`).
+///
+/// # Safety
+/// If `out` is non-null, it must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_locker_item_cell(
+    x: i32,
+    z: i32,
+    oper_item_range: i32,
+    land_range: i32,
+    out: *mut LockerItemCell,
+) -> bool {
+    let Some(cell) = ai::ai_locker_item_cell(x, z, oper_item_range, land_range) else {
+        return false;
+    };
+    if !out.is_null() {
+        // SAFETY: caller promises `out` is valid and writable when non-null.
+        unsafe { out.write(cell) };
+    }
+    true
 }
 
 /// Enumerates `(cx, cz)` grid cells covered by `AILocker::LockPosition` and

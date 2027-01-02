@@ -76,6 +76,17 @@ extern "C"
     void prs_ai_locker_position_cells(float pos_x, float pos_z, float radius, float oper_item_grid,
                                       float inv_oper_item_grid, void* ctx, PrsAiCellCallback callback);
 
+    typedef struct PrsLockerItemCell
+    {
+        int32_t x0;
+        int32_t z0;
+        int32_t x1;
+        int32_t z1;
+    } PrsLockerItemCell;
+
+    bool prs_ai_locker_item_cell(int32_t x, int32_t z, int32_t oper_item_range, int32_t land_range,
+                                 PrsLockerItemCell* out);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
