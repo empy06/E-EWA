@@ -1081,6 +1081,152 @@ pub fn session_catalog_update_ping_ema(old_ping: u32, new_ping: u32) -> u32 {
     old_ping.wrapping_mul(3).wrapping_add(new_ping).wrapping_add(2) >> 2
 }
 
+// --- NetTransportAddress ---
+
+/// Minimal C `atoi` (glibc `(int)strtol(s, NULL, 10)` on LP64) matching
+/// `DecodeNetTransportUrlAddress`.
+fn c_atoi(s: &[u8]) -> i32 {
+    let bytes = c_bytes(s);
+    let mut i = 0;
+    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+        i += 1;
+    }
+    let mut negative = false;
+    if i < bytes.len() {
+        match bytes[i] {
+            b'-' => {
+                negative = true;
+                i += 1;
+            }
+            b'+' => {
+                i += 1;
+            }
+            _ => {}
+        }
+    }
+    let mut acc: i64 = 0;
+    let mut overflow = false;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        let d = (bytes[i] - b'0') as i64;
+        if negative {
+            match acc.checked_mul(10).and_then(|v| v.checked_sub(d)) {
+                Some(v) => acc = v,
+                None => {
+                    overflow = true;
+                    break;
+                }
+            }
+        } else {
+            match acc.checked_mul(10).and_then(|v| v.checked_add(d)) {
+                Some(v) => acc = v,
+                None => {
+                    overflow = true;
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    if overflow {
+        if negative {
+            i64::MIN as i32
+        } else {
+            i64::MAX as i32
+        }
+    } else {
+        acc as i32
+    }
+}
+
+/// Mirrors `DecodeNetTransportUrlAddress` (`NetTransportAddress.hpp`).
+///
+/// Splits at the last `':'` (matching `strrchr(address, ':')`). If no `':'` is
+/// present, returns `(c_bytes(address), default_port)`. Otherwise parses the
+/// port with C `atoi` semantics.
+pub fn decode_net_transport_url_address(address: &[u8], default_port: i32) -> (&[u8], i32) {
+    let addr = c_bytes(address);
+    match addr.iter().rposition(|&b| b == b':') {
+        None => (addr, default_port),
+        Some(idx) => (&addr[..idx], c_atoi(&addr[idx + 1..])),
+    }
+}
+
+/// Mirrors `snprintf(buf, sizeof(buf), "127.0.0.1:%d", port)` in
+/// `TryResolveNetTransportClientAddress` (`NetTransportAddress.hpp`).
+///
+/// Always NUL-terminates `out` when non-empty and returns the number of bytes
+/// written excluding the trailing NUL.
+pub fn format_default_loopback_address(port: i32, out: &mut [u8]) -> usize {
+    if out.is_empty() {
+        return 0;
+    }
+    let formatted = format!("127.0.0.1:{port}");
+    let bytes = formatted.as_bytes();
+    let n = bytes.len().min(out.len() - 1);
+    out[..n].copy_from_slice(&bytes[..n]);
+    out[n] = 0;
+    n
+}
+
+// --- NetTransportClientSession ---
+
+/// Mirrors `ReadNetTransportClientLastMsgAgeReported` (`NetTransportClientSession.cpp`).
+#[inline]
+pub fn read_net_transport_client_last_msg_age_reported(now: u64, last_msg_reported: u64) -> f32 {
+    1.0e-6_f32 * (now.wrapping_sub(last_msg_reported) as f32)
+}
+
+/// Mirrors `UpdateNetTransportClientDroppedState` (`NetTransportClientSession.cpp`).
+#[inline]
+pub fn update_net_transport_client_dropped_state(
+    am_i_bot: bool,
+    channel_dropped: bool,
+    session_terminated: &mut bool,
+    why_terminated: &mut i32,
+    ntr_timeout: i32,
+) -> bool {
+    if !am_i_bot && channel_dropped {
+        *session_terminated = true;
+        *why_terminated = ntr_timeout;
+    }
+    *session_terminated
+}
+
+/// Mirrors `ReadNetTransportClientSessionTerminated` (`NetTransportClientSession.cpp`).
+#[inline]
+pub fn read_net_transport_client_session_terminated(
+    has_channel: bool,
+    am_i_bot: bool,
+    channel_dropped: bool,
+    session_terminated: &mut bool,
+    why_terminated: &mut i32,
+    ntr_timeout: i32,
+) -> bool {
+    if !has_channel {
+        return true;
+    }
+    update_net_transport_client_dropped_state(
+        am_i_bot,
+        channel_dropped,
+        session_terminated,
+        why_terminated,
+        ntr_timeout,
+    )
+}
+
+// --- NetTransportPlayerQueuePolicy ---
+
+/// Mirrors `FindNetTransportPendingCreatePlayer` (`NetTransportPlayerQueuePolicy.hpp`).
+#[inline]
+pub fn find_net_transport_pending_create_player(player_ids: &[i32], target_player: i32) -> i32 {
+    for (index, &player) in player_ids.iter().enumerate() {
+        if player == target_player {
+            return index as i32;
+        }
+    }
+    -1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1874,5 +2020,108 @@ mod tests {
         assert_eq!(session_catalog_update_ping_ema(40, 80), 50);
         assert_eq!(session_catalog_update_ping_ema(40, 41), 40);
         assert_eq!(session_catalog_update_ping_ema(40, 42), 41);
+    }
+
+    #[test]
+    fn net_transport_address_decode_and_loopback() {
+        assert_eq!(decode_net_transport_url_address(b"10.0.0.1", 2302), (&b"10.0.0.1"[..], 2302));
+        assert_eq!(
+            decode_net_transport_url_address(b"10.0.0.1:2314", 2302),
+            (&b"10.0.0.1"[..], 2314)
+        );
+        // Uses last colon (`strrchr`), skips leading ASCII whitespace, stops at non-digit.
+        assert_eq!(
+            decode_net_transport_url_address(b"[::1]: +2305abc", 2302),
+            (&b"[::1]"[..], 2305)
+        );
+        assert_eq!(decode_net_transport_url_address(b"host:-12", 2302), (&b"host"[..], -12));
+        assert_eq!(decode_net_transport_url_address(b"host:notanum", 2302), (&b"host"[..], 0));
+        assert_eq!(decode_net_transport_url_address(b"host:\0ignored:999", 2302), (&b"host"[..], 0));
+        assert_eq!(decode_net_transport_url_address(b":8080", 2302), (&b""[..], 8080));
+
+        let mut buf = [0xAA_u8; 32];
+        assert_eq!(format_default_loopback_address(2302, &mut buf), 14);
+        assert_eq!(&buf[..15], b"127.0.0.1:2302\0");
+
+        let mut small = [0xAA_u8; 6];
+        assert_eq!(format_default_loopback_address(2302, &mut small), 5);
+        assert_eq!(&small, b"127.0\0");
+
+        let mut empty = [];
+        assert_eq!(format_default_loopback_address(2302, &mut empty), 0);
+    }
+
+    #[test]
+    fn client_session_age_and_termination_state() {
+        assert_eq!(read_net_transport_client_last_msg_age_reported(1_500_000, 500_000), 1.0_f32);
+        assert_eq!(
+            read_net_transport_client_last_msg_age_reported(0, u64::MAX),
+            1.0e-6_f32 * 1.0_f32
+        );
+        assert_eq!(read_net_transport_client_last_msg_age_reported(100, 100), 0.0_f32);
+
+        // Bot is not terminated even if channel dropped.
+        let (mut term, mut why) = (false, NTR_OTHER as i32);
+        assert!(!update_net_transport_client_dropped_state(
+            true,
+            true,
+            &mut term,
+            &mut why,
+            NTR_TIMEOUT as i32
+        ));
+        assert!(!term);
+        assert_eq!(why, NTR_OTHER as i32);
+
+        // Non-bot with dropped channel transitions to terminated/timeout.
+        assert!(update_net_transport_client_dropped_state(
+            false,
+            true,
+            &mut term,
+            &mut why,
+            NTR_TIMEOUT as i32
+        ));
+        assert!(term);
+        assert_eq!(why, NTR_TIMEOUT as i32);
+
+        // Missing channel returns true without mutating state.
+        let (mut term2, mut why2) = (false, NTR_OTHER as i32);
+        assert!(read_net_transport_client_session_terminated(
+            false,
+            false,
+            false,
+            &mut term2,
+            &mut why2,
+            NTR_TIMEOUT as i32
+        ));
+        assert!(!term2);
+        assert_eq!(why2, NTR_OTHER as i32);
+
+        // Present channel delegates to dropped-state logic.
+        assert!(!read_net_transport_client_session_terminated(
+            true,
+            false,
+            false,
+            &mut term2,
+            &mut why2,
+            NTR_TIMEOUT as i32
+        ));
+        assert!(read_net_transport_client_session_terminated(
+            true,
+            false,
+            true,
+            &mut term2,
+            &mut why2,
+            NTR_TIMEOUT as i32
+        ));
+        assert!(term2);
+        assert_eq!(why2, NTR_TIMEOUT as i32);
+    }
+
+    #[test]
+    fn find_pending_create_player_cases() {
+        assert_eq!(find_net_transport_pending_create_player(&[], 7), -1);
+        assert_eq!(find_net_transport_pending_create_player(&[3, 7, 9, 7], 7), 1);
+        assert_eq!(find_net_transport_pending_create_player(&[3, 7, 9], 9), 2);
+        assert_eq!(find_net_transport_pending_create_player(&[3, 7, 9], 42), -1);
     }
 }

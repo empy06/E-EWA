@@ -3,6 +3,10 @@
 #include <Poseidon/Network/Legacy/netpch.hpp>
 #include <Poseidon/Network/NetTransportMessageAge.hpp>
 #include <Poseidon/Network/NetTransportTermination.hpp>
+#include <Poseidon/Foundation/Common/Global.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 
 namespace Poseidon
 {
@@ -33,7 +37,11 @@ float ReadNetTransportClientLastMsgAge(unsigned64 now, const NetChannel* channel
 
 float ReadNetTransportClientLastMsgAgeReported(unsigned64 now, unsigned64 lastMsgReported)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_read_client_last_msg_age_reported(now, lastMsgReported);
+#else
     return 1.e-6f * static_cast<float>(now - lastMsgReported);
+#endif
 }
 
 void RecordNetTransportClientLastMsgAgeReported(unsigned64 now, unsigned64& lastMsgReported)
@@ -44,22 +52,38 @@ void RecordNetTransportClientLastMsgAgeReported(unsigned64 now, unsigned64& last
 bool UpdateNetTransportClientDroppedState(bool amIBot, bool channelDropped, bool& sessionTerminated,
                                           NetTerminationReason& whySessionTerminated)
 {
+#if POSEIDON_USE_RUST
+    int32_t why = static_cast<int32_t>(whySessionTerminated);
+    const bool result = poseidon_net_world_update_client_dropped_state(amIBot, channelDropped, &sessionTerminated, &why,
+                                                                       static_cast<int32_t>(NTRTimeout));
+    whySessionTerminated = static_cast<NetTerminationReason>(why);
+    return result;
+#else
     if (!amIBot && channelDropped)
     {
         ApplyNetTransportTermination(sessionTerminated, whySessionTerminated, NTRTimeout);
     }
     return sessionTerminated;
+#endif
 }
 
 bool ReadNetTransportClientSessionTerminated(bool hasChannel, bool amIBot, bool channelDropped, bool& sessionTerminated,
                                              NetTerminationReason& whySessionTerminated)
 {
+#if POSEIDON_USE_RUST
+    int32_t why = static_cast<int32_t>(whySessionTerminated);
+    const bool result = poseidon_net_world_read_client_session_terminated(
+        hasChannel, amIBot, channelDropped, &sessionTerminated, &why, static_cast<int32_t>(NTRTimeout));
+    whySessionTerminated = static_cast<NetTerminationReason>(why);
+    return result;
+#else
     if (!hasChannel)
     {
         return true;
     }
 
     return UpdateNetTransportClientDroppedState(amIBot, channelDropped, sessionTerminated, whySessionTerminated);
+#endif
 }
 
 } // namespace Poseidon

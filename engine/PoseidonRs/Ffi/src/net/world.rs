@@ -1159,3 +1159,143 @@ pub extern "C" fn poseidon_net_world_session_catalog_update_ping_ema(
 ) -> u32 {
     world::session_catalog_update_ping_ema(old_ping, new_ping)
 }
+
+// --- NetTransportAddress ---
+
+/// Decodes `address` into `(ip, port)` matching `DecodeNetTransportUrlAddress`.
+/// Copies the NUL-terminated IP prefix into `out_ip` (up to `out_ip_cap - 1` bytes)
+/// and returns the full untruncated IP length.
+///
+/// # Safety
+/// `address` must be a valid NUL-terminated C string (or null). `out_ip` must be
+/// writable for `out_ip_cap` bytes when non-null. `out_port` must be writable when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_decode_url_address(
+    address: *const c_char,
+    default_port: i32,
+    out_ip: *mut c_char,
+    out_ip_cap: usize,
+    out_port: *mut i32,
+) -> usize {
+    let addr = if address.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `address` is NUL-terminated.
+        unsafe { CStr::from_ptr(address) }.to_bytes()
+    };
+    let (ip, port) = world::decode_net_transport_url_address(addr, default_port);
+    if !out_port.is_null() {
+        // SAFETY: caller promises `out_port` is writable when non-null.
+        unsafe { *out_port = port };
+    }
+    if !out_ip.is_null() && out_ip_cap > 0 {
+        let n = ip.len().min(out_ip_cap - 1);
+        // SAFETY: caller promises `out_ip` holds `out_ip_cap` writable bytes.
+        unsafe {
+            std::ptr::copy_nonoverlapping(ip.as_ptr(), out_ip.cast::<u8>(), n);
+            *out_ip.add(n) = 0;
+        }
+    }
+    ip.len()
+}
+
+/// Formats `"127.0.0.1:<port>"` into `out` with safe truncation and NUL termination.
+///
+/// # Safety
+/// `out` must be writable for `outsz` bytes when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_format_default_loopback_address(
+    port: i32,
+    out: *mut c_char,
+    outsz: usize,
+) -> usize {
+    if out.is_null() || outsz == 0 {
+        return 0;
+    }
+    // SAFETY: caller promises `out` holds `outsz` writable bytes.
+    let dst = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), outsz) };
+    world::format_default_loopback_address(port, dst)
+}
+
+// --- NetTransportClientSession ---
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_read_client_last_msg_age_reported(
+    now: u64,
+    last_msg_reported: u64,
+) -> f32 {
+    world::read_net_transport_client_last_msg_age_reported(now, last_msg_reported)
+}
+
+/// # Safety
+/// `session_terminated` and `why_terminated` must be valid writable pointers (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_update_client_dropped_state(
+    am_i_bot: bool,
+    channel_dropped: bool,
+    session_terminated: *mut bool,
+    why_terminated: *mut i32,
+    ntr_timeout: i32,
+) -> bool {
+    if session_terminated.is_null() || why_terminated.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises both pointers are valid for read/write.
+    unsafe {
+        world::update_net_transport_client_dropped_state(
+            am_i_bot,
+            channel_dropped,
+            &mut *session_terminated,
+            &mut *why_terminated,
+            ntr_timeout,
+        )
+    }
+}
+
+/// # Safety
+/// `session_terminated` and `why_terminated` must be valid writable pointers (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_read_client_session_terminated(
+    has_channel: bool,
+    am_i_bot: bool,
+    channel_dropped: bool,
+    session_terminated: *mut bool,
+    why_terminated: *mut i32,
+    ntr_timeout: i32,
+) -> bool {
+    if !has_channel {
+        return true;
+    }
+    if session_terminated.is_null() || why_terminated.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises both pointers are valid for read/write.
+    unsafe {
+        world::read_net_transport_client_session_terminated(
+            has_channel,
+            am_i_bot,
+            channel_dropped,
+            &mut *session_terminated,
+            &mut *why_terminated,
+            ntr_timeout,
+        )
+    }
+}
+
+// --- NetTransportPlayerQueuePolicy ---
+
+/// # Safety
+/// `player_ids` must be readable for `count` elements when `count > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_find_pending_create_player(
+    player_ids: *const i32,
+    count: usize,
+    target_player: i32,
+) -> i32 {
+    if player_ids.is_null() || count == 0 {
+        return -1;
+    }
+    // SAFETY: caller promises `player_ids` holds `count` readable elements.
+    let slice = unsafe { std::slice::from_raw_parts(player_ids, count) };
+    world::find_net_transport_pending_create_player(slice, target_player)
+}

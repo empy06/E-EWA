@@ -151,6 +151,20 @@ extern "C"
                                                        uint32_t max_age_seconds);
     uint32_t poseidon_net_world_session_catalog_update_ping_ema(uint32_t old_ping, uint32_t new_ping);
 
+    size_t poseidon_net_world_decode_url_address(const char* address, int32_t default_port, char* out_ip,
+                                                 size_t out_ip_cap, int32_t* out_port);
+    size_t poseidon_net_world_format_default_loopback_address(int32_t port, char* out, size_t outsz);
+
+    float poseidon_net_world_read_client_last_msg_age_reported(uint64_t now, uint64_t last_msg_reported);
+    bool poseidon_net_world_update_client_dropped_state(bool am_i_bot, bool channel_dropped, bool* session_terminated,
+                                                        int32_t* why_terminated, int32_t ntr_timeout);
+    bool poseidon_net_world_read_client_session_terminated(bool has_channel, bool am_i_bot, bool channel_dropped,
+                                                           bool* session_terminated, int32_t* why_terminated,
+                                                           int32_t ntr_timeout);
+
+    int32_t poseidon_net_world_find_pending_create_player(const int32_t* player_ids, size_t count,
+                                                          int32_t target_player);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

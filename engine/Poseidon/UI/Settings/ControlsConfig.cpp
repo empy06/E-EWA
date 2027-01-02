@@ -9,6 +9,10 @@
 
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#include <Poseidon/Foundation/Common/Global.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -29,10 +33,14 @@ RString ModName(const UserActionDesc& desc)
 // STICK_POV) are persisted via GamepadConfig instead.
 bool IsKbmCode(int packedCode)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_controls_is_kbm_code(packedCode, INPUT_DEVICE_MASK, INPUT_DEVICE_KEYBOARD, INPUT_DEVICE_MOUSE);
+#else
     if (packedCode < 0)
         return false;
     int dev = packedCode & INPUT_DEVICE_MASK;
     return dev == INPUT_DEVICE_KEYBOARD || dev == INPUT_DEVICE_MOUSE;
+#endif
 }
 } // namespace
 
@@ -99,10 +107,28 @@ bool ControlsConfig::Load(const std::string& path)
         }
         // Pad / truncate so the parallel array exactly matches the
         // primary binding list length.
+#if POSEIDON_USE_RUST
+        const int targetLen = bindings[i].Size();
+        if (mods.Size() < targetLen)
+        {
+            const int prevLen = mods.Size();
+            mods.Resize(targetLen);
+            prs_ui_controls_normalize_modifier_list(mods.Data(), static_cast<size_t>(prevLen),
+                                                    static_cast<size_t>(targetLen), static_cast<size_t>(targetLen));
+        }
+        else if (mods.Size() > targetLen)
+        {
+            const size_t newLen = prs_ui_controls_normalize_modifier_list(
+                mods.Data(), static_cast<size_t>(mods.Size()), static_cast<size_t>(targetLen),
+                static_cast<size_t>(mods.Size()));
+            mods.Resize(static_cast<int>(newLen));
+        }
+#else
         while (mods.Size() < bindings[i].Size())
             mods.Add(-1);
         if (mods.Size() > bindings[i].Size())
             mods.Resize(bindings[i].Size());
+#endif
         mods.Compact();
     }
     return true;
@@ -131,6 +157,9 @@ bool ControlsConfig::Save(const std::string& path) const
         // modifier — keeps the on-disk file readable and matches the
         // forward-compat assumption (missing _mod = all -1).
         const AutoArray<int>& mods = modifiers[i];
+#if POSEIDON_USE_RUST
+        const bool any = prs_ui_controls_has_any_modifier(mods.Data(), static_cast<size_t>(mods.Size()));
+#else
         bool any = false;
         for (int j = 0; j < mods.Size(); j++)
             if (mods[j] >= 0)
@@ -138,6 +167,7 @@ bool ControlsConfig::Save(const std::string& path) const
                 any = true;
                 break;
             }
+#endif
         if (any)
         {
             ParamEntry* modEntry = cfg.AddArray(ModName(descs[i]));
