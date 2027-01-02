@@ -5,6 +5,7 @@ use std::path::Path;
 use crate::dump::Dump;
 
 mod addon_fs;
+mod ai_leaf;
 mod archive;
 mod audio;
 mod codepage;
@@ -123,6 +124,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         service::OPS,
         sim_leaf::OPS,
         entities_leaf::OPS,
+        ai_leaf::OPS,
         voice_net::OPS,
     ]
     .into_iter()
