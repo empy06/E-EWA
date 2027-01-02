@@ -317,18 +317,16 @@ pub struct ExperienceDestroyInfo {
 /// - bits `10..=15`: unsigned 6-bit owner
 pub fn ai_time_relative_encode(delta: i32, owner: i32) -> u16 {
     let negative = delta < 0;
-    let mut d = if negative { delta.wrapping_neg() } else { delta };
+    let mut d: u32 = delta.unsigned_abs();
     let mut exponent: u32 = 0;
     while d >= 0x40 {
         d >>= 4;
         exponent += 1;
     }
-    if negative {
-        d = d.wrapping_neg();
-    }
-    let mantisa = (d as u16) & 0x7f;
-    let exp = (exponent as u16 & 0x7) << 7;
-    let own = (owner as u16 & 0x3f) << 10;
+    let d_signed = if negative { (d as i32).wrapping_neg() } else { d as i32 };
+    let mantisa = (d_signed as u16) & 0x7f;
+    let exp = ((exponent as u16) & 0x7) << 7;
+    let own = ((owner as u16) & 0x3f) << 10;
     mantisa | exp | own
 }
 
@@ -751,8 +749,10 @@ mod tests {
         // Negative full-range mantissa (-64) decodes properly.
         assert_eq!(ai_time_relative_decode(0x40), -64);
         assert_eq!(ai_time_relative_decode(0x40 | (1 << 7)), -64 << 4);
-        // i32::MIN wraps cleanly without panicking.
-        assert_eq!(ai_time_relative_decode(ai_time_relative_encode(i32::MIN, 0)), 0);
+        // i32::MIN uses unsigned magnitude so exponent=7, mantisa=-8 decodes back to i32::MIN.
+        let min_enc = ai_time_relative_encode(i32::MIN, 0);
+        assert_eq!(min_enc, 1016);
+        assert_eq!(ai_time_relative_decode(min_enc), i32::MIN);
     }
 
     #[test]

@@ -13,8 +13,10 @@ W10 `NetworkObject::CalculateErrorCoef`/`CalculateMinMaxAvg`/`NetworkFileTransfe
 and Round 5 (World `Geography`/`Visibility`/`EnvTracker`/`TankOrCar` leaves, Game `OperMapDoor`/`MissionTemplateCatalog` leaves,
 UI `HtmlTextWrap`/`OptionsScrollList`/`GamepadConfig`/`AudioConfig` leaves, and Network `NetTransportMessageAge`/`NetTransportPlayerValidationPolicy`/`NetTransportSessionPolicy` leaves),
 and Round 6 (World `Landscape::CalculateBump`/`SurfaceY`, `Simul::AddFriction`/animated texture phase wrap, AI `BuildLicensePlateTextFrame`/`JoinUnitNumbers`,
-Game `MissionPathLoader::DescribeMissionFile`, UI `AspectRatio`/`ViewDistanceResolver`, and Network `NetTransportSessionPacketState`/`NetTransportTermination`)
-are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 7 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
+Game `MissionPathLoader::DescribeMissionFile`, UI `AspectRatio`/`ViewDistanceResolver`, and Network `NetTransportSessionPacketState`/`NetTransportTermination`),
+and Round 7 (World `LandscapeLod`/`ObjRadiusRectangle`, AI `AITimeRelative`/`ExpForRank`/`RankFromExp`/`ExperienceForDestroyedCost`/`ASSCostFunction` step cost,
+Game `Chat` channel/browse helpers, UI `MouseConfig`/`GraphicsConfig`, and Network `NetTransportClientHandshake`/`NetTransportEnumRequest`/`NetTransportEnumResponse`)
+are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 8 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
 
 ## What the ~310,500 lines are
 
@@ -185,3 +187,20 @@ an independent reviewer checks it against C++ and all verification passes.
 | **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
 | **UI & Net** | C++ switch | `engine/Poseidon/UI/Settings/{AspectRatio.cpp,ViewDistance.hpp}`, `engine/Poseidon/Network/{NetTransportSessionPacketState,NetTransportTermination}.cpp` |
 | **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r6.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r6.cpp` |
+
+## Files of Round 7 (World, AI, Game, UI, World networking)
+
+| Slice | Layer | Path |
+|---|---|---|
+| **World** | Rust | `engine/PoseidonRs/World/src/{terrain,sim}.rs` (`poseidon-world`) |
+| **World** | Interface | `engine/PoseidonRs/Ffi/src/{world_terrain,world_sim}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{WorldTerrain,WorldSim}.h` |
+| **World** | C++ switch | `engine/Poseidon/World/Terrain/LandscapeLod.hpp`, `engine/Poseidon/World/Simulation/Collisions.cpp` |
+| **World** | Comparison | `engine/PoseidonRs/Difftest/src/ops/world_r7.rs`, `engine/PoseidonRs/Difftest/oracle/ops/world_r7.cpp` |
+| **AI & Game** | Rust | `engine/PoseidonRs/Game/src/{ai,mission}.rs` (`poseidon-game`) |
+| **AI & Game** | Interface | `engine/PoseidonRs/Ffi/src/{game_ai,game_mission}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{GameAi,GameMission}.h` |
+| **AI & Game** | C++ switch | `engine/Poseidon/AI/AICenter.cpp`, `engine/Poseidon/AI/Path/PathPlanner.cpp`, `engine/Poseidon/Game/Chat.cpp` |
+| **AI & Game** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ai_game_r7.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ai_game_r7.cpp` |
+| **UI & Net** | Rust | `engine/PoseidonRs/Ui/src/{lib,config}.rs` (`poseidon-ui`), `engine/PoseidonRs/Net/src/world.rs` (`poseidon-net`) |
+| **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
+| **UI & Net** | C++ switch | `engine/Poseidon/UI/Settings/{MouseConfig,GraphicsConfig}.cpp`, `engine/Poseidon/Network/{NetTransportClientHandshake,NetTransportEnumRequest,NetTransportEnumResponse}.cpp` |
+| **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r7.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r7.cpp` |

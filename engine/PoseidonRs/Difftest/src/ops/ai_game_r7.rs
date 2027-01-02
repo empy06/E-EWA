@@ -64,7 +64,8 @@ fn push_f32(buf: &mut Vec<u8>, v: f32) {
 }
 
 fn dump_f32_hex(out: &mut Dump, key: &str, v: f32) {
-    out.text(key, format!("{:08x}", v.to_bits()).as_bytes());
+    let bits = if v.is_nan() { 0x7fc0_0000_u32 } else { v.to_bits() };
+    out.text(key, format!("{bits:08x}").as_bytes());
 }
 
 fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {

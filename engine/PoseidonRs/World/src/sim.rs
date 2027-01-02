@@ -713,8 +713,9 @@ fn clamp_obj_range(v: i32, obj_range: i32) -> i32 {
     if r < 0 {
         r = 0;
     }
-    if r > obj_range - 1 {
-        r = obj_range - 1;
+    let max_idx = obj_range.wrapping_sub(1);
+    if r > max_idx {
+        r = max_idx;
     }
     r
 }

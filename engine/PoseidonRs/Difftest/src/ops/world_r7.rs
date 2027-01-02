@@ -384,6 +384,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
             else {
                 return;
             };
+            if obj_range <= 0 {
+                return;
+            }
             let r = obj_radius_rectangle_moving(ox, oz, nx, nz, radius, inv_grid, obj_range);
             out.int("x_min", i64::from(r.x_min));
             out.int("x_max", i64::from(r.x_max));
@@ -396,6 +399,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
             else {
                 return;
             };
+            if obj_range <= 0 {
+                return;
+            }
             let r = obj_radius_rectangle(ox, oz, radius, inv_grid, obj_range);
             out.int("x_min", i64::from(r.x_min));
             out.int("x_max", i64::from(r.x_max));

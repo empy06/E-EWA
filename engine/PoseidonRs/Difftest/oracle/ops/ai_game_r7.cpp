@@ -6,6 +6,7 @@
 #include <Poseidon/Game/Chat.hpp>
 
 #include <cfloat>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -75,7 +76,14 @@ class Cursor
 std::string HexF32(float v)
 {
     uint32_t bits = 0;
-    std::memcpy(&bits, &v, 4);
+    if (std::isnan(v))
+    {
+        bits = 0x7fc00000u;
+    }
+    else
+    {
+        std::memcpy(&bits, &v, 4);
+    }
     char buf[16];
     std::snprintf(buf, sizeof(buf), "%08x", bits);
     return std::string(buf);

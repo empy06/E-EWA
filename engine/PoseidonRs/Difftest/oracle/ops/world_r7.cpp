@@ -336,7 +336,7 @@ ORACLE_OP(world_r7)
             float ox = 0.0f, oz = 0.0f, nx = 0.0f, nz = 0.0f, radius = 0.0f, invGrid = 0.0f;
             int32_t objRange = 0;
             if (!cur.ReadF32(ox) || !cur.ReadF32(oz) || !cur.ReadF32(nx) || !cur.ReadF32(nz) || !cur.ReadF32(radius) ||
-                !cur.ReadF32(invGrid) || !cur.ReadI32(objRange))
+                !cur.ReadF32(invGrid) || !cur.ReadI32(objRange) || objRange <= 0)
             {
                 return;
             }
@@ -357,7 +357,7 @@ ORACLE_OP(world_r7)
             float ox = 0.0f, oz = 0.0f, radius = 0.0f, invGrid = 0.0f;
             int32_t objRange = 0;
             if (!cur.ReadF32(ox) || !cur.ReadF32(oz) || !cur.ReadF32(radius) || !cur.ReadF32(invGrid) ||
-                !cur.ReadI32(objRange))
+                !cur.ReadI32(objRange) || objRange <= 0)
             {
                 return;
             }
