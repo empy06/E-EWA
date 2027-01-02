@@ -1,8 +1,8 @@
 //! C interface to `poseidon_game::mission`.
 
 use poseidon_game::mission::{
-    self, AsoDoor, AsoIterField, AsoIteratorState, OperDoor, OperMapFieldCell, OperPathStep,
-    TitleEffectTimed,
+    self, AsoDoor, AsoIterField, AsoIteratorState, OperDoor, OperFieldRasterizeBounds,
+    OperMapFieldCell, OperPathStep, TitleEffectTimed,
 };
 
 /// Matches `OperHeuristic(float dx, float dz)`.
@@ -707,4 +707,35 @@ pub extern "C" fn prs_oper_map_clamp_nmax_for_house_dist(
     inv_oper_item_grid: f32,
 ) -> i32 {
     mission::oper_map_clamp_nmax_for_house_dist(n_max, nearest_dist2, inv_oper_item_grid)
+}
+
+/// Matches the corner bounding-box scan and tile-overlap rejection in
+/// `OperField::Rasterize` (`engine/Poseidon/Game/OperMapDoor.cpp` lines 481-521).
+///
+/// # Safety
+/// `corners_xz` must be readable for 4 `[f32; 2]` pairs when non-null.
+/// If `out` is non-null, it must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_field_rasterize_bounds(
+    corners_xz: *const [f32; 2],
+    field_x: i32,
+    field_z: i32,
+    oper_item_range: i32,
+    out: *mut OperFieldRasterizeBounds,
+) -> bool {
+    if corners_xz.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `corners_xz` holds 4 readable `[f32; 2]` entries.
+    let corners = unsafe { *(corners_xz.cast::<[[f32; 2]; 4]>()) };
+    let Some(bounds) =
+        mission::oper_field_rasterize_bounds(corners, field_x, field_z, oper_item_range)
+    else {
+        return false;
+    };
+    if !out.is_null() {
+        // SAFETY: caller promises `out` is valid and writable when non-null.
+        unsafe { out.write(bounds) };
+    }
+    true
 }

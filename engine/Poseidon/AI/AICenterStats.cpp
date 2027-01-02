@@ -684,6 +684,9 @@ LSError AITargetInfo::Serialize(ParamArchive& ar)
 
 float AITargetInfo::FadingSideAccuracy() const
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_target_fading_accuracy(Glob.time.toInt(), _timeSide.toInt(), _accuracySide);
+#else
     if (_timeSide < Glob.time - AccuracyLast - 2)
     {
         return 0;
@@ -692,10 +695,14 @@ float AITargetInfo::FadingSideAccuracy() const
     float fade = 1 - (Glob.time - _timeSide - 2) * invT;
     saturate(fade, 0, 1);
     return _accuracySide * fade;
+#endif
 }
 
 float AITargetInfo::FadingTypeAccuracy() const
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_target_fading_accuracy(Glob.time.toInt(), _timeType.toInt(), _accuracyType);
+#else
     if (_timeType < Glob.time - AccuracyLast - 2)
     {
         return 0;
@@ -704,10 +711,14 @@ float AITargetInfo::FadingTypeAccuracy() const
     float fade = 1 - (Glob.time - _timeType - 2) * invT;
     saturate(fade, 0, 1);
     return _accuracyType * fade;
+#endif
 }
 
 float AITargetInfo::FadingPositionAccuracy() const
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_target_fading_position_accuracy(Glob.time.toInt(), _time.toInt());
+#else
     if (_time < Glob.time - AccuracyLast - 2)
     {
         return 0;
@@ -716,6 +727,7 @@ float AITargetInfo::FadingPositionAccuracy() const
     float fade = 1 - (Glob.time - _time - 2) * invT;
     saturate(fade, 0, 1);
     return fade;
+#endif
 }
 
 LSError AIGuardingGroup::Serialize(ParamArchive& ar)

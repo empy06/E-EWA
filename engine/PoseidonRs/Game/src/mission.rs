@@ -6,7 +6,8 @@
 //! - `engine/Poseidon/Game/TitEffects.cpp` (`TitleEffectTimed`, `SubtitleShadowOffset`,
 //!   `SplitTitleLines`)
 //! - `engine/Poseidon/Game/Mission/MissionInfo.cpp` (`EndingsFromSensorFlags`)
-//! - `engine/Poseidon/Game/OperMapDoor.cpp` (`FindDoor`, `ResultPath` same-house collapse)
+//! - `engine/Poseidon/Game/OperMapDoor.cpp` (`FindDoor`, `ResultPath` same-house collapse,
+//!   `OperField::Rasterize` bounds and overlap rejection)
 //! - `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp` (`EndsWithIgnoreCase`,
 //!   `StripSuffix`, `GetMissionTemplateRoot`, `GetMissionTemplateBasePath`)
 
@@ -962,6 +963,63 @@ pub fn oper_map_clamp_nmax_for_house_dist(
     }
 }
 
+/// Bounding box and minimum-Z corner index computed by `OperField::Rasterize`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp` lines 481-521).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OperFieldRasterizeBounds {
+    pub x_min: f32,
+    pub x_max: f32,
+    pub z_min: f32,
+    pub z_max: f32,
+    pub jz_min: i32,
+}
+
+/// Matches the corner bounding-box scan and tile-overlap rejection in
+/// `OperField::Rasterize` (`engine/Poseidon/Game/OperMapDoor.cpp` lines 481-521).
+///
+/// Preserves the exact `<` / `else if >` branch order, `jz_min` tie-breaking (strict `<`,
+/// so the first corner achieving minimum Z wins), and the four overlap rejection
+/// comparisons (including NaN pass-through behavior).
+pub fn oper_field_rasterize_bounds(
+    corners_xz: [[f32; 2]; 4],
+    field_x: i32,
+    field_z: i32,
+    oper_item_range: i32,
+) -> Option<OperFieldRasterizeBounds> {
+    let mut x_min = corners_xz[0][0];
+    let mut x_max = corners_xz[0][0];
+    let mut jz_min = 0_i32;
+    let mut z_min = corners_xz[0][1];
+    let mut z_max = corners_xz[0][1];
+    for (j, corner) in corners_xz.iter().enumerate().skip(1) {
+        if corner[0] < x_min {
+            x_min = corner[0];
+        } else if corner[0] > x_max {
+            x_max = corner[0];
+        }
+        if corner[1] < z_min {
+            z_min = corner[1];
+            jz_min = j as i32;
+        } else if corner[1] > z_max {
+            z_max = corner[1];
+        }
+    }
+    if x_min >= field_x.wrapping_add(1).wrapping_mul(oper_item_range) as f32 {
+        return None;
+    }
+    if x_max < field_x.wrapping_mul(oper_item_range) as f32 {
+        return None;
+    }
+    if z_min >= field_z.wrapping_add(1).wrapping_mul(oper_item_range) as f32 {
+        return None;
+    }
+    if z_max < field_z.wrapping_mul(oper_item_range) as f32 {
+        return None;
+    }
+    Some(OperFieldRasterizeBounds { x_min, x_max, z_min, z_max, jz_min })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1504,5 +1562,63 @@ mod tests {
         assert_eq!(oper_map_clamp_nmax_for_house_dist(10, 9.0_f32, inv_grid), 2);
         // Smaller n_max is preserved.
         assert_eq!(oper_map_clamp_nmax_for_house_dist(1, 9.0_f32, inv_grid), 1);
+    }
+
+    #[test]
+    fn oper_field_rasterize_bounds_cases() {
+        let range = 16;
+        // Overlapping quad inside field (1, 2) => x:[16, 32), z:[32, 48).
+        let quad = [[20.0, 40.0], [18.0, 35.0], [28.0, 33.0], [30.0, 45.0]];
+        assert_eq!(
+            oper_field_rasterize_bounds(quad, 1, 2, range),
+            Some(OperFieldRasterizeBounds {
+                x_min: 18.0,
+                x_max: 30.0,
+                z_min: 33.0,
+                z_max: 45.0,
+                jz_min: 2,
+            })
+        );
+        // Boundary rejections: xMin >= (x+1)*R, xMax < x*R, zMin >= (z+1)*R, zMax < z*R.
+        let right_edge = [[32.0, 35.0], [35.0, 35.0], [35.0, 40.0], [32.0, 40.0]];
+        assert_eq!(oper_field_rasterize_bounds(right_edge, 1, 2, range), None);
+        let left_edge = [[10.0, 35.0], [15.999, 35.0], [15.999, 40.0], [10.0, 40.0]];
+        assert_eq!(oper_field_rasterize_bounds(left_edge, 1, 2, range), None);
+        let top_edge = [[20.0, 48.0], [25.0, 48.0], [25.0, 50.0], [20.0, 50.0]];
+        assert_eq!(oper_field_rasterize_bounds(top_edge, 1, 2, range), None);
+        let bot_edge = [[20.0, 20.0], [25.0, 20.0], [25.0, 31.999], [20.0, 31.999]];
+        assert_eq!(oper_field_rasterize_bounds(bot_edge, 1, 2, range), None);
+        // Touching lower bound (xMax == 16.0, zMax == 32.0) is accepted.
+        let touch_min = [[10.0, 20.0], [16.0, 20.0], [16.0, 32.0], [10.0, 32.0]];
+        assert_eq!(
+            oper_field_rasterize_bounds(touch_min, 1, 2, range),
+            Some(OperFieldRasterizeBounds {
+                x_min: 10.0,
+                x_max: 16.0,
+                z_min: 20.0,
+                z_max: 32.0,
+                jz_min: 0,
+            })
+        );
+        // Tie-breaking for jz_min keeps the earliest corner with minimum Z.
+        let tied = [[20.0, 40.0], [22.0, 34.0], [25.0, 34.0], [21.0, 42.0]];
+        assert_eq!(oper_field_rasterize_bounds(tied, 1, 2, range).unwrap().jz_min, 1);
+        // Negative coordinates overlapping field (-1, -1) => x:[-16, 0), z:[-16, 0).
+        let neg = [[-5.0, -5.0], [-10.0, -12.0], [-2.0, -1.0], [-8.0, -3.0]];
+        assert_eq!(
+            oper_field_rasterize_bounds(neg, -1, -1, range),
+            Some(OperFieldRasterizeBounds {
+                x_min: -10.0,
+                x_max: -2.0,
+                z_min: -12.0,
+                z_max: -1.0,
+                jz_min: 1,
+            })
+        );
+        // NaN in corner 0 passes through all comparisons and is not rejected.
+        let nan0 = [[f32::NAN, f32::NAN], [20.0, 40.0], [25.0, 35.0], [30.0, 45.0]];
+        let res = oper_field_rasterize_bounds(nan0, 1, 2, range).unwrap();
+        assert!(res.x_min.is_nan() && res.x_max.is_nan() && res.z_min.is_nan() && res.z_max.is_nan());
+        assert_eq!(res.jz_min, 0);
     }
 }

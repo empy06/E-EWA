@@ -87,6 +87,9 @@ extern "C"
     bool prs_ai_locker_item_cell(int32_t x, int32_t z, int32_t oper_item_range, int32_t land_range,
                                  PrsLockerItemCell* out);
 
+    float prs_ai_target_fading_position_accuracy(int32_t glob_time_ms, int32_t time_ms);
+    float prs_ai_target_fading_accuracy(int32_t glob_time_ms, int32_t time_ms, float accuracy);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

@@ -139,6 +139,18 @@ extern "C"
                                               int32_t zsize, int32_t* out_nmax);
     int32_t prs_oper_map_clamp_nmax_for_house_dist(int32_t n_max, float nearest_dist2, float inv_oper_item_grid);
 
+    typedef struct PrsOperFieldRasterizeBounds
+    {
+        float x_min;
+        float x_max;
+        float z_min;
+        float z_max;
+        int32_t jz_min;
+    } PrsOperFieldRasterizeBounds;
+
+    bool prs_oper_field_rasterize_bounds(const float corners_xz[4][2], int32_t field_x, int32_t field_z,
+                                         int32_t oper_item_range, PrsOperFieldRasterizeBounds* out);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

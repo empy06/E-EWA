@@ -2,7 +2,8 @@
 //!
 //! Exact bit-for-bit ports of:
 //! - `engine/Poseidon/AI/Path/PathSteer.cpp`
-//! - `engine/Poseidon/AI/AICenterStats.cpp` (`AIStatsCampaign::Update`)
+//! - `engine/Poseidon/AI/AICenterStats.cpp` (`AIStatsCampaign::Update`,
+//!   `AITargetInfo::FadingSideAccuracy`, `FadingTypeAccuracy`, `FadingPositionAccuracy`)
 
 use poseidon_core::math::{round, round_down, round_up, saturate, Vector3};
 
@@ -678,6 +679,41 @@ pub fn ai_locker_position_cells(
     }
 }
 
+/// Matches `AccuracyLast` in `engine/Poseidon/AI/AICenterStats.cpp`.
+pub const ACCURACY_LAST: f32 = 7200.0_f32;
+
+/// Matches `AITargetInfo::FadingPositionAccuracy` in `engine/Poseidon/AI/AICenterStats.cpp`.
+///
+/// Mirrors the `NDEBUG` inline `Time` operators in `engine/Poseidon/Foundation/Time/Time.hpp`:
+/// - `Time` stores signed 32-bit milliseconds (`int32_t`).
+/// - `Time::operator-(float diff)` subtracts `toLargeInt(1e3f * diff)` ms.
+///   For `AccuracyLast = 7200.0f` and `2.0f`, these are exact integer ms (`7_200_000` and `2_000`).
+/// - `Time::operator-(TimeVal src)` returns `1e-3f * (lhs._time - rhs._time)`.
+/// - `invT` is `(float)(1.0 / (double)AccuracyLast)`.
+pub fn ai_target_fading_position_accuracy(glob_time_ms: i32, time_ms: i32) -> f32 {
+    let cutoff_ms = glob_time_ms.wrapping_sub(7_200_000).wrapping_sub(2_000);
+    if time_ms < cutoff_ms {
+        return 0.0_f32;
+    }
+    let inv_t = (1.0_f64 / f64::from(ACCURACY_LAST)) as f32;
+    let dt = 1e-3_f32 * (glob_time_ms.wrapping_sub(time_ms) as f32);
+    let fade = 1.0_f32 - (dt - 2.0_f32) * inv_t;
+    saturate(fade, 0.0_f32, 1.0_f32)
+}
+
+/// Matches `AITargetInfo::FadingSideAccuracy` and `AITargetInfo::FadingTypeAccuracy`
+/// in `engine/Poseidon/AI/AICenterStats.cpp`.
+pub fn ai_target_fading_accuracy(glob_time_ms: i32, time_ms: i32, accuracy: f32) -> f32 {
+    let cutoff_ms = glob_time_ms.wrapping_sub(7_200_000).wrapping_sub(2_000);
+    if time_ms < cutoff_ms {
+        return 0.0_f32;
+    }
+    let inv_t = (1.0_f64 / f64::from(ACCURACY_LAST)) as f32;
+    let dt = 1e-3_f32 * (glob_time_ms.wrapping_sub(time_ms) as f32);
+    let fade = saturate(1.0_f32 - (dt - 2.0_f32) * inv_t, 0.0_f32, 1.0_f32);
+    accuracy * fade
+}
+
 /// Matches the campaign score calculation in `AIStatsCampaign::Update`.
 pub fn campaign_score_points(score: f32, min_score: f32, avg_score: f32, max_score: f32) -> i32 {
     if score >= avg_score {
@@ -1189,5 +1225,41 @@ mod tests {
         assert_eq!(ai_locker_item_cell(0, 0, range, -1), None);
         // Wrapping multiplication overflow produces negative limit -> None.
         assert_eq!(ai_locker_item_cell(0, 0, 65536, 65536), None);
+    }
+
+    #[test]
+    fn ai_target_fading_accuracy_cases() {
+        let inv_t = (1.0_f64 / 7200.0_f64) as f32;
+        // Cutoff is glob - 7_200_000 - 2_000 = glob - 7_202_000.
+        // Strictly before cutoff returns 0.0.
+        assert_eq!(ai_target_fading_position_accuracy(10_000_000, 10_000_000 - 7_202_001), 0.0);
+        assert_eq!(ai_target_fading_accuracy(10_000_000, 10_000_000 - 7_202_001, 4.0), 0.0);
+        // Exactly at cutoff enters calculation and saturates to 0.0.
+        assert_eq!(ai_target_fading_position_accuracy(10_000_000, 10_000_000 - 7_202_000), 0.0);
+        assert_eq!(ai_target_fading_accuracy(10_000_000, 10_000_000 - 7_202_000, 4.0), 0.0);
+        // Within grace window (<= 2s): fade clamps to 1.0.
+        assert_eq!(ai_target_fading_position_accuracy(10_000, 10_000), 1.0);
+        assert_eq!(ai_target_fading_position_accuracy(10_000, 8_000), 1.0);
+        assert_eq!(ai_target_fading_position_accuracy(10_000, 15_000), 1.0); // future time
+        assert_eq!(ai_target_fading_accuracy(10_000, 8_000, 3.5), 3.5);
+        // Halfway through 7200s window (dt = 1e-3f * 3_602_000 ms).
+        let dt_mid = 1e-3_f32 * (3_602_000_i32 as f32);
+        let mid_fade = saturate(1.0_f32 - (dt_mid - 2.0_f32) * inv_t, 0.0_f32, 1.0_f32);
+        assert_eq!(
+            ai_target_fading_position_accuracy(4_000_000, 4_000_000 - 3_602_000).to_bits(),
+            mid_fade.to_bits()
+        );
+        assert_eq!(
+            ai_target_fading_accuracy(4_000_000, 4_000_000 - 3_602_000, 2.5).to_bits(),
+            (2.5_f32 * mid_fade).to_bits()
+        );
+        // Negative accuracy multiplies by fade.
+        assert_eq!(
+            ai_target_fading_accuracy(4_000_000, 4_000_000 - 3_602_000, -1.5).to_bits(),
+            (-1.5_f32 * mid_fade).to_bits()
+        );
+        // NaN accuracy: returns 0.0 before cutoff, NaN inside window.
+        assert_eq!(ai_target_fading_accuracy(10_000_000, 0, f32::NAN), 0.0);
+        assert!(ai_target_fading_accuracy(10_000, 8_000, f32::NAN).is_nan());
     }
 }
