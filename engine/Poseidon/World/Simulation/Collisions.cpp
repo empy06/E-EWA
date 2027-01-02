@@ -34,6 +34,9 @@ using Poseidon::Foundation::MStorage;
 #include <Poseidon/Network/Network.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldSim.h>
+#endif
 #define PROFILE_COLLISIONS 1
 
 #if PROFILE_COLLISIONS
@@ -49,6 +52,14 @@ using Poseidon::Foundation::MStorage;
 
 void ObjRadiusRectangle(int& xMin, int& xMax, int& zMin, int& zMax, Vector3Par oPos, Vector3Par nPos, float radius)
 {
+#if POSEIDON_USE_RUST
+    PrsObjGridRect r =
+        prs_obj_radius_rectangle_moving(oPos.X(), oPos.Z(), nPos.X(), nPos.Z(), radius, InvObjGrid, ObjRange);
+    xMin = r.x_min;
+    xMax = r.x_max;
+    zMin = r.z_min;
+    zMax = r.z_max;
+#else
     const float maxObjRadius = 25;
     radius += maxObjRadius;
     float xMinF = floatMin(nPos.X(), oPos.X()) - radius;
@@ -92,10 +103,18 @@ void ObjRadiusRectangle(int& xMin, int& xMax, int& zMin, int& zMax, Vector3Par o
     {
         zMax = ObjRange - 1;
     }
+#endif
 }
 
 void ObjRadiusRectangle(int& xMin, int& xMax, int& zMin, int& zMax, Vector3Par oPos, float radius)
 {
+#if POSEIDON_USE_RUST
+    PrsObjGridRect r = prs_obj_radius_rectangle(oPos.X(), oPos.Z(), radius, InvObjGrid, ObjRange);
+    xMin = r.x_min;
+    xMax = r.x_max;
+    zMin = r.z_min;
+    zMax = r.z_max;
+#else
     float xMinF = oPos.X() - radius;
     float xMaxF = oPos.X() + radius;
     float zMinF = oPos.Z() - radius;
@@ -137,6 +156,7 @@ void ObjRadiusRectangle(int& xMin, int& xMax, int& zMin, int& zMax, Vector3Par o
     {
         zMax = ObjRange - 1;
     }
+#endif
 }
 
 extern Ref<Object> DrawDiagLine(Vector3Par from, Vector3Par to, PackedColor color);

@@ -224,3 +224,35 @@ pub unsafe extern "C" fn prs_add_friction(
 pub extern "C" fn prs_advance_anim_texture_phase(phase: f32, delta_t: f32, anim_speed: f32) -> f32 {
     sim::advance_anim_texture_phase(phase, delta_t, anim_speed)
 }
+
+#[no_mangle]
+pub extern "C" fn prs_obj_radius_rectangle_moving(
+    o_pos_x: f32,
+    o_pos_z: f32,
+    n_pos_x: f32,
+    n_pos_z: f32,
+    radius: f32,
+    inv_obj_grid: f32,
+    obj_range: i32,
+) -> sim::ObjGridRect {
+    sim::obj_radius_rectangle_moving(
+        o_pos_x,
+        o_pos_z,
+        n_pos_x,
+        n_pos_z,
+        radius,
+        inv_obj_grid,
+        obj_range,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn prs_obj_radius_rectangle(
+    o_pos_x: f32,
+    o_pos_z: f32,
+    radius: f32,
+    inv_obj_grid: f32,
+    obj_range: i32,
+) -> sim::ObjGridRect {
+    sim::obj_radius_rectangle(o_pos_x, o_pos_z, radius, inv_obj_grid, obj_range)
+}

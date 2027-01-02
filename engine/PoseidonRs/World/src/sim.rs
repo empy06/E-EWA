@@ -679,6 +679,95 @@ pub fn advance_anim_texture_phase(mut phase: f32, delta_t: f32, anim_speed: f32)
     phase
 }
 
+/// Grid-cell bounds returned by [`obj_radius_rectangle`] and [`obj_radius_rectangle_moving`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ObjGridRect {
+    pub x_min: i32,
+    pub x_max: i32,
+    pub z_min: i32,
+    pub z_max: i32,
+}
+
+#[inline]
+fn float_min(a: f32, b: f32) -> f32 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline]
+fn float_max(a: f32, b: f32) -> f32 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline]
+fn clamp_obj_range(v: i32, obj_range: i32) -> i32 {
+    let mut r = v;
+    if r < 0 {
+        r = 0;
+    }
+    if r > obj_range - 1 {
+        r = obj_range - 1;
+    }
+    r
+}
+
+/// Swept object-grid bounding rectangle matching the 7-argument overload of
+/// `ObjRadiusRectangle` in `engine/Poseidon/World/Simulation/Collisions.cpp`.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn obj_radius_rectangle_moving(
+    o_pos_x: f32,
+    o_pos_z: f32,
+    n_pos_x: f32,
+    n_pos_z: f32,
+    mut radius: f32,
+    inv_obj_grid: f32,
+    obj_range: i32,
+) -> ObjGridRect {
+    const MAX_OBJ_RADIUS: f32 = 25.0_f32;
+    radius += MAX_OBJ_RADIUS;
+    let x_min_f = float_min(n_pos_x, o_pos_x) - radius;
+    let x_max_f = float_max(n_pos_x, o_pos_x) + radius;
+    let z_min_f = float_min(n_pos_z, o_pos_z) - radius;
+    let z_max_f = float_max(n_pos_z, o_pos_z) + radius;
+    ObjGridRect {
+        x_min: clamp_obj_range(crate::terrain::to_int_floor(x_min_f * inv_obj_grid), obj_range),
+        x_max: clamp_obj_range(crate::terrain::to_int_floor(x_max_f * inv_obj_grid), obj_range),
+        z_min: clamp_obj_range(crate::terrain::to_int_floor(z_min_f * inv_obj_grid), obj_range),
+        z_max: clamp_obj_range(crate::terrain::to_int_floor(z_max_f * inv_obj_grid), obj_range),
+    }
+}
+
+/// Static object-grid bounding rectangle matching the 6-argument overload of
+/// `ObjRadiusRectangle` in `engine/Poseidon/World/Simulation/Collisions.cpp`.
+#[inline]
+pub fn obj_radius_rectangle(
+    o_pos_x: f32,
+    o_pos_z: f32,
+    radius: f32,
+    inv_obj_grid: f32,
+    obj_range: i32,
+) -> ObjGridRect {
+    let x_min_f = o_pos_x - radius;
+    let x_max_f = o_pos_x + radius;
+    let z_min_f = o_pos_z - radius;
+    let z_max_f = o_pos_z + radius;
+    ObjGridRect {
+        x_min: clamp_obj_range(crate::terrain::to_int_floor(x_min_f * inv_obj_grid), obj_range),
+        x_max: clamp_obj_range(crate::terrain::to_int_floor(x_max_f * inv_obj_grid), obj_range),
+        z_min: clamp_obj_range(crate::terrain::to_int_floor(z_min_f * inv_obj_grid), obj_range),
+        z_max: clamp_obj_range(crate::terrain::to_int_floor(z_max_f * inv_obj_grid), obj_range),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -909,5 +998,34 @@ mod tests {
         assert_eq!(advance_anim_texture_phase(2.5, 1.0, 0.0), 0.5);
         // NaN exits the while loop immediately.
         assert!(advance_anim_texture_phase(f32::NAN, 0.5, 1.0).is_nan());
+    }
+
+    #[test]
+    fn obj_radius_rectangle_both_overloads() {
+        let inv_grid = 1.0_f32 / 50.0_f32;
+        let obj_range = 256;
+
+        // Static overload: basic centered query (toIntFloor uses round-ties-even on x - 0.5).
+        let r = obj_radius_rectangle(500.0, 1000.0, 50.0, inv_grid, obj_range);
+        assert_eq!(r, ObjGridRect { x_min: 8, x_max: 10, z_min: 18, z_max: 20 });
+
+        // Static overload: clamped to [0, obj_range - 1].
+        let r_low = obj_radius_rectangle(-200.0, -50.0, 10.0, inv_grid, obj_range);
+        assert_eq!(r_low, ObjGridRect { x_min: 0, x_max: 0, z_min: 0, z_max: 0 });
+        let r_high = obj_radius_rectangle(20000.0, 20000.0, 100.0, inv_grid, obj_range);
+        assert_eq!(r_high, ObjGridRect { x_min: 255, x_max: 255, z_min: 255, z_max: 255 });
+
+        // Moving overload: adds maxObjRadius (25) and spans [min(o,n)-r, max(o,n)+r].
+        let rm = obj_radius_rectangle_moving(100.0, 200.0, 300.0, 50.0, 25.0, inv_grid, obj_range);
+        // x: [50, 350] => [1.0, 7.0] => toInt([0.5, 6.5]) = [0, 6]
+        // z: [0, 250] => [0.0, 5.0] => toInt([-0.5, 4.5]) = [0, 4]
+        assert_eq!(rm, ObjGridRect { x_min: 0, x_max: 6, z_min: 0, z_max: 4 });
+
+        // Moving overload: reversed order (nPos < oPos) and zero radius.
+        let rm_rev =
+            obj_radius_rectangle_moving(300.0, 200.0, 100.0, 50.0, 0.0, inv_grid, obj_range);
+        // x: [75, 325] => [1.5, 6.5] => toInt([1.0, 6.0]) = [1, 6]
+        // z: [25, 225] => [0.5, 4.5] => toInt([0.0, 4.0]) = [0, 4]
+        assert_eq!(rm_rev, ObjGridRect { x_min: 1, x_max: 6, z_min: 0, z_max: 4 });
     }
 }

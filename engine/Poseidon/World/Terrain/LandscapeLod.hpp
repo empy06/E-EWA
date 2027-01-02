@@ -9,6 +9,9 @@
 #include <list>
 #include <memory>
 #include <unordered_map>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldTerrain.h>
+#endif
 
 namespace Poseidon
 {
@@ -20,6 +23,9 @@ constexpr int LandSegmentSizeLod = 8;
 // Returns 0 (full detail), 1 (half), or 2 (quarter).
 inline int ComputeSegmentLod(int segXBeg, int segZBeg, float camX, float camZ, float landGrid, int maxN)
 {
+#if POSEIDON_USE_RUST
+    return prs_compute_segment_lod(segXBeg, segZBeg, camX, camZ, landGrid, maxN);
+#else
     const float segWorldSize = LandSegmentSizeLod * landGrid;
     const float cacheRadius = std::sqrt(static_cast<float>(maxN) / 3.14159f) * segWorldSize;
     const float nearDist = cacheRadius * 0.33f;
@@ -35,15 +41,22 @@ inline int ComputeSegmentLod(int segXBeg, int segZBeg, float camX, float camZ, f
     if (dist > nearDist)
         return 1;
     return 0;
+#endif
 }
 
 // Compute the LOD distance thresholds for a given configuration.
 inline void ComputeLodThresholds(float landGrid, int maxN, float& nearDist, float& midDist)
 {
+#if POSEIDON_USE_RUST
+    PrsLodThresholds t = prs_compute_lod_thresholds(landGrid, maxN);
+    nearDist = t.near_dist;
+    midDist = t.mid_dist;
+#else
     const float segWorldSize = LandSegmentSizeLod * landGrid;
     const float cacheRadius = std::sqrt(static_cast<float>(maxN) / 3.14159f) * segWorldSize;
     nearDist = cacheRadius * 0.33f;
     midDist = cacheRadius * 0.66f;
+#endif
 }
 
 // LOD stride and vertex count computation (from GenerateSegmentInto)
@@ -52,24 +65,36 @@ inline void ComputeLodThresholds(float landGrid, int maxN, float& nearDist, floa
 // lodLevel: 0..2, subdivisionLevel: typically 1..4
 inline int ComputeLodStride(int lodLevel, int subdivisionLevel)
 {
+#if POSEIDON_USE_RUST
+    return prs_compute_lod_stride(lodLevel, subdivisionLevel);
+#else
     return 1 << (lodLevel < subdivisionLevel ? lodLevel : subdivisionLevel);
+#endif
 }
 
 // Compute effective subdivision count after LOD reduction.
 inline int ComputeEffectiveSubdivCount(int subdivisionLevel, int lodLevel)
 {
+#if POSEIDON_USE_RUST
+    return prs_compute_effective_subdiv_count(subdivisionLevel, lodLevel);
+#else
     const int subdivisionCount = 1 << subdivisionLevel;
     const int lodStride = ComputeLodStride(lodLevel, subdivisionLevel);
     return subdivisionCount / lodStride;
+#endif
 }
 
 // Compute the vertex count for a segment at a given LOD.
 // segSize: number of land cells in segment (e.g. 8)
 inline int ComputeVertexCount(int segSize, int subdivisionLevel, int lodLevel)
 {
+#if POSEIDON_USE_RUST
+    return prs_compute_vertex_count(segSize, subdivisionLevel, lodLevel);
+#else
     const int eff = ComputeEffectiveSubdivCount(subdivisionLevel, lodLevel);
     const int countPerAxis = segSize * eff + 1;
     return countPerAxis * countPerAxis;
+#endif
 }
 
 // Segment alignment (from Draw / Fill)
@@ -77,13 +102,21 @@ inline int ComputeVertexCount(int segSize, int subdivisionLevel, int lodLevel)
 // Align a terrain coordinate down to segment boundary.
 inline int AlignToSegmentBeg(int coord)
 {
+#if POSEIDON_USE_RUST
+    return prs_align_to_segment_beg(coord);
+#else
     return coord & ~(LandSegmentSizeLod - 1);
+#endif
 }
 
 // Align a terrain coordinate up to next segment boundary.
 inline int AlignToSegmentEnd(int coord)
 {
+#if POSEIDON_USE_RUST
+    return prs_align_to_segment_end(coord);
+#else
     return (coord + (LandSegmentSizeLod - 1)) & ~(LandSegmentSizeLod - 1);
+#endif
 }
 
 // Segment key hash (from landscape.hpp, duplicated for test independence)
@@ -109,6 +142,9 @@ struct LandSegKeyLodHash
 // horizontZ: view distance in world units, landGrid: grid cell size.
 inline int EstimateCacheSize(float horizontZ, float landGrid)
 {
+#if POSEIDON_USE_RUST
+    return prs_estimate_cache_size(horizontZ, landGrid);
+#else
     const float invLandGrid = 1.0f / landGrid;
     const float invSegSize = 1.0f / LandSegmentSizeLod;
     float cacheSize = (horizontZ * invLandGrid * invSegSize) * (horizontZ * invLandGrid * invSegSize) * 10.0f;
@@ -119,6 +155,7 @@ inline int EstimateCacheSize(float horizontZ, float landGrid)
     if (maxN > maxReasonable)
         maxN = maxReasonable;
     return maxN;
+#endif
 }
 
 // Normal computation (from GenerateSegmentInto — simplified for testing)
@@ -135,6 +172,10 @@ struct Vec3
 // lodStride: LOD stride multiplier
 inline Vec3 ComputeTerrainNormal(float xDelta, float zDelta, float terrainGrid, int lodStride)
 {
+#if POSEIDON_USE_RUST
+    PrsLodVec3 n = prs_compute_terrain_normal(xDelta, zDelta, terrainGrid, lodStride);
+    return {n.x, n.y, n.z};
+#else
     // Cross product of (terrainGrid*lodStride, xDelta, 0) x (0, zDelta, terrainGrid*lodStride)
     float step = terrainGrid * lodStride;
     float nx = -(xDelta * step);                 // -(xDelta * step - 0)
@@ -164,6 +205,7 @@ inline Vec3 ComputeTerrainNormal(float xDelta, float zDelta, float terrainGrid, 
         nz /= len;
     }
     return {nx, ny, nz};
+#endif
 }
 
 // Border stretch (from GenerateSegmentInto)
@@ -173,8 +215,22 @@ constexpr float WaterBorderStretch = 0.001f;
 // Height ↔ short conversion (from landscape.hpp ShortToHeight/HeightToShort)
 constexpr float LandDataScale = 0.03f * 1.5f; // 0.045
 
-inline float ShortToHeightLod(short val) { return val * LandDataScale; }
-inline short HeightToShortLod(float val) { return static_cast<short>(std::floor(val * (1.0f / LandDataScale))); }
+inline float ShortToHeightLod(short val)
+{
+#if POSEIDON_USE_RUST
+    return prs_short_to_height_lod(val);
+#else
+    return val * LandDataScale;
+#endif
+}
+inline short HeightToShortLod(float val)
+{
+#if POSEIDON_USE_RUST
+    return prs_height_to_short_lod(val);
+#else
+    return static_cast<short>(std::floor(val * (1.0f / LandDataScale)));
+#endif
+}
 
 // Height interpolation (from Landscape::SurfaceY — pure version)
 
@@ -183,6 +239,9 @@ inline short HeightToShortLod(float val) { return static_cast<short>(std::floor(
 // y00, y01, y10, y11: heights at corners (x,z), (x+1,z), (x,z+1), (x+1,z+1)
 inline float InterpolateHeight(float xIn, float zIn, float y00, float y01, float y10, float y11)
 {
+#if POSEIDON_USE_RUST
+    return prs_interpolate_height(xIn, zIn, y00, y01, y10, y11);
+#else
     if (xIn <= 1.0f - zIn)
     {
         // Lower-left triangle: 00, 01, 10
@@ -197,6 +256,7 @@ inline float InterpolateHeight(float xIn, float zIn, float y00, float y01, float
         float d0111 = y01 - y11;
         return y10 + d0111 - d1011 * xIn - d0111 * zIn;
     }
+#endif
 }
 
 // Compute terrain surface derivatives (slope) at a point.
@@ -204,6 +264,11 @@ inline float InterpolateHeight(float xIn, float zIn, float y00, float y01, float
 inline void InterpolateHeightDerivatives(float xIn, float zIn, float y00, float y01, float y10, float y11,
                                          float invTerrainGrid, float& dX, float& dZ)
 {
+#if POSEIDON_USE_RUST
+    PrsHeightDerivatives d = prs_interpolate_height_derivatives(xIn, zIn, y00, y01, y10, y11, invTerrainGrid);
+    dX = d.dx;
+    dZ = d.dz;
+#else
     if (xIn <= 1.0f - zIn)
     {
         float d1000 = y10 - y00;
@@ -218,6 +283,7 @@ inline void InterpolateHeightDerivatives(float xIn, float zIn, float y00, float 
         dX = d1011 * -invTerrainGrid;
         dZ = d0111 * -invTerrainGrid;
     }
+#endif
 }
 
 // Generic segment cache with LRU eviction and LOD invalidation

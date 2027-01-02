@@ -107,6 +107,20 @@ extern "C"
 
     float prs_advance_anim_texture_phase(float phase, float delta_t, float anim_speed);
 
+    typedef struct PrsObjGridRect
+    {
+        int32_t x_min;
+        int32_t x_max;
+        int32_t z_min;
+        int32_t z_max;
+    } PrsObjGridRect;
+
+    PrsObjGridRect prs_obj_radius_rectangle_moving(float o_pos_x, float o_pos_z, float n_pos_x, float n_pos_z,
+                                                   float radius, float inv_obj_grid, int32_t obj_range);
+
+    PrsObjGridRect prs_obj_radius_rectangle(float o_pos_x, float o_pos_z, float radius, float inv_obj_grid,
+                                            int32_t obj_range);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

@@ -50,6 +50,42 @@ extern "C"
     PrsSurfaceYResult prs_surface_y_cell(float y00, float y01, float y10, float y11, float x_in, float z_in,
                                          float inv_terrain_grid);
 
+    /* Landscape LOD & geometry pure math (engine/PoseidonRs/World/src/terrain.rs). */
+    typedef struct PrsLodThresholds
+    {
+        float near_dist;
+        float mid_dist;
+    } PrsLodThresholds;
+
+    typedef struct PrsLodVec3
+    {
+        float x;
+        float y;
+        float z;
+    } PrsLodVec3;
+
+    typedef struct PrsHeightDerivatives
+    {
+        float dx;
+        float dz;
+    } PrsHeightDerivatives;
+
+    int32_t prs_compute_segment_lod(int32_t seg_x_beg, int32_t seg_z_beg, float cam_x, float cam_z, float land_grid,
+                                    int32_t max_n);
+    PrsLodThresholds prs_compute_lod_thresholds(float land_grid, int32_t max_n);
+    int32_t prs_compute_lod_stride(int32_t lod_level, int32_t subdivision_level);
+    int32_t prs_compute_effective_subdiv_count(int32_t subdivision_level, int32_t lod_level);
+    int32_t prs_compute_vertex_count(int32_t seg_size, int32_t subdivision_level, int32_t lod_level);
+    int32_t prs_align_to_segment_beg(int32_t coord);
+    int32_t prs_align_to_segment_end(int32_t coord);
+    int32_t prs_estimate_cache_size(float horizont_z, float land_grid);
+    PrsLodVec3 prs_compute_terrain_normal(float x_delta, float z_delta, float terrain_grid, int32_t lod_stride);
+    float prs_short_to_height_lod(int16_t val);
+    int16_t prs_height_to_short_lod(float val);
+    float prs_interpolate_height(float x_in, float z_in, float y00, float y01, float y10, float y11);
+    PrsHeightDerivatives prs_interpolate_height_derivatives(float x_in, float z_in, float y00, float y01, float y10,
+                                                            float y11, float inv_terrain_grid);
+
 #ifdef __cplusplus
 }
 #endif

@@ -456,3 +456,102 @@ pub extern "C" fn prs_surface_y_cell(
 ) -> terrain::SurfaceYResult {
     terrain::surface_y_cell(y00, y01, y10, y11, x_in, z_in, inv_terrain_grid)
 }
+
+#[no_mangle]
+pub extern "C" fn prs_compute_segment_lod(
+    seg_x_beg: i32,
+    seg_z_beg: i32,
+    cam_x: f32,
+    cam_z: f32,
+    land_grid: f32,
+    max_n: i32,
+) -> i32 {
+    terrain::compute_segment_lod(seg_x_beg, seg_z_beg, cam_x, cam_z, land_grid, max_n)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_compute_lod_thresholds(land_grid: f32, max_n: i32) -> terrain::LodThresholds {
+    terrain::compute_lod_thresholds(land_grid, max_n)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_compute_lod_stride(lod_level: i32, subdivision_level: i32) -> i32 {
+    terrain::compute_lod_stride(lod_level, subdivision_level)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_compute_effective_subdiv_count(
+    subdivision_level: i32,
+    lod_level: i32,
+) -> i32 {
+    terrain::compute_effective_subdiv_count(subdivision_level, lod_level)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_compute_vertex_count(
+    seg_size: i32,
+    subdivision_level: i32,
+    lod_level: i32,
+) -> i32 {
+    terrain::compute_vertex_count(seg_size, subdivision_level, lod_level)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_align_to_segment_beg(coord: i32) -> i32 {
+    terrain::align_to_segment_beg(coord)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_align_to_segment_end(coord: i32) -> i32 {
+    terrain::align_to_segment_end(coord)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_estimate_cache_size(horizont_z: f32, land_grid: f32) -> i32 {
+    terrain::estimate_cache_size(horizont_z, land_grid)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_compute_terrain_normal(
+    x_delta: f32,
+    z_delta: f32,
+    terrain_grid: f32,
+    lod_stride: i32,
+) -> terrain::LodVec3 {
+    terrain::compute_terrain_normal(x_delta, z_delta, terrain_grid, lod_stride)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_short_to_height_lod(val: i16) -> f32 {
+    terrain::short_to_height_lod(val)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_height_to_short_lod(val: f32) -> i16 {
+    terrain::height_to_short_lod(val)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_interpolate_height(
+    x_in: f32,
+    z_in: f32,
+    y00: f32,
+    y01: f32,
+    y10: f32,
+    y11: f32,
+) -> f32 {
+    terrain::interpolate_height(x_in, z_in, y00, y01, y10, y11)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_interpolate_height_derivatives(
+    x_in: f32,
+    z_in: f32,
+    y00: f32,
+    y01: f32,
+    y10: f32,
+    y11: f32,
+    inv_terrain_grid: f32,
+) -> terrain::HeightDerivatives {
+    terrain::interpolate_height_derivatives(x_in, z_in, y00, y01, y10, y11, inv_terrain_grid)
+}

@@ -918,6 +918,233 @@ pub fn surface_y_cell(
     }
 }
 
+/// Segment width in terrain grid cells (`Poseidon::LandSegmentSizeLod`).
+pub const LAND_SEGMENT_SIZE_LOD: i32 = 8;
+
+/// Terrain height-to-short scale factor (`Poseidon::LandDataScale` = `0.03f * 1.5f`).
+pub const LAND_DATA_SCALE: f32 = 0.03_f32 * 1.5_f32;
+
+/// Distance thresholds returned by [`compute_lod_thresholds`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LodThresholds {
+    pub near_dist: f32,
+    pub mid_dist: f32,
+}
+
+/// 3D vector returned by [`compute_terrain_normal`], matching `Poseidon::Vec3`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LodVec3 {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+/// Terrain surface slope derivatives returned by [`interpolate_height_derivatives`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeightDerivatives {
+    pub dx: f32,
+    pub dz: f32,
+}
+
+/// Compute LOD level (0, 1, or 2) for a terrain segment based on distance from the camera.
+///
+/// Exact port of `Poseidon::ComputeSegmentLod` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+#[allow(clippy::approx_constant)] // Matches C++ literal 3.14159f bit-for-bit.
+pub fn compute_segment_lod(
+    seg_x_beg: i32,
+    seg_z_beg: i32,
+    cam_x: f32,
+    cam_z: f32,
+    land_grid: f32,
+    max_n: i32,
+) -> i32 {
+    let seg_world_size = (LAND_SEGMENT_SIZE_LOD as f32) * land_grid;
+    let cache_radius = ((max_n as f32) / 3.14159_f32).sqrt() * seg_world_size;
+    let near_dist = cache_radius * 0.33_f32;
+    let mid_dist = cache_radius * 0.66_f32;
+
+    let half_seg = (LAND_SEGMENT_SIZE_LOD as f32) * 0.5_f32;
+    let seg_cx = ((seg_x_beg as f32) + half_seg) * land_grid;
+    let seg_cz = ((seg_z_beg as f32) + half_seg) * land_grid;
+    let dx = seg_cx - cam_x;
+    let dz = seg_cz - cam_z;
+    let dist = (dx * dx + dz * dz).sqrt();
+
+    if dist > mid_dist {
+        2
+    } else if dist > near_dist {
+        1
+    } else {
+        0
+    }
+}
+
+/// Compute near and mid LOD distance thresholds.
+///
+/// Exact port of `Poseidon::ComputeLodThresholds` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+#[allow(clippy::approx_constant)] // Matches C++ literal 3.14159f bit-for-bit.
+pub fn compute_lod_thresholds(land_grid: f32, max_n: i32) -> LodThresholds {
+    let seg_world_size = (LAND_SEGMENT_SIZE_LOD as f32) * land_grid;
+    let cache_radius = ((max_n as f32) / 3.14159_f32).sqrt() * seg_world_size;
+    LodThresholds { near_dist: cache_radius * 0.33_f32, mid_dist: cache_radius * 0.66_f32 }
+}
+
+/// Compute effective LOD stride clamped to `subdivision_level`.
+///
+/// Exact port of `Poseidon::ComputeLodStride` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn compute_lod_stride(lod_level: i32, subdivision_level: i32) -> i32 {
+    let shift = if lod_level < subdivision_level { lod_level } else { subdivision_level };
+    1_i32.wrapping_shl(shift as u32)
+}
+
+/// Compute effective subdivision count after LOD reduction.
+///
+/// Exact port of `Poseidon::ComputeEffectiveSubdivCount` in
+/// `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn compute_effective_subdiv_count(subdivision_level: i32, lod_level: i32) -> i32 {
+    let subdivision_count = 1_i32.wrapping_shl(subdivision_level as u32);
+    let lod_stride = compute_lod_stride(lod_level, subdivision_level);
+    if lod_stride == 0 {
+        return 0;
+    }
+    subdivision_count / lod_stride
+}
+
+/// Compute vertex count for a terrain segment at the given LOD.
+///
+/// Exact port of `Poseidon::ComputeVertexCount` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn compute_vertex_count(seg_size: i32, subdivision_level: i32, lod_level: i32) -> i32 {
+    let eff = compute_effective_subdiv_count(subdivision_level, lod_level);
+    let count_per_axis = seg_size.wrapping_mul(eff).wrapping_add(1);
+    count_per_axis.wrapping_mul(count_per_axis)
+}
+
+/// Align a terrain coordinate down to a segment boundary.
+///
+/// Exact port of `Poseidon::AlignToSegmentBeg` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn align_to_segment_beg(coord: i32) -> i32 {
+    coord & !(LAND_SEGMENT_SIZE_LOD - 1)
+}
+
+/// Align a terrain coordinate up to the next segment boundary.
+///
+/// Exact port of `Poseidon::AlignToSegmentEnd` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn align_to_segment_end(coord: i32) -> i32 {
+    coord.wrapping_add(LAND_SEGMENT_SIZE_LOD - 1) & !(LAND_SEGMENT_SIZE_LOD - 1)
+}
+
+/// Estimate segment cache size from view distance and grid spacing.
+///
+/// Exact port of `Poseidon::EstimateCacheSize` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn estimate_cache_size(horizont_z: f32, land_grid: f32) -> i32 {
+    let inv_land_grid = 1.0_f32 / land_grid;
+    let inv_seg_size = 1.0_f32 / (LAND_SEGMENT_SIZE_LOD as f32);
+    let term = (horizont_z * inv_land_grid) * inv_seg_size;
+    let cache_size = (term * term) * 10.0_f32;
+    let mut max_n = (cache_size.ceil() as i32).wrapping_add(8);
+    if max_n < 16 {
+        max_n = 16;
+    }
+    let max_reasonable = 512 * 512 / (LAND_SEGMENT_SIZE_LOD * LAND_SEGMENT_SIZE_LOD);
+    if max_n > max_reasonable {
+        max_n = max_reasonable;
+    }
+    max_n
+}
+
+/// Compute normalized terrain normal from height deltas.
+///
+/// Exact port of `Poseidon::ComputeTerrainNormal` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn compute_terrain_normal(
+    x_delta: f32,
+    z_delta: f32,
+    terrain_grid: f32,
+    lod_stride: i32,
+) -> LodVec3 {
+    let step = terrain_grid * (lod_stride as f32);
+    let mut nx = x_delta * step - 0.0_f32 * z_delta;
+    let mut ny = 0.0_f32 * 0.0_f32 - step * step;
+    let mut nz = step * z_delta - x_delta * 0.0_f32;
+
+    let len = ((nx * nx + ny * ny) + nz * nz).sqrt();
+    if len > 0.0_f32 {
+        nx /= len;
+        ny /= len;
+        nz /= len;
+    }
+    LodVec3 { x: nx, y: ny, z: nz }
+}
+
+/// Convert packed signed-short terrain sample to world height.
+///
+/// Exact port of `Poseidon::ShortToHeightLod` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn short_to_height_lod(val: i16) -> f32 {
+    (val as f32) * LAND_DATA_SCALE
+}
+
+/// Convert world height to packed signed-short terrain sample (flooring toward -inf).
+///
+/// Exact port of `Poseidon::HeightToShortLod` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn height_to_short_lod(val: f32) -> i16 {
+    (val * (1.0_f32 / LAND_DATA_SCALE)).floor() as i16
+}
+
+/// Bilinear triangle interpolation of 4 corner heights.
+///
+/// Exact port of `Poseidon::InterpolateHeight` in `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn interpolate_height(x_in: f32, z_in: f32, y00: f32, y01: f32, y10: f32, y11: f32) -> f32 {
+    if x_in <= 1.0_f32 - z_in {
+        let d1000 = y10 - y00;
+        let d0100 = y01 - y00;
+        (y00 + d1000 * z_in) + d0100 * x_in
+    } else {
+        let d1011 = y10 - y11;
+        let d0111 = y01 - y11;
+        ((y10 + d0111) - d1011 * x_in) - d0111 * z_in
+    }
+}
+
+/// Compute terrain surface slope derivatives `(dX, dZ)` scaled by `inv_terrain_grid`.
+///
+/// Exact port of `Poseidon::InterpolateHeightDerivatives` in
+/// `engine/Poseidon/World/Terrain/LandscapeLod.hpp`.
+#[inline]
+pub fn interpolate_height_derivatives(
+    x_in: f32,
+    z_in: f32,
+    y00: f32,
+    y01: f32,
+    y10: f32,
+    y11: f32,
+    inv_terrain_grid: f32,
+) -> HeightDerivatives {
+    if x_in <= 1.0_f32 - z_in {
+        let d1000 = y10 - y00;
+        let d0100 = y01 - y00;
+        HeightDerivatives { dx: d0100 * inv_terrain_grid, dz: d1000 * inv_terrain_grid }
+    } else {
+        let d1011 = y10 - y11;
+        let d0111 = y01 - y11;
+        let neg_inv = -inv_terrain_grid;
+        HeightDerivatives { dx: d1011 * neg_inv, dz: d0111 * neg_inv }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1155,5 +1382,97 @@ mod tests {
         assert_eq!(rneg, SurfaceYResult { y: -10.0, dx: 4.0, dy: 8.0 });
         let rnan = surface_y_cell(0.0, 1.0, 2.0, 3.0, f32::NAN, 0.5, 1.0);
         assert!(rnan.y.is_nan());
+    }
+
+    #[test]
+    fn lod_thresholds_and_segment_lod() {
+        let t0 = compute_lod_thresholds(50.0, 0);
+        assert_eq!(t0, LodThresholds { near_dist: 0.0, mid_dist: 0.0 });
+        assert_eq!(compute_segment_lod(0, 0, 200.0, 200.0, 50.0, 0), 0);
+        assert_eq!(compute_segment_lod(0, 0, 201.0, 200.0, 50.0, 0), 2);
+
+        let t = compute_lod_thresholds(50.0, 64);
+        assert!(t.near_dist > 0.0 && t.mid_dist > t.near_dist);
+        // Segment (0, 0) center is (200, 200).
+        assert_eq!(compute_segment_lod(0, 0, 200.0, 200.0, 50.0, 64), 0);
+        assert_eq!(compute_segment_lod(0, 0, 200.0 + t.near_dist + 1.0, 200.0, 50.0, 64), 1);
+        assert_eq!(compute_segment_lod(0, 0, 200.0 + t.mid_dist + 1.0, 200.0, 50.0, 64), 2);
+        // Negative segment coordinates.
+        assert_eq!(compute_segment_lod(-8, -8, -200.0, -200.0, 50.0, 64), 0);
+        // Negative max_n yields NaN thresholds; comparisons fall through to 0.
+        let tneg = compute_lod_thresholds(50.0, -1);
+        assert!(tneg.near_dist.is_nan() && tneg.mid_dist.is_nan());
+        assert_eq!(compute_segment_lod(0, 0, 0.0, 0.0, 50.0, -1), 0);
+    }
+
+    #[test]
+    fn lod_stride_subdiv_vertex_count_and_align() {
+        assert_eq!(compute_lod_stride(0, 3), 1);
+        assert_eq!(compute_lod_stride(2, 3), 4);
+        assert_eq!(compute_lod_stride(5, 3), 8);
+
+        assert_eq!(compute_effective_subdiv_count(3, 0), 8);
+        assert_eq!(compute_effective_subdiv_count(3, 1), 4);
+        assert_eq!(compute_effective_subdiv_count(3, 3), 1);
+        assert_eq!(compute_effective_subdiv_count(3, 5), 1);
+
+        assert_eq!(compute_vertex_count(8, 0, 0), 81);
+        assert_eq!(compute_vertex_count(8, 2, 0), 33 * 33);
+        assert_eq!(compute_vertex_count(8, 2, 1), 17 * 17);
+        assert_eq!(compute_vertex_count(8, 2, 2), 9 * 9);
+        assert_eq!(compute_vertex_count(0, 2, 0), 1);
+
+        assert_eq!(align_to_segment_beg(0), 0);
+        assert_eq!(align_to_segment_beg(7), 0);
+        assert_eq!(align_to_segment_beg(8), 8);
+        assert_eq!(align_to_segment_beg(-1), -8);
+        assert_eq!(align_to_segment_beg(-8), -8);
+        assert_eq!(align_to_segment_beg(-9), -16);
+
+        assert_eq!(align_to_segment_end(0), 0);
+        assert_eq!(align_to_segment_end(1), 8);
+        assert_eq!(align_to_segment_end(8), 8);
+        assert_eq!(align_to_segment_end(9), 16);
+        assert_eq!(align_to_segment_end(-1), 0);
+        assert_eq!(align_to_segment_end(-8), -8);
+        assert_eq!(align_to_segment_end(-9), -8);
+    }
+
+    #[test]
+    fn lod_cache_size_normal_and_height_helpers() {
+        assert_eq!(estimate_cache_size(0.0, 50.0), 16);
+        assert_eq!(estimate_cache_size(100000.0, 1.0), 4096);
+        assert_eq!(estimate_cache_size(1200.0, 50.0), 98);
+
+        let flat = compute_terrain_normal(0.0, 0.0, 50.0, 1);
+        assert_eq!(flat.x, 0.0);
+        assert_eq!(flat.y, -1.0);
+        assert_eq!(flat.z, 0.0);
+        let deg = compute_terrain_normal(1.0, 2.0, 0.0, 1);
+        assert_eq!(deg, LodVec3 { x: 0.0, y: 0.0, z: 0.0 });
+        let sloped = compute_terrain_normal(10.0, -5.0, 10.0, 2);
+        let len = (sloped.x * sloped.x + sloped.y * sloped.y + sloped.z * sloped.z).sqrt();
+        assert!((len - 1.0).abs() < 1e-6);
+
+        assert_eq!(short_to_height_lod(0), 0.0);
+        assert_eq!(short_to_height_lod(100), 100.0 * LAND_DATA_SCALE);
+        assert_eq!(height_to_short_lod(0.0), 0);
+        assert_eq!(height_to_short_lod(-0.01), -1);
+        assert_eq!(height_to_short_lod(100.0 * LAND_DATA_SCALE), 100);
+
+        assert_eq!(interpolate_height(0.25, 0.5, 0.0, 4.0, 8.0, 100.0), 5.0);
+        assert_eq!(interpolate_height(0.75, 0.75, 0.0, 4.0, 8.0, 20.0), 13.0);
+        assert_eq!(
+            interpolate_height_derivatives(0.25, 0.5, 0.0, 4.0, 8.0, 100.0, 0.25),
+            HeightDerivatives { dx: 1.0, dz: 2.0 }
+        );
+        assert_eq!(
+            interpolate_height_derivatives(0.75, 0.75, 0.0, 4.0, 8.0, 20.0, 0.25),
+            HeightDerivatives { dx: 3.0, dz: 4.0 }
+        );
+        assert_eq!(
+            interpolate_height_derivatives(0.5, 0.5, 0.0, 4.0, 8.0, 100.0, 0.25),
+            HeightDerivatives { dx: 1.0, dz: 2.0 }
+        );
     }
 }
