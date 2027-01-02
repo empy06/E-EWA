@@ -25,8 +25,14 @@ pub fn progress_fill_rect(
 }
 
 /// Integer percent `0..=100` matching `FormatProgressPercent`.
+/// Matches x86_64 `static_cast<int>(NaN)` (`i32::MIN`).
 pub fn progress_percent(fraction01: f32) -> i32 {
-    (cpp_clamp(fraction01, 0.0_f32, 1.0_f32) * 100.0_f32 + 0.5_f32) as i32
+    let v = cpp_clamp(fraction01, 0.0_f32, 1.0_f32) * 100.0_f32 + 0.5_f32;
+    if v.is_nan() {
+        i32::MIN
+    } else {
+        v as i32
+    }
 }
 
 /// Advances VU meter `level` and `peak` in `[0, 100]`, matching `AdvanceMeterBar`.

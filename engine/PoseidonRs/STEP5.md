@@ -6,9 +6,11 @@ covers threads, network timing, and untrusted inputs.
 
 **State:** Round 0 (`Random`), Round 1 (W1 `OcclusionPoly`/`Occlusion`, W2 `RemoteInterp`/`ClothObject`,
 W3 `LockField`/`FileCache` policy/`AddonRegistry`), Round 2 (W4 `AlphaSort`/`SurfaceDraw`/`Object2DMapping`/`Indicator`/`Detector`/`Target`,
-W5 `RecoilFunction`/`Dammage`, W6 `GearBox`/`ManLipInfo`/`TankNetworkStabilization`), and Round 3 (W7 `Path`/`AIStatsCampaign` score leaves,
-W8 `OperHeuristic`/`AI::CalcDirection`/`ASOHeuristicFunction`/`TitleEffectTimed`/`SplitTitleLines`/`SubtitleShadowOffset`/`MissionInfo` leaves)
-are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 4 (UI, World networking leaf math).
+W5 `RecoilFunction`/`Dammage`, W6 `GearBox`/`ManLipInfo`/`TankNetworkStabilization`), Round 3 (W7 `Path`/`AIStatsCampaign` score leaves,
+W8 `OperHeuristic`/`AI::CalcDirection`/`ASOHeuristicFunction`/`TitleEffectTimed`/`SplitTitleLines`/`SubtitleShadowOffset`/`MissionInfo` leaves),
+and Round 4 (W9 `MainMenuLayout`/`PresentationRects`/`ProgressBarWidget`/`MeterWidget` leaves,
+W10 `NetworkObject::CalculateErrorCoef`/`CalculateMinMaxAvg`/`NetworkFileTransfer` segment math/`RemoteExecTargetSelector` binary codec)
+are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 5 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
 
 ## What the ~310,500 lines are
 
@@ -46,8 +48,8 @@ scripting, UI, and world replication.
 | **W6** Infantry & Vehicles | Entity state, locomotion, turrets, crew/seats, physics step | `World::entities` (`GearBox`, `ManLipInfo`, `TankNetworkStabilization` leaves done) | 2 |
 | **W7** AI | `AICenter`, `AIGroup`, `AISubgroup` FSM, `AIUnit`, `AIRadio`, `ArcadeTemplate` | `Game::ai` (`Path`, `AIStatsCampaign` score leaves done) | 3 |
 | **W8** Game & Scripting | Mission state, triggers, waypoints, ~1,000 SQF/SQS commands (connects Step 2 `Script`) | `Game::mission` (`OperHeuristic`, `CalcDirection`, `ASOHeuristic`, `TitleEffectTimed`, `SplitTitleLines`, `SubtitleShadowOffset`, `MissionInfo` leaves done), `Script` host bindings | 3 |
-| **W9** UI | Menus, HUD, map, campaign/mission screens, options | `Ui` | 4 |
-| **W10** World networking | `NetworkServer*`, `NetworkClient*`, `NetworkMessages`, `NetworkIndices`, `TransferMsg`, `NetworkScriptValueCodec` | `Net::world` | 4 |
+| **W9** UI | Menus, HUD, map, campaign/mission screens, options | `Ui` (`MainMenuLayout`, `PresentationRects`, `ProgressBarWidget`, `MeterWidget` leaves done) | 4 |
+| **W10** World networking | `NetworkServer*`, `NetworkClient*`, `NetworkMessages`, `NetworkIndices`, `TransferMsg`, `NetworkScriptValueCodec` | `Net::world` (`CalculateErrorCoef`, `CalculateMinMaxAvg`, `NetworkFileTransfer` segments, `RemoteExecTargetSelector` codec done) | 4 |
 
 At most three porters work in parallel per round, each in its own git worktree and branch. A piece merges only after
 an independent reviewer checks it against C++ and all verification passes.
@@ -132,3 +134,16 @@ an independent reviewer checks it against C++ and all verification passes.
 | **W8** | Interface | `engine/PoseidonRs/Ffi/src/game_mission.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/GameMission.h` |
 | **W8** | C++ switch | `engine/Poseidon/Game/OperMap.cpp`, `engine/Poseidon/Game/TitEffects.cpp`, `engine/Poseidon/Game/Mission/MissionInfo.cpp` |
 | **W8** | Comparison | `engine/PoseidonRs/Difftest/src/ops/game_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/game_leaf.cpp` |
+
+## Files of Round 4 (W9, W10)
+
+| Piece | Layer | Path |
+|---|---|---|
+| **W9** | Rust | `engine/PoseidonRs/Ui/src/{lib,layout,widgets}.rs` (`poseidon-ui`) |
+| **W9** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h` |
+| **W9** | C++ switch | `engine/Poseidon/UI/MainMenuLayout.cpp`, `engine/Poseidon/UI/Settings/PresentationRects.cpp`, `engine/Poseidon/UI/Controls/ProgressBarWidget.hpp`, `engine/Poseidon/UI/Options/MeterWidget.hpp` |
+| **W9** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_leaf.cpp` |
+| **W10** | Rust | `engine/PoseidonRs/Net/src/world.rs` (`poseidon-net`) |
+| **W10** | Interface | `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
+| **W10** | C++ switch | `engine/Poseidon/Network/Network.cpp`, `engine/Poseidon/Network/NetworkServerSimulate.cpp`, `engine/Poseidon/Network/NetworkFileTransfer.hpp`, `engine/Poseidon/Network/NetworkScriptValueCodec.cpp` |
+| **W10** | Comparison | `engine/PoseidonRs/Difftest/src/ops/net_world_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/net_world_leaf.cpp` |

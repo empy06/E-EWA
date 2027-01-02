@@ -136,7 +136,7 @@ void RunPresentation(Cursor& cur, Oracle::Dump& out)
     out.Floats("resolve", resArr, 4);
 
     const char* kindName = Presentation::RectKindName(kind);
-    out.Text("kind_name", kindName, std::strlen(kindName));
+    out.Text("kind_name", kindName);
 
     Presentation::RectKind parsed = Presentation::RectKind::PhysicalViewport;
     const bool ok = Presentation::ParseRectKind(name.c_str(), parsed);
@@ -164,6 +164,12 @@ void RunMeter(Cursor& cur, Oracle::Dump& out)
     if (!cur.ReadF32(tx) || !cur.ReadF32(tw) || !cur.ReadF32(pw) || !cur.ReadF32(t01) || !cur.ReadF32(lvl) ||
         !cur.ReadF32(pk) || !cur.ReadF32(l01) || !cur.ReadF32(p01))
     {
+        return;
+    }
+
+    if (tx + tw - pw < tx)
+    {
+        // C++ std::clamp precondition requires lo <= hi.
         return;
     }
 

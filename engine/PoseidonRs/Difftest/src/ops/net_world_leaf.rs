@@ -191,6 +191,10 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     Ok(out)
 }
 
+fn dump_float(out: &mut Dump, key: &str, value: f32) {
+    out.float(key, if value.is_nan() { f32::from_bits(0x7fc0_0000) } else { value });
+}
+
 fn run(_: &Path, data: &[u8], out: &mut Dump) {
     let mut cur = Cursor { data, pos: 0 };
     let Some(tag) = cur.read_u8() else { return };
@@ -198,7 +202,7 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
         0 => {
             let (Some(pos), Some(cam)) = (cur.read_vec3(), cur.read_vec3()) else { return };
             let coef = world::calculate_error_coef(pos, cam);
-            out.float("coef", coef);
+            dump_float(out, "coef", coef);
         }
         1 => {
             let Some(count) = cur.read_i32() else { return };
@@ -210,9 +214,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 let (Some(v), Some(w)) = (cur.read_f32(), cur.read_f32()) else { return };
                 mma.sample(v, w);
             }
-            out.float("min", mma.get_min());
-            out.float("max", mma.get_max());
-            out.float("avg", mma.get_avg());
+            dump_float(out, "min", mma.get_min());
+            dump_float(out, "max", mma.get_max());
+            dump_float(out, "avg", mma.get_avg());
         }
         2 => {
             let (Some(total_size), Some(max_seg), Some(n_events)) =

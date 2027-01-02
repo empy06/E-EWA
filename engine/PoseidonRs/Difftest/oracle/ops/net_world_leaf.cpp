@@ -5,6 +5,7 @@
 #include <Poseidon/Network/NetworkObject.hpp>
 #include <Poseidon/Network/NetworkScriptValueCodec.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -12,6 +13,16 @@ using namespace Poseidon;
 
 namespace
 {
+void DumpFloat(Oracle::Dump& out, const char* key, float value)
+{
+    if (std::isnan(value))
+    {
+        uint32_t bits = 0x7fc00000u;
+        std::memcpy(&value, &bits, sizeof(value));
+    }
+    out.Float(key, value);
+}
+
 class Cursor
 {
   public:
@@ -90,7 +101,7 @@ ORACLE_OP(net_world_leaf)
                 return;
             }
             const float coef = NetworkObject::CalculateErrorCoef(pos, cam);
-            out.Float("coef", coef);
+            DumpFloat(out, "coef", coef);
             break;
         }
         case 1:
@@ -110,9 +121,9 @@ ORACLE_OP(net_world_leaf)
                 }
                 mma.Sample(v, w);
             }
-            out.Float("min", mma.GetMin());
-            out.Float("max", mma.GetMax());
-            out.Float("avg", mma.GetAvg());
+            DumpFloat(out, "min", mma.GetMin());
+            DumpFloat(out, "max", mma.GetMax());
+            DumpFloat(out, "avg", mma.GetAvg());
             break;
         }
         case 2:

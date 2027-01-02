@@ -333,6 +333,10 @@ fn run_meter(cur: &mut Cursor<'_>, out: &mut Dump) {
     ) else {
         return;
     };
+    if tx + tw - pw < tx {
+        // C++ std::clamp precondition requires lo <= hi.
+        return;
+    }
     let (new_lvl, new_pk) = advance_meter_bar(t01, lvl, pk);
     let (fill_w, peak_x) = meter_bar_geom(tx, tw, pw, l01, p01);
     out.floats("advance", &[new_lvl, new_pk]);
