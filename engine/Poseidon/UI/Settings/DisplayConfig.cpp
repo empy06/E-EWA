@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -13,9 +16,14 @@ namespace
 {
 AspectRatio::DisplayStyle MigrateLegacyDisplayStyle(bool hasLegacyAspectPolicy, AspectRatio::Preset legacyPreset)
 {
+#if POSEIDON_USE_RUST
+    return static_cast<AspectRatio::DisplayStyle>(
+        prs_ui_display_migrate_legacy_style(hasLegacyAspectPolicy, static_cast<int32_t>(legacyPreset)));
+#else
     if (!hasLegacyAspectPolicy)
         return AspectRatio::Modern;
     return legacyPreset == AspectRatio::Auto ? AspectRatio::Modern : AspectRatio::Legacy;
+#endif
 }
 
 bool ResolutionListed(int w, int h, const std::vector<std::pair<int, int>>& list)
@@ -49,12 +57,66 @@ const std::vector<std::pair<int, int>>& DisplayConfig::WindowedSizes()
 
 bool DisplayConfig::IsWindowedSize(int w, int h)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_display_is_windowed_size(w, h);
+#else
     const auto& s = WindowedSizes();
     return std::find(s.begin(), s.end(), std::pair<int, int>{w, h}) != s.end();
+#endif
 }
 
 bool DisplayConfig::Normalize(const Environment& env)
 {
+#if POSEIDON_USE_RUST
+    int32_t m = monitor;
+    int32_t wm = static_cast<int32_t>(windowMode);
+    bool changed = prs_ui_display_normalize_monitor_and_mode(&m, env.GetMonitorCount(), &wm);
+    monitor = m;
+    windowMode = static_cast<WindowMode>(wm);
+
+    if (resolutionWidth != 0 || resolutionHeight != 0)
+    {
+        const auto resolutions = env.ListResolutions(monitor);
+        std::vector<int32_t> widths;
+        std::vector<int32_t> heights;
+        widths.reserve(resolutions.size());
+        heights.reserve(resolutions.size());
+        for (const auto& r : resolutions)
+        {
+            widths.push_back(r.first);
+            heights.push_back(r.second);
+        }
+        int32_t rw = resolutionWidth;
+        int32_t rh = resolutionHeight;
+        if (prs_ui_display_normalize_resolution(wm, &rw, &rh, widths.empty() ? nullptr : widths.data(),
+                                                heights.empty() ? nullptr : heights.data(), widths.size()))
+        {
+            changed = true;
+        }
+        resolutionWidth = rw;
+        resolutionHeight = rh;
+    }
+
+    std::vector<int32_t> rates;
+    if (refreshRate != 0)
+    {
+        const auto listedRates = env.ListRefreshRates(monitor, resolutionWidth, resolutionHeight);
+        rates.assign(listedRates.begin(), listedRates.end());
+    }
+    int32_t rr = refreshRate;
+    int32_t ds = static_cast<int32_t>(displayStyle);
+    int32_t uw = static_cast<int32_t>(ultrawideClamp);
+    if (prs_ui_display_normalize_refresh_and_aspect(&rr, rates.empty() ? nullptr : rates.data(), rates.size(), &ds,
+                                                    &uw))
+    {
+        changed = true;
+    }
+    refreshRate = rr;
+    displayStyle = static_cast<AspectRatio::DisplayStyle>(ds);
+    ultrawideClamp = static_cast<AspectRatio::UltrawideClamp>(uw);
+
+    return changed;
+#else
     bool changed = false;
 
     if (monitor < 0 || monitor >= env.GetMonitorCount())
@@ -114,6 +176,7 @@ bool DisplayConfig::Normalize(const Environment& env)
     }
 
     return changed;
+#endif
 }
 
 bool DisplayConfig::Load(const std::string& path)

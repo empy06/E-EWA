@@ -4,6 +4,7 @@
 //! - `engine/Poseidon/UI/Settings/ViewDistance.hpp`
 //! - `engine/Poseidon/UI/Settings/MouseConfig.cpp`
 //! - `engine/Poseidon/UI/Settings/GraphicsConfig.cpp`
+//! - `engine/Poseidon/UI/Settings/DisplayConfig.cpp`
 
 use crate::widgets::cpp_clamp;
 
@@ -490,6 +491,124 @@ pub fn normalize_graphics_config(cfg: &mut GraphicsConfigFields) -> bool {
     changed
 }
 
+// --- DisplayConfig ---
+
+pub const DISPLAY_WINDOW_MODE_FULLSCREEN: i32 = 0;
+pub const DISPLAY_WINDOW_MODE_BORDERLESS: i32 = 1;
+pub const DISPLAY_WINDOW_MODE_WINDOWED: i32 = 2;
+
+pub const DISPLAY_STYLE_MODERN: i32 = 0;
+pub const DISPLAY_STYLE_LEGACY: i32 = 1;
+pub const DISPLAY_STYLE_COUNT: i32 = 2;
+
+pub const ULTRAWIDE_CLAMP_OFF: i32 = 0;
+pub const ULTRAWIDE_CLAMP_21X9: i32 = 1;
+pub const ULTRAWIDE_CLAMP_16X9: i32 = 2;
+pub const ULTRAWIDE_CLAMP_COUNT: i32 = 3;
+
+pub const ASPECT_PRESET_AUTO: i32 = 0;
+
+/// Curated window sizes offered in `Windowed` mode (`DisplayConfig::WindowedSizes`).
+pub const DISPLAY_WINDOWED_SIZES: [(i32, i32); 7] =
+    [(800, 600), (1024, 768), (1280, 720), (1280, 800), (1366, 768), (1600, 900), (1920, 1080)];
+
+/// Mirrors `MigrateLegacyDisplayStyle` in `DisplayConfig.cpp`.
+#[inline]
+pub fn migrate_legacy_display_style(has_legacy_aspect_policy: bool, legacy_preset: i32) -> i32 {
+    if !has_legacy_aspect_policy {
+        return DISPLAY_STYLE_MODERN;
+    }
+    if legacy_preset == ASPECT_PRESET_AUTO {
+        DISPLAY_STYLE_MODERN
+    } else {
+        DISPLAY_STYLE_LEGACY
+    }
+}
+
+/// Mirrors `DisplayConfig::IsWindowedSize`.
+#[inline]
+pub fn is_display_windowed_size(w: i32, h: i32) -> bool {
+    DISPLAY_WINDOWED_SIZES.contains(&(w, h))
+}
+
+/// First stage of `DisplayConfig::Normalize`: clamps `monitor` and `window_mode`.
+/// Returns `(monitor, window_mode, changed)`.
+#[inline]
+pub fn normalize_display_monitor_and_mode(
+    monitor: i32,
+    monitor_count: i32,
+    window_mode: i32,
+) -> (i32, i32, bool) {
+    let mut changed = false;
+    let mut m = monitor;
+    if m < 0 || m >= monitor_count {
+        m = 0;
+        changed = true;
+    }
+    let mut wm = window_mode;
+    if wm != DISPLAY_WINDOW_MODE_FULLSCREEN
+        && wm != DISPLAY_WINDOW_MODE_BORDERLESS
+        && wm != DISPLAY_WINDOW_MODE_WINDOWED
+    {
+        wm = DISPLAY_WINDOW_MODE_BORDERLESS;
+        changed = true;
+    }
+    (m, wm, changed)
+}
+
+/// Second stage of `DisplayConfig::Normalize`: validates `(res_w, res_h)` against
+/// `listed_resolutions` (empty slice means "any") and, in `Windowed` mode, curated sizes.
+/// Returns `(res_w, res_h, changed)`.
+pub fn normalize_display_resolution(
+    window_mode: i32,
+    res_w: i32,
+    res_h: i32,
+    listed_resolutions: &[(i32, i32)],
+) -> (i32, i32, bool) {
+    if res_w == 0 && res_h == 0 {
+        return (0, 0, false);
+    }
+    let listed = listed_resolutions.is_empty()
+        || listed_resolutions.contains(&(res_w, res_h))
+        || (window_mode == DISPLAY_WINDOW_MODE_WINDOWED && is_display_windowed_size(res_w, res_h));
+    if res_w <= 0 || res_h <= 0 || !listed {
+        (0, 0, true)
+    } else {
+        (res_w, res_h, false)
+    }
+}
+
+/// Third stage of `DisplayConfig::Normalize`: validates `refresh_rate` against `listed_rates`
+/// (empty slice means "any"), `display_style`, and `ultrawide_clamp`.
+/// Returns `(refresh_rate, display_style, ultrawide_clamp, changed)`.
+pub fn normalize_display_refresh_and_aspect(
+    refresh_rate: i32,
+    listed_rates: &[i32],
+    display_style: i32,
+    ultrawide_clamp: i32,
+) -> (i32, i32, i32, bool) {
+    let mut changed = false;
+    let mut rr = refresh_rate;
+    if rr != 0 {
+        let listed = listed_rates.is_empty() || listed_rates.contains(&rr);
+        if rr < 0 || !listed {
+            rr = 0;
+            changed = true;
+        }
+    }
+    let mut ds = display_style;
+    if !(DISPLAY_STYLE_MODERN..DISPLAY_STYLE_COUNT).contains(&ds) {
+        ds = DISPLAY_STYLE_MODERN;
+        changed = true;
+    }
+    let mut uw = ultrawide_clamp;
+    if !(ULTRAWIDE_CLAMP_OFF..ULTRAWIDE_CLAMP_COUNT).contains(&uw) {
+        uw = ULTRAWIDE_CLAMP_21X9;
+        changed = true;
+    }
+    (rr, ds, uw, changed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -700,5 +819,93 @@ mod tests {
             gamma: 2.3,
         };
         assert!(!normalize_graphics_config(&mut valid_edge));
+    }
+
+    #[test]
+    fn display_config_helpers_and_normalize() {
+        assert_eq!(migrate_legacy_display_style(false, 1), DISPLAY_STYLE_MODERN);
+        assert_eq!(migrate_legacy_display_style(true, ASPECT_PRESET_AUTO), DISPLAY_STYLE_MODERN);
+        assert_eq!(migrate_legacy_display_style(true, 1), DISPLAY_STYLE_LEGACY);
+        assert_eq!(migrate_legacy_display_style(true, 99), DISPLAY_STYLE_LEGACY);
+
+        assert!(is_display_windowed_size(800, 600));
+        assert!(is_display_windowed_size(1920, 1080));
+        assert!(!is_display_windowed_size(2560, 1440));
+        assert!(!is_display_windowed_size(0, 0));
+
+        assert_eq!(
+            normalize_display_monitor_and_mode(1, 2, DISPLAY_WINDOW_MODE_FULLSCREEN),
+            (1, DISPLAY_WINDOW_MODE_FULLSCREEN, false)
+        );
+        assert_eq!(
+            normalize_display_monitor_and_mode(-1, 2, DISPLAY_WINDOW_MODE_WINDOWED),
+            (0, DISPLAY_WINDOW_MODE_WINDOWED, true)
+        );
+        assert_eq!(
+            normalize_display_monitor_and_mode(2, 2, 99),
+            (0, DISPLAY_WINDOW_MODE_BORDERLESS, true)
+        );
+        assert_eq!(
+            normalize_display_monitor_and_mode(0, 0, DISPLAY_WINDOW_MODE_BORDERLESS),
+            (0, DISPLAY_WINDOW_MODE_BORDERLESS, true)
+        );
+
+        assert_eq!(
+            normalize_display_resolution(DISPLAY_WINDOW_MODE_FULLSCREEN, 0, 0, &[(1920, 1080)]),
+            (0, 0, false)
+        );
+        // Empty list means "any", but negative/half-zero still resets.
+        assert_eq!(
+            normalize_display_resolution(DISPLAY_WINDOW_MODE_FULLSCREEN, 2560, 1440, &[]),
+            (2560, 1440, false)
+        );
+        assert_eq!(
+            normalize_display_resolution(DISPLAY_WINDOW_MODE_FULLSCREEN, 1920, 0, &[]),
+            (0, 0, true)
+        );
+        assert_eq!(
+            normalize_display_resolution(DISPLAY_WINDOW_MODE_FULLSCREEN, -800, 600, &[]),
+            (0, 0, true)
+        );
+        // Curated size allowed in Windowed mode even if unlisted.
+        assert_eq!(
+            normalize_display_resolution(DISPLAY_WINDOW_MODE_WINDOWED, 800, 600, &[(1920, 1080)]),
+            (800, 600, false)
+        );
+        assert_eq!(
+            normalize_display_resolution(DISPLAY_WINDOW_MODE_FULLSCREEN, 800, 600, &[(1920, 1080)]),
+            (0, 0, true)
+        );
+
+        assert_eq!(
+            normalize_display_refresh_and_aspect(
+                0,
+                &[60, 144],
+                DISPLAY_STYLE_LEGACY,
+                ULTRAWIDE_CLAMP_16X9
+            ),
+            (0, DISPLAY_STYLE_LEGACY, ULTRAWIDE_CLAMP_16X9, false)
+        );
+        assert_eq!(
+            normalize_display_refresh_and_aspect(
+                144,
+                &[60, 144],
+                DISPLAY_STYLE_MODERN,
+                ULTRAWIDE_CLAMP_OFF
+            ),
+            (144, DISPLAY_STYLE_MODERN, ULTRAWIDE_CLAMP_OFF, false)
+        );
+        assert_eq!(
+            normalize_display_refresh_and_aspect(75, &[], -1, 99),
+            (75, DISPLAY_STYLE_MODERN, ULTRAWIDE_CLAMP_21X9, true)
+        );
+        assert_eq!(
+            normalize_display_refresh_and_aspect(75, &[60, 144], DISPLAY_STYLE_COUNT, -1),
+            (0, DISPLAY_STYLE_MODERN, ULTRAWIDE_CLAMP_21X9, true)
+        );
+        assert_eq!(
+            normalize_display_refresh_and_aspect(-60, &[], DISPLAY_STYLE_MODERN, 1),
+            (0, DISPLAY_STYLE_MODERN, 1, true)
+        );
     }
 }
