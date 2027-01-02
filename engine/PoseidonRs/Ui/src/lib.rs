@@ -2,16 +2,26 @@
 //!
 //! Windowing, drawing, and input state stay in C++ until later rounds.
 
+pub mod aspect_ratio;
 pub mod config;
 pub mod layout;
 pub mod scroll_list;
 pub mod text;
 pub mod widgets;
 
+pub use aspect_ratio::{
+    apply_centered_ui_band, build_settings_for_ratio, infer_preset_from_settings,
+    lateral_pillarbox_width, matches_preset, ratio_for_clamp, ratio_from_dimensions, resolve_live,
+    resolve_policy, resolve_settings, sanitize_ratio, suggest_dimensions, AspectSettings,
+    DisplayStyle, LiveControls, PolicyInput, PolicyResult, Preset, UltrawideClamp, K_BASE_LEFT_FOV,
+    K_BASE_RATIO, K_BASE_TOP_FOV, K_MODERN_FULL_WIDTH_UI_MAX_RATIO,
+    K_MODERN_FULL_WIDTH_UI_TOLERANCE, K_PRESET_TOLERANCE,
+};
 pub use config::{
-    clamp_audio_volume, is_gamepad_code, normalize_audio_volumes, normalize_gamepad_config,
-    INPUT_DEVICE_MASK, INPUT_DEVICE_STICK, INPUT_DEVICE_STICK_AXIS, INPUT_DEVICE_STICK_POV,
-    K_MAX_DEADZONE, K_MAX_LOOK_SENS, K_MIN_DEADZONE, K_MIN_LOOK_SENS,
+    clamp_audio_volume, derive_view_distances, effective_view, is_gamepad_code,
+    normalize_audio_volumes, normalize_gamepad_config, resolve_view_distances, ViewDistanceLimits,
+    ViewDistances, INPUT_DEVICE_MASK, INPUT_DEVICE_STICK, INPUT_DEVICE_STICK_AXIS,
+    INPUT_DEVICE_STICK_POV, K_MAX_DEADZONE, K_MAX_LOOK_SENS, K_MIN_DEADZONE, K_MIN_LOOK_SENS,
 };
 pub use layout::{
     calculate_main_menu_mods_placement, center_ratio_rect, logical_2d_rect, parse_rect_kind,

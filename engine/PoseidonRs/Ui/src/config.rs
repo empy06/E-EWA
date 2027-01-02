@@ -1,6 +1,7 @@
 //! Settings config normalization helpers ported from:
 //! - `engine/Poseidon/UI/Settings/GamepadConfig.cpp`
 //! - `engine/Poseidon/UI/Settings/AudioConfig.cpp`
+//! - `engine/Poseidon/UI/Settings/ViewDistance.hpp`
 
 use crate::widgets::cpp_clamp;
 
@@ -68,6 +69,116 @@ pub fn normalize_audio_volumes(music: &mut i32, effects: &mut i32, speech: &mut 
     changed
 }
 
+/// The three render distances derived from a master view distance.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewDistances {
+    pub view: f32,
+    pub objects: f32,
+    pub shadows: f32,
+}
+
+impl Default for ViewDistances {
+    fn default() -> Self {
+        Self { view: 900.0, objects: 600.0, shadows: 250.0 }
+    }
+}
+
+/// Clamp and ratio parameters for [`ViewDistanceResolver`]-equivalent functions.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewDistanceLimits {
+    pub min_view: f32,
+    pub max_view: f32,
+    pub min_object: f32,
+    pub object_cap: f32,
+    pub min_shadow: f32,
+    pub shadow_cap: f32,
+    pub object_ratio: f32,
+    pub shadow_ratio: f32,
+}
+
+impl Default for ViewDistanceLimits {
+    fn default() -> Self {
+        Self {
+            min_view: 100.0,
+            max_view: 5000.0,
+            min_object: 100.0,
+            object_cap: 3000.0,
+            min_shadow: 50.0,
+            shadow_cap: 500.0,
+            object_ratio: 600.0 / 900.0,
+            shadow_ratio: 250.0 / 900.0,
+        }
+    }
+}
+
+#[inline]
+fn view_clamp(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+/// Mirrors C++ `std::min(a, b)` including NaN behavior (`b < a ? b : a`).
+#[inline]
+fn cpp_min(a: f32, b: f32) -> f32 {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
+/// Mirrors C++ `std::max(a, b)` including NaN behavior (`a < b ? b : a`).
+#[inline]
+fn cpp_max(a: f32, b: f32) -> f32 {
+    if a < b {
+        b
+    } else {
+        a
+    }
+}
+
+/// Mirrors `ViewDistanceResolver::EffectiveView`.
+pub fn effective_view(
+    preferred_view: f32,
+    respect_mission: bool,
+    mission_view: Option<f32>,
+    limits: &ViewDistanceLimits,
+) -> f32 {
+    let v = if respect_mission { mission_view.unwrap_or(preferred_view) } else { preferred_view };
+    view_clamp(v, limits.min_view, limits.max_view)
+}
+
+/// Mirrors `ViewDistanceResolver::Derive`.
+pub fn derive_view_distances(view: f32, limits: &ViewDistanceLimits) -> ViewDistances {
+    let view = view_clamp(view, limits.min_view, limits.max_view);
+    let objects = view_clamp(view * limits.object_ratio, limits.min_object, limits.object_cap);
+    let mut shadows = view * limits.shadow_ratio;
+    shadows = cpp_min(shadows, limits.shadow_cap);
+    shadows = cpp_max(shadows, limits.min_shadow);
+    shadows = cpp_min(shadows, objects);
+    ViewDistances { view, objects, shadows }
+}
+
+/// Mirrors `ViewDistanceResolver::Resolve`.
+pub fn resolve_view_distances(
+    preferred_view: f32,
+    respect_mission: bool,
+    mission_view: Option<f32>,
+    limits: &ViewDistanceLimits,
+) -> ViewDistances {
+    derive_view_distances(
+        effective_view(preferred_view, respect_mission, mission_view, limits),
+        limits,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +220,37 @@ mod tests {
         let (mut m, mut e, mut s) = (-10, 50, 150);
         assert!(normalize_audio_volumes(&mut m, &mut e, &mut s));
         assert_eq!((m, e, s), (0, 50, 100));
+    }
+
+    #[test]
+    fn view_distance_resolver_defaults_and_clamps() {
+        let limits = ViewDistanceLimits::default();
+        let d = resolve_view_distances(900.0, false, Some(2000.0), &limits);
+        assert_eq!(d.view, 900.0);
+        assert_eq!(d.objects, 900.0 * (600.0_f32 / 900.0_f32));
+        assert_eq!(d.shadows, 900.0 * (250.0_f32 / 900.0_f32));
+
+        let m = resolve_view_distances(900.0, true, Some(2000.0), &limits);
+        assert_eq!(m.view, 2000.0);
+        assert_eq!(m.shadows, 500.0);
+
+        let low = derive_view_distances(10.0, &limits);
+        assert_eq!(low.view, 100.0);
+        assert_eq!(low.objects, 100.0);
+        assert_eq!(low.shadows, 50.0);
+
+        let high = derive_view_distances(99999.0, &limits);
+        assert_eq!(high.view, 5000.0);
+        assert_eq!(high.objects, 3000.0);
+        assert_eq!(high.shadows, 500.0);
+
+        let nan_v = effective_view(f32::NAN, false, None, &limits);
+        assert!(nan_v.is_nan());
+
+        // Custom limits where minShadow > objects: shadows capped by objects last.
+        let tight = ViewDistanceLimits { min_shadow: 200.0, object_cap: 150.0, ..limits };
+        let t = derive_view_distances(1000.0, &tight);
+        assert_eq!(t.objects, 150.0);
+        assert_eq!(t.shadows, 150.0);
     }
 }

@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <optional>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -42,14 +45,25 @@ class ViewDistanceResolver
     static float EffectiveView(float preferredView, bool respectMission, const std::optional<float>& missionView,
                                const ViewDistanceLimits& limits = {})
     {
+#if POSEIDON_USE_RUST
+        const PoseidonViewDistanceLimits ffi = ToFfiLimits(limits);
+        return prs_ui_view_distance_effective_view(preferredView, respectMission, missionView.has_value(),
+                                                   missionView.value_or(0.0f), &ffi);
+#else
         const float v = (respectMission && missionView.has_value()) ? *missionView : preferredView;
         return Clamp(v, limits.minView, limits.maxView);
+#endif
     }
 
     // Derive object + shadow distances from a master view distance.  Shadows
     // never exceed the object distance (no casters past where objects draw).
     static ViewDistances Derive(float view, const ViewDistanceLimits& limits = {})
     {
+#if POSEIDON_USE_RUST
+        const PoseidonViewDistanceLimits ffi = ToFfiLimits(limits);
+        const PoseidonViewDistances d = prs_ui_view_distance_derive(view, &ffi);
+        return ViewDistances{d.view, d.objects, d.shadows};
+#else
         view = Clamp(view, limits.minView, limits.maxView);
         const float objects = Clamp(view * limits.objectRatio, limits.minObject, limits.objectCap);
         float shadows = view * limits.shadowRatio;
@@ -57,16 +71,32 @@ class ViewDistanceResolver
         shadows = std::max(shadows, limits.minShadow);
         shadows = std::min(shadows, objects);
         return ViewDistances{view, objects, shadows};
+#endif
     }
 
     // EffectiveView followed by Derive — the full config/mission -> 3 distances.
     static ViewDistances Resolve(float preferredView, bool respectMission, const std::optional<float>& missionView,
                                  const ViewDistanceLimits& limits = {})
     {
+#if POSEIDON_USE_RUST
+        const PoseidonViewDistanceLimits ffi = ToFfiLimits(limits);
+        const PoseidonViewDistances d = prs_ui_view_distance_resolve(
+            preferredView, respectMission, missionView.has_value(), missionView.value_or(0.0f), &ffi);
+        return ViewDistances{d.view, d.objects, d.shadows};
+#else
         return Derive(EffectiveView(preferredView, respectMission, missionView, limits), limits);
+#endif
     }
 
   private:
+#if POSEIDON_USE_RUST
+    static PoseidonViewDistanceLimits ToFfiLimits(const ViewDistanceLimits& l)
+    {
+        return PoseidonViewDistanceLimits{l.minView,   l.maxView,   l.minObject,   l.objectCap,
+                                          l.minShadow, l.shadowCap, l.objectRatio, l.shadowRatio};
+    }
+#else
     static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+#endif
 };
 } // namespace Poseidon

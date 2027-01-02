@@ -3,13 +3,18 @@
 use std::ffi::{c_char, c_void, CStr};
 
 use poseidon_ui::{
-    advance_meter_bar, calculate_main_menu_mods_placement, can_row_adjust_value,
-    can_row_invoke_action, can_row_open_binding, can_row_receive_focus, center_ratio_rect,
-    compute_wrap_breaks, format_cell, format_marquee, format_truncated, is_gamepad_code,
-    is_wrap_whitespace, logical_2d_rect, marquee_offset, meter_bar_geom, normalize_audio_volumes,
+    advance_meter_bar, apply_centered_ui_band, build_settings_for_ratio,
+    calculate_main_menu_mods_placement, can_row_adjust_value, can_row_invoke_action,
+    can_row_open_binding, can_row_receive_focus, center_ratio_rect, compute_wrap_breaks,
+    derive_view_distances, effective_view, format_cell, format_marquee, format_truncated,
+    infer_preset_from_settings, is_gamepad_code, is_wrap_whitespace, lateral_pillarbox_width,
+    logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom, normalize_audio_volumes,
     normalize_gamepad_config, parse_rect_kind, progress_fill_rect, progress_percent,
-    rect_kind_name, resolve_rect, slot_for_control_idc, utf8_codepoint_bytes, utf8_length,
-    MainMenuControlRect, PresentationRect, RectKind, RowKind,
+    ratio_for_clamp, ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy,
+    resolve_rect, resolve_settings, resolve_view_distances, sanitize_ratio, slot_for_control_idc,
+    suggest_dimensions, utf8_codepoint_bytes, utf8_length, AspectSettings, DisplayStyle,
+    LiveControls, MainMenuControlRect, PolicyInput, PolicyResult, PresentationRect, Preset,
+    RectKind, RowKind, UltrawideClamp, ViewDistanceLimits, ViewDistances,
 };
 
 #[repr(C)]
@@ -447,4 +452,344 @@ pub unsafe extern "C" fn prs_ui_normalize_audio_volumes(
     }
     // SAFETY: caller promises all three pointers are valid for read/write.
     unsafe { normalize_audio_volumes(&mut *music, &mut *effects, &mut *speech) }
+}
+
+// --- AspectRatio ---
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PoseidonAspectSettings {
+    pub left_fov: f32,
+    pub top_fov: f32,
+    pub ui_top_left_x: f32,
+    pub ui_top_left_y: f32,
+    pub ui_bottom_right_x: f32,
+    pub ui_bottom_right_y: f32,
+    pub world_left: f32,
+    pub world_top: f32,
+    pub world_right: f32,
+    pub world_bottom: f32,
+}
+
+impl From<AspectSettings> for PoseidonAspectSettings {
+    fn from(s: AspectSettings) -> Self {
+        Self {
+            left_fov: s.left_fov,
+            top_fov: s.top_fov,
+            ui_top_left_x: s.ui_top_left_x,
+            ui_top_left_y: s.ui_top_left_y,
+            ui_bottom_right_x: s.ui_bottom_right_x,
+            ui_bottom_right_y: s.ui_bottom_right_y,
+            world_left: s.world_left,
+            world_top: s.world_top,
+            world_right: s.world_right,
+            world_bottom: s.world_bottom,
+        }
+    }
+}
+
+impl From<PoseidonAspectSettings> for AspectSettings {
+    fn from(s: PoseidonAspectSettings) -> Self {
+        Self {
+            left_fov: s.left_fov,
+            top_fov: s.top_fov,
+            ui_top_left_x: s.ui_top_left_x,
+            ui_top_left_y: s.ui_top_left_y,
+            ui_bottom_right_x: s.ui_bottom_right_x,
+            ui_bottom_right_y: s.ui_bottom_right_y,
+            world_left: s.world_left,
+            world_top: s.world_top,
+            world_right: s.world_right,
+            world_bottom: s.world_bottom,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoseidonAspectPolicyInput {
+    pub viewport_width: i32,
+    pub viewport_height: i32,
+    pub style: i32,
+    pub ultrawide_clamp: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PoseidonAspectPolicyResult {
+    pub viewport_ratio: f32,
+    pub effective_ratio: f32,
+    pub settings: PoseidonAspectSettings,
+}
+
+impl From<PolicyResult> for PoseidonAspectPolicyResult {
+    fn from(r: PolicyResult) -> Self {
+        Self {
+            viewport_ratio: r.viewport_ratio,
+            effective_ratio: r.effective_ratio,
+            settings: r.settings.into(),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PoseidonAspectLiveControls {
+    pub override_enabled: bool,
+    pub style: i32,
+    pub clamp: i32,
+    pub pillarbox: bool,
+    pub hud_clamp: bool,
+    pub manual_rect: bool,
+    pub rect_l: f32,
+    pub rect_t: f32,
+    pub rect_r: f32,
+    pub rect_b: f32,
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_aspect_sanitize_ratio(ratio: f32) -> f32 {
+    sanitize_ratio(ratio)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_aspect_ratio_from_dimensions(width: i32, height: i32) -> f32 {
+    ratio_from_dimensions(width, height)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_aspect_ratio_for_clamp(clamp: i32) -> f32 {
+    let c = UltrawideClamp::from_i32(clamp).unwrap_or(UltrawideClamp::ClampOff);
+    ratio_for_clamp(c)
+}
+
+/// # Safety
+/// `settings` must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_aspect_apply_centered_ui_band(
+    settings: *mut PoseidonAspectSettings,
+    target_ratio: f32,
+    viewport_width: i32,
+    viewport_height: i32,
+) {
+    if settings.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `settings` is valid for read/write.
+    let mut s = AspectSettings::from(unsafe { *settings });
+    apply_centered_ui_band(&mut s, target_ratio, viewport_width, viewport_height);
+    // SAFETY: caller promises `settings` is valid for write.
+    unsafe { *settings = s.into() };
+}
+
+/// # Safety
+/// `out_width` and `out_height` must be valid for write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_aspect_suggest_dimensions(
+    ratio: f32,
+    out_width: *mut i32,
+    out_height: *mut i32,
+) {
+    let (w, h) = suggest_dimensions(ratio);
+    if !out_width.is_null() {
+        // SAFETY: caller promises `out_width` is writable when non-null.
+        unsafe { *out_width = w };
+    }
+    if !out_height.is_null() {
+        // SAFETY: caller promises `out_height` is writable when non-null.
+        unsafe { *out_height = h };
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_aspect_build_settings_for_ratio(ratio: f32) -> PoseidonAspectSettings {
+    build_settings_for_ratio(ratio).into()
+}
+
+/// # Safety
+/// `input` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_aspect_resolve_policy(
+    input: *const PoseidonAspectPolicyInput,
+) -> PoseidonAspectPolicyResult {
+    if input.is_null() {
+        return PoseidonAspectPolicyResult::default();
+    }
+    // SAFETY: caller promises `input` is valid when non-null.
+    let inp = unsafe { *input };
+    let pi = PolicyInput {
+        viewport_width: inp.viewport_width,
+        viewport_height: inp.viewport_height,
+        style: DisplayStyle::from_i32(inp.style).unwrap_or(DisplayStyle::Modern),
+        ultrawide_clamp: UltrawideClamp::from_i32(inp.ultrawide_clamp)
+            .unwrap_or(UltrawideClamp::ClampOff),
+    };
+    resolve_policy(&pi).into()
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_aspect_resolve_settings(
+    preset: i32,
+    width: i32,
+    height: i32,
+    custom_ratio: f32,
+) -> PoseidonAspectSettings {
+    let p = Preset::from_i32(preset).unwrap_or(Preset::Auto);
+    resolve_settings(p, width, height, custom_ratio).into()
+}
+
+/// # Safety
+/// `settings` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_aspect_infer_preset(
+    settings: *const PoseidonAspectSettings,
+) -> i32 {
+    if settings.is_null() {
+        return Preset::Auto as i32;
+    }
+    // SAFETY: caller promises `settings` is valid when non-null.
+    let s = AspectSettings::from(unsafe { *settings });
+    infer_preset_from_settings(&s) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_aspect_matches_preset(ratio: f32, preset: i32, tolerance: f32) -> bool {
+    let p = Preset::from_i32(preset).unwrap_or(Preset::Auto);
+    matches_preset(ratio, p, tolerance)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_aspect_lateral_pillarbox_width(
+    viewport_width: i32,
+    viewport_height: i32,
+) -> f32 {
+    lateral_pillarbox_width(viewport_width, viewport_height)
+}
+
+/// # Safety
+/// `controls` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_aspect_resolve_live(
+    controls: *const PoseidonAspectLiveControls,
+    viewport_width: i32,
+    viewport_height: i32,
+) -> PoseidonAspectSettings {
+    if controls.is_null() {
+        return AspectSettings::default().into();
+    }
+    // SAFETY: caller promises `controls` is valid when non-null.
+    let c = unsafe { *controls };
+    let lc = LiveControls {
+        override_enabled: c.override_enabled,
+        style: DisplayStyle::from_i32(c.style).unwrap_or(DisplayStyle::Modern),
+        clamp: UltrawideClamp::from_i32(c.clamp).unwrap_or(UltrawideClamp::ClampOff),
+        pillarbox: c.pillarbox,
+        hud_clamp: c.hud_clamp,
+        manual_rect: c.manual_rect,
+        rect_l: c.rect_l,
+        rect_t: c.rect_t,
+        rect_r: c.rect_r,
+        rect_b: c.rect_b,
+    };
+    resolve_live(&lc, viewport_width, viewport_height).into()
+}
+
+// --- ViewDistanceResolver ---
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PoseidonViewDistances {
+    pub view: f32,
+    pub objects: f32,
+    pub shadows: f32,
+}
+
+impl From<ViewDistances> for PoseidonViewDistances {
+    fn from(d: ViewDistances) -> Self {
+        Self { view: d.view, objects: d.objects, shadows: d.shadows }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PoseidonViewDistanceLimits {
+    pub min_view: f32,
+    pub max_view: f32,
+    pub min_object: f32,
+    pub object_cap: f32,
+    pub min_shadow: f32,
+    pub shadow_cap: f32,
+    pub object_ratio: f32,
+    pub shadow_ratio: f32,
+}
+
+impl From<PoseidonViewDistanceLimits> for ViewDistanceLimits {
+    fn from(l: PoseidonViewDistanceLimits) -> Self {
+        Self {
+            min_view: l.min_view,
+            max_view: l.max_view,
+            min_object: l.min_object,
+            object_cap: l.object_cap,
+            min_shadow: l.min_shadow,
+            shadow_cap: l.shadow_cap,
+            object_ratio: l.object_ratio,
+            shadow_ratio: l.shadow_ratio,
+        }
+    }
+}
+
+/// # Safety
+/// `limits` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_view_distance_effective_view(
+    preferred_view: f32,
+    respect_mission: bool,
+    has_mission_view: bool,
+    mission_view: f32,
+    limits: *const PoseidonViewDistanceLimits,
+) -> f32 {
+    let lim = if limits.is_null() {
+        ViewDistanceLimits::default()
+    } else {
+        // SAFETY: caller promises `limits` is valid when non-null.
+        ViewDistanceLimits::from(unsafe { *limits })
+    };
+    let mv = has_mission_view.then_some(mission_view);
+    effective_view(preferred_view, respect_mission, mv, &lim)
+}
+
+/// # Safety
+/// `limits` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_view_distance_derive(
+    view: f32,
+    limits: *const PoseidonViewDistanceLimits,
+) -> PoseidonViewDistances {
+    let lim = if limits.is_null() {
+        ViewDistanceLimits::default()
+    } else {
+        // SAFETY: caller promises `limits` is valid when non-null.
+        ViewDistanceLimits::from(unsafe { *limits })
+    };
+    derive_view_distances(view, &lim).into()
+}
+
+/// # Safety
+/// `limits` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_view_distance_resolve(
+    preferred_view: f32,
+    respect_mission: bool,
+    has_mission_view: bool,
+    mission_view: f32,
+    limits: *const PoseidonViewDistanceLimits,
+) -> PoseidonViewDistances {
+    let lim = if limits.is_null() {
+        ViewDistanceLimits::default()
+    } else {
+        // SAFETY: caller promises `limits` is valid when non-null.
+        ViewDistanceLimits::from(unsafe { *limits })
+    };
+    let mv = has_mission_view.then_some(mission_view);
+    resolve_view_distances(preferred_view, respect_mission, mv, &lim).into()
 }

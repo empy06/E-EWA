@@ -63,6 +63,27 @@ extern "C"
     size_t poseidon_net_world_build_session_name_fallback(const char* session_name_init, const char* hostname,
                                                           char* out, size_t outsz);
 
+    void poseidon_net_world_reset_session_packet(int32_t* actual_version, int32_t* required_version,
+                                                 int32_t* game_state, int32_t* max_players, int32_t* num_players,
+                                                 int16_t* password, int16_t* port, int16_t* equal_mod_required,
+                                                 char* name, size_t name_len, char* mission, size_t mission_len,
+                                                 char* mod_buf, size_t mod_len, char* version_tag,
+                                                 size_t version_tag_len);
+    void poseidon_net_world_init_session_packet(int32_t* actual_version, int32_t* required_version, int32_t* game_state,
+                                                int32_t* max_players, int32_t* num_players, int16_t* password,
+                                                int16_t* port, int16_t* equal_mod_required, char* name, size_t name_len,
+                                                char* mission, size_t mission_len, char* mod_buf, size_t mod_len,
+                                                char* version_tag, size_t version_tag_len, int32_t version_actual,
+                                                int32_t version_required, bool eq_mod_req, int32_t max_players_val,
+                                                bool password_protected, uint16_t session_port,
+                                                const char* session_name, const char* src_mod,
+                                                const char* src_version_tag);
+    void poseidon_net_world_update_session_description(int32_t* game_state, char* mission, size_t mission_len,
+                                                       int32_t state, const char* mission_src);
+    void poseidon_net_world_apply_session_player_delta(int32_t* num_players, int32_t delta);
+    void poseidon_net_world_build_terminate_packet(uint32_t reason, uint8_t* out_bytes);
+    uint32_t poseidon_net_world_parse_terminate_reason(const uint8_t* data, size_t length);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
