@@ -209,3 +209,13 @@ pub unsafe extern "C" fn prs_select_random_sound_index(
     };
     weapons::select_random_sound_index(slice, probab)
 }
+
+#[no_mangle]
+pub extern "C" fn prs_damage_has_geometry(is_destroyed: bool, destr_type: i32) -> bool {
+    weapons::damage_has_geometry(is_destroyed, destr_type)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_damage_set_total_action(current: f32, val: f32) -> i32 {
+    weapons::damage_set_total_action(current, val)
+}

@@ -271,6 +271,35 @@ pub fn select_random_sound_index(probs: &[f32], mut probab: f32) -> i32 {
     last as i32
 }
 
+/// `DestructType::DestructTree` enum value from `engine/Poseidon/World/Scene/Object.hpp`.
+pub const DESTRUCT_TREE: i32 = 3;
+/// `DestructType::DestructTent` enum value from `engine/Poseidon/World/Scene/Object.hpp`.
+pub const DESTRUCT_TENT: i32 = 4;
+
+/// Matches `Object::HasGeometry()` in `engine/Poseidon/World/Entities/Weapons/Dammage.cpp`.
+#[inline]
+pub fn damage_has_geometry(is_destroyed: bool, destr_type: i32) -> bool {
+    if !is_destroyed {
+        return true;
+    }
+    destr_type != DESTRUCT_TREE && destr_type != DESTRUCT_TENT
+}
+
+/// Change-threshold and action decision for `Object::SetTotalDammage` and
+/// `Object::SetTotalDammageValue` in `engine/Poseidon/World/Entities/Weapons/Dammage.cpp`.
+///
+/// Returns `0` (ignore), `1` (set), or `2` (clear).
+#[inline]
+pub fn damage_set_total_action(current: f32, val: f32) -> i32 {
+    if f64::from((val - current).abs()) < 1e-6_f64 {
+        0
+    } else if val > 0.0_f32 {
+        1
+    } else {
+        2
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,5 +405,27 @@ mod tests {
         assert_eq!(select_random_sound_index(&probs, 5.0), 2);
         // NaN fails `<= 0.0` comparisons and falls through to the last element.
         assert_eq!(select_random_sound_index(&probs, f32::NAN), 2);
+    }
+
+    #[test]
+    fn damage_geometry_and_set_total_action() {
+        for dt in 0..=6 {
+            assert!(damage_has_geometry(false, dt));
+        }
+        assert!(damage_has_geometry(true, 0));
+        assert!(damage_has_geometry(true, 1));
+        assert!(damage_has_geometry(true, 2));
+        assert!(!damage_has_geometry(true, DESTRUCT_TREE));
+        assert!(!damage_has_geometry(true, DESTRUCT_TENT));
+        assert!(damage_has_geometry(true, 5));
+        assert!(damage_has_geometry(true, 6));
+
+        assert_eq!(damage_set_total_action(0.5, 0.5), 0);
+        assert_eq!(damage_set_total_action(0.5, 0.5 + 5e-7), 0);
+        assert_eq!(damage_set_total_action(0.5, 0.6), 1);
+        assert_eq!(damage_set_total_action(0.5, 0.0), 2);
+        assert_eq!(damage_set_total_action(0.5, -0.2), 2);
+        assert_eq!(damage_set_total_action(0.0, 0.0), 0);
+        assert_eq!(damage_set_total_action(0.5, f32::NAN), 2);
     }
 }

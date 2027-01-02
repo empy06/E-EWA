@@ -170,31 +170,43 @@ void TankOrCar::Simulate(float deltaT, SimulationImportance prec)
 float TankOrCar::GetSteerAheadSimul() const
 {
     float val = base::GetSteerAheadSimul();
+#if POSEIDON_USE_RUST
+    return prs_tank_steer_ahead(val, Type()->_canFloat, _waterContact, _landContact);
+#else
     if (Type()->_canFloat && _waterContact && !_landContact)
     {
         val *= 8;
     }
     return val;
+#endif
 }
 
 float TankOrCar::GetSteerAheadPlan() const
 {
     float val = base::GetSteerAheadPlan();
+#if POSEIDON_USE_RUST
+    return prs_tank_steer_ahead(val, Type()->_canFloat, _waterContact, _landContact);
+#else
     if (Type()->_canFloat && _waterContact && !_landContact)
     {
         val *= 8;
     }
     return val;
+#endif
 }
 
 float TankOrCar::GetPrecision() const
 {
     float val = base::GetPrecision();
+#if POSEIDON_USE_RUST
+    return prs_tank_precision(val, Type()->_canFloat, _waterContact);
+#else
     if (Type()->_canFloat && _waterContact)
     {
         val *= 3;
     }
     return val;
+#endif
 }
 
 void TankOrCar::SimulateExhaust(float deltaT, SimulationImportance prec)
@@ -207,6 +219,20 @@ void TankOrCar::SimulateExhaust(float deltaT, SimulationImportance prec)
     if (Type()->_hasExhaust && EngineIsOn())
     {
         Vector3 exhaustPos = PositionModelToWorld(Type()->_exhaustPos);
+#if POSEIDON_USE_RUST
+        PrsTankExhaustParams exhaustParams;
+        prs_tank_exhaust_params(Thrust(), ThrustWanted(), GetTotalDammage(), _gearSound, _exhaust.GetSize(),
+                                &exhaustParams);
+        float alpha = exhaustParams.alpha;
+        float density = exhaustParams.density;
+        _exhaust.SetAlpha(alpha);
+        Vector3 cSpeed = DirectionModelToWorld(Type()->_exhaustDir);
+        cSpeed *= exhaustParams.speed_scale;
+
+        static Color normColor(0.1, 0.2, 0.35);
+        _exhaust.SetColor(normColor * exhaustParams.color_scale);
+        _exhaust.Simulate(exhaustPos + _speed * 0.1, cSpeed + _speed * 0.7, density, deltaT);
+#else
         float moreThrust = ThrustWanted() - Thrust();
         saturate(moreThrust, 0, 0.2);
         float dammage = GetTotalDammage();
@@ -226,6 +252,7 @@ void TankOrCar::SimulateExhaust(float deltaT, SimulationImportance prec)
         static Color normColor(0.1, 0.2, 0.35);
         _exhaust.SetColor(normColor * (1 - dammage));
         _exhaust.Simulate(exhaustPos + _speed * 0.1, cSpeed + _speed * 0.7, density, deltaT);
+#endif
     }
 }
 

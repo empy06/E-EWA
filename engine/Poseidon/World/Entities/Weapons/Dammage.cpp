@@ -64,11 +64,16 @@ float Object::GetExplosives() const
 
 bool Object::HasGeometry() const
 {
+#if POSEIDON_USE_RUST
+    static_assert(DestructTree == 3 && DestructTent == 4, "DestructType enum mismatch with Rust");
+    return prs_damage_has_geometry(_isDestroyed, static_cast<int32_t>((DestructType)_destrType));
+#else
     if (!_isDestroyed)
     {
         return true;
     }
     return (DestructType)_destrType != DestructTree && (DestructType)_destrType != DestructTent;
+#endif
 }
 
 #if DAMMAGE_DIAGS
@@ -404,6 +409,25 @@ void Object::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRang
 
 void Object::SetTotalDammage(float val)
 {
+#if POSEIDON_USE_RUST
+    int32_t action = prs_damage_set_total_action(GetTotalDammage(), val);
+    if (action == 0)
+    {
+        return;
+    }
+    if (action == 1)
+    {
+        if (!_dammage)
+        {
+            _dammage = new DammageRegions;
+        }
+        _dammage->SetTotalDammage(val);
+    }
+    else
+    {
+        _dammage.Free();
+    }
+#else
     if (fabs(val - GetTotalDammage()) < 1e-6)
     {
         return;
@@ -420,10 +444,30 @@ void Object::SetTotalDammage(float val)
     {
         _dammage.Free();
     }
+#endif
 }
 
 void Object::SetTotalDammageValue(float val)
 {
+#if POSEIDON_USE_RUST
+    int32_t action = prs_damage_set_total_action(GetTotalDammage(), val);
+    if (action == 0)
+    {
+        return;
+    }
+    if (action == 1)
+    {
+        if (!_dammage)
+        {
+            _dammage = new DammageRegions;
+        }
+        _dammage->SetTotalDammage(val);
+    }
+    else
+    {
+        _dammage.Free();
+    }
+#else
     if (fabs(val - GetTotalDammage()) < 1e-6)
     {
         return;
@@ -440,6 +484,7 @@ void Object::SetTotalDammageValue(float val)
     {
         _dammage.Free();
     }
+#endif
 }
 
 void Object::SetDammageNetAware(float dammage)

@@ -53,6 +53,21 @@ extern "C"
     PrsStepTrackAlphaResult prs_step_track_alpha(float alpha, bool is_shadow_vehicle, float delta_t, float inv_ttl);
     uint8_t prs_track_alpha_to_byte(float alpha);
 
+    typedef struct PrsTankExhaustParams
+    {
+        float alpha;
+        float density;
+        float speed_scale;
+        float color_scale;
+    } PrsTankExhaustParams;
+
+    float prs_tank_steer_ahead(float base_val, bool can_float, bool water_contact, bool land_contact);
+    float prs_tank_precision(float base_val, bool can_float, bool water_contact);
+    void prs_tank_exhaust_params(float thrust, float thrust_wanted, float dammage, bool gear_sound, float exhaust_size,
+                                 PrsTankExhaustParams* out);
+    float prs_track_step_sim_precision(float track_time_to_live);
+    bool prs_track_step_flip_quad_winding(float normal_y, int32_t verts[4]);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
