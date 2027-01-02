@@ -1021,6 +1021,21 @@ OperItem* OperMap::Item(int x, int z)
 
 float OperMap::GetCost(int xf, int zf, int dir, bool locks, EntityAI* veh, bool soldier)
 {
+#if POSEIDON_USE_RUST
+    struct FieldCostCtx
+    {
+        OperMap* self;
+        bool locks;
+        EntityAI* veh;
+        bool soldier;
+    } cbCtx{this, locks, veh, soldier};
+    auto fcCb = [](void* ctx, int32_t x, int32_t z) -> float
+    {
+        auto* c = static_cast<FieldCostCtx*>(ctx);
+        return c->self->GetFieldCost(x, z, c->locks, c->veh, c->soldier);
+    };
+    return prs_oper_map_get_cost(xf, zf, dir, &cbCtx, fcCb);
+#else
     const float H_SQRT5 = 2.2360679775;
     const float H_SQRT5_4 = 0.25 * H_SQRT5;
     const float H_SQRT2_2 = 0.5 * H_SQRT2;
@@ -1069,6 +1084,7 @@ float OperMap::GetCost(int xf, int zf, int dir, bool locks, EntityAI* veh, bool 
     }
     Fail("Unaccessible for 20 directions.");
     return 0;
+#endif
 }
 
 float OperMap::GetFieldCost(int x, int z, bool locks, EntityAI* veh, bool soldier)
@@ -1444,6 +1460,20 @@ void OperMap::LogMap(int xMin, int xMax, int zMin, int zMax, int xs, int xe, int
 bool OperMap::IsIntersection(int xs, int zs, int xe, int ze, float& cost, float& costPerItem, EntityAI* veh,
                              bool soldier)
 {
+#if POSEIDON_USE_RUST
+    struct FieldCostCtx
+    {
+        OperMap* self;
+        EntityAI* veh;
+        bool soldier;
+    } cbCtx{this, veh, soldier};
+    auto fcCb = [](void* ctx, int32_t x, int32_t z) -> float
+    {
+        auto* c = static_cast<FieldCostCtx*>(ctx);
+        return c->self->GetFieldCost(x, z, true, c->veh, c->soldier);
+    };
+    return prs_oper_map_is_intersection(xs, zs, xe, ze, GET_UNACCESSIBLE, &cbCtx, fcCb, &cost, &costPerItem);
+#else
     // returned values:
     // cost is total cost of direct path
     // costPerItem is cost per single item (rectangle of size OperItemGrid)
@@ -1570,6 +1600,7 @@ bool OperMap::IsIntersection(int xs, int zs, int xe, int ze, float& cost, float&
         cost *= coef;
     }
     return false;
+#endif
 }
 
 void OperMap::CreateMap(EntityAI* veh, int xMin, int zMin, int xMax, int zMax)

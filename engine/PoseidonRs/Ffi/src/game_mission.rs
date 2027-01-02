@@ -586,3 +586,64 @@ pub unsafe extern "C" fn prs_aso_iterator_current(
     // SAFETY: caller promises `out_field` is valid and writable.
     unsafe { out_field.write(field) };
 }
+
+/// Matches `OperMap::GetCost(int xf, int zf, int dir, ...)` in
+/// `engine/Poseidon/Game/OperMap.cpp`.
+///
+/// # Safety
+/// If `field_cost` is non-null, it must be safe to call with `ctx` and any `(x, z)`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_map_get_cost(
+    xf: i32,
+    zf: i32,
+    dir: i32,
+    ctx: *mut core::ffi::c_void,
+    field_cost: Option<unsafe extern "C" fn(ctx: *mut core::ffi::c_void, x: i32, z: i32) -> f32>,
+) -> f32 {
+    let Some(cb) = field_cost else {
+        return 0.0_f32;
+    };
+    mission::oper_map_get_cost(xf, zf, dir, |x, z| {
+        // SAFETY: caller promises `cb` is safe to invoke with `ctx`.
+        unsafe { cb(ctx, x, z) }
+    })
+}
+
+/// Matches `OperMap::IsIntersection(int xs, int zs, int xe, int ze, float& cost, float& costPerItem, ...)`
+/// in `engine/Poseidon/Game/OperMap.cpp`.
+///
+/// # Safety
+/// If `field_cost` is non-null, it must be safe to call with `ctx` and any `(x, z)`.
+/// Non-null `out_cost` and `out_cost_per_item` must be valid writable pointers.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn prs_oper_map_is_intersection(
+    xs: i32,
+    zs: i32,
+    xe: i32,
+    ze: i32,
+    get_unaccessible: f32,
+    ctx: *mut core::ffi::c_void,
+    field_cost: Option<unsafe extern "C" fn(ctx: *mut core::ffi::c_void, x: i32, z: i32) -> f32>,
+    out_cost: *mut f32,
+    out_cost_per_item: *mut f32,
+) -> bool {
+    let Some(cb) = field_cost else {
+        return false;
+    };
+    let (hit, cost, cost_per_item) =
+        mission::oper_map_is_intersection(xs, zs, xe, ze, get_unaccessible, |x, z| {
+            // SAFETY: caller promises `cb` is safe to invoke with `ctx`.
+            unsafe { cb(ctx, x, z) }
+        });
+    // SAFETY: caller promises non-null output pointers are valid and writable.
+    unsafe {
+        if !out_cost.is_null() {
+            out_cost.write(cost);
+        }
+        if !out_cost_per_item.is_null() && !hit {
+            out_cost_per_item.write(cost_per_item);
+        }
+    }
+    hit
+}

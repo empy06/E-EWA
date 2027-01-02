@@ -16,6 +16,12 @@ pub const H_PI: f32 = std::f32::consts::PI;
 /// Matches `Poseidon::Foundation::HSqrt2` (`H_SQRT2`) in `MathDefs.hpp`.
 pub const H_SQRT2: f32 = std::f32::consts::SQRT_2;
 
+/// Matches `::toIntFloor(float)` via `poseidon_core::math::round_down`.
+#[inline]
+fn to_int_floor(f: f32) -> i32 {
+    poseidon_core::math::round_down(f)
+}
+
 /// Matches `::toInt(float)` in `engine/Poseidon/Foundation/Common/FltOpts.hpp`.
 #[inline]
 fn to_int(f: f32) -> i32 {
@@ -658,6 +664,212 @@ impl AsoIteratorState {
     }
 }
 
+/// Matches `OperMap::GetCost(int xf, int zf, int dir, ...)` in
+/// `engine/Poseidon/Game/OperMap.cpp` for all 20 directions (`0..=19`).
+///
+/// Constants and `0.5 * (...)` `f64` promotion match C++ verbatim.
+/// Returns `0.0` when `dir` is outside `0..=19`.
+pub fn oper_map_get_cost(
+    xf: i32,
+    zf: i32,
+    dir: i32,
+    mut field_cost: impl FnMut(i32, i32) -> f32,
+) -> f32 {
+    const H_SQRT5: f32 = 2.236_067_977_5_f64 as f32;
+    const H_SQRT5_4: f32 = (0.25_f64 * H_SQRT5 as f64) as f32;
+    const H_SQRT2_2: f32 = (0.5_f64 * H_SQRT2 as f64) as f32;
+
+    match dir {
+        0 => (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf, zf.wrapping_sub(1)))) as f32,
+        1 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf, zf.wrapping_sub(1)))
+                    + field_cost(xf.wrapping_sub(1), zf.wrapping_sub(1)))
+                    + field_cost(xf.wrapping_sub(1), zf.wrapping_sub(2)))
+        }
+        2 => H_SQRT2_2 * (field_cost(xf, zf) + field_cost(xf.wrapping_sub(1), zf.wrapping_sub(1))),
+        3 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf.wrapping_sub(1), zf))
+                    + field_cost(xf.wrapping_sub(1), zf.wrapping_sub(1)))
+                    + field_cost(xf.wrapping_sub(2), zf.wrapping_sub(1)))
+        }
+        4 => (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf.wrapping_sub(1), zf))) as f32,
+        5 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf.wrapping_sub(1), zf))
+                    + field_cost(xf.wrapping_sub(1), zf.wrapping_add(1)))
+                    + field_cost(xf.wrapping_sub(2), zf.wrapping_add(1)))
+        }
+        6 => H_SQRT2_2 * (field_cost(xf, zf) + field_cost(xf.wrapping_sub(1), zf.wrapping_add(1))),
+        7 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf, zf.wrapping_add(1)))
+                    + field_cost(xf.wrapping_sub(1), zf.wrapping_add(1)))
+                    + field_cost(xf.wrapping_sub(1), zf.wrapping_add(2)))
+        }
+        8 => (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf, zf.wrapping_add(1)))) as f32,
+        9 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf, zf.wrapping_add(1)))
+                    + field_cost(xf.wrapping_add(1), zf.wrapping_add(1)))
+                    + field_cost(xf.wrapping_add(1), zf.wrapping_add(2)))
+        }
+        10 => H_SQRT2_2 * (field_cost(xf, zf) + field_cost(xf.wrapping_add(1), zf.wrapping_add(1))),
+        11 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf.wrapping_add(1), zf))
+                    + field_cost(xf.wrapping_add(1), zf.wrapping_add(1)))
+                    + field_cost(xf.wrapping_add(2), zf.wrapping_add(1)))
+        }
+        12 => (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf.wrapping_add(1), zf))) as f32,
+        13 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf.wrapping_add(1), zf))
+                    + field_cost(xf.wrapping_add(1), zf.wrapping_sub(1)))
+                    + field_cost(xf.wrapping_add(2), zf.wrapping_sub(1)))
+        }
+        14 => H_SQRT2_2 * (field_cost(xf, zf) + field_cost(xf.wrapping_add(1), zf.wrapping_sub(1))),
+        15 => {
+            H_SQRT5_4
+                * (((field_cost(xf, zf) + field_cost(xf, zf.wrapping_sub(1)))
+                    + field_cost(xf.wrapping_add(1), zf.wrapping_sub(1)))
+                    + field_cost(xf.wrapping_add(1), zf.wrapping_sub(2)))
+        }
+        16 => {
+            (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf, zf.wrapping_sub(2)))
+                + f64::from(field_cost(xf, zf.wrapping_sub(1)))) as f32
+        }
+        17 => {
+            (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf.wrapping_sub(2), zf))
+                + f64::from(field_cost(xf.wrapping_sub(1), zf))) as f32
+        }
+        18 => {
+            (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf, zf.wrapping_add(2)))
+                + f64::from(field_cost(xf, zf.wrapping_add(1)))) as f32
+        }
+        19 => {
+            (0.5_f64 * f64::from(field_cost(xf, zf) + field_cost(xf.wrapping_add(2), zf))
+                + f64::from(field_cost(xf.wrapping_add(1), zf))) as f32
+        }
+        _ => 0.0_f32,
+    }
+}
+
+/// Matches `OperMap::IsIntersection(int xs, int zs, int xe, int ze, float& cost, float& costPerItem, ...)`
+/// in `engine/Poseidon/Game/OperMap.cpp`.
+///
+/// Returns `(intersected, cost, cost_per_item)`. On early `intersected == true` return,
+/// `cost` holds the partial accumulated cost and `cost_per_item` is `0.0` (callers in C++
+/// leave `costPerItem` untouched when returning `true`).
+pub fn oper_map_is_intersection(
+    mut xs: i32,
+    mut zs: i32,
+    xe: i32,
+    ze: i32,
+    get_unaccessible: f32,
+    mut field_cost: impl FnMut(i32, i32) -> f32,
+) -> (bool, f32, f32) {
+    if xs == xe && zs == ze {
+        return (false, 0.0_f32, 1.0_f32);
+    }
+    let mut dx = xe.wrapping_sub(xs) as f32;
+    let mut dz = ze.wrapping_sub(zs) as f32;
+    let incz = if zs < ze { 1_i32 } else { -1_i32 };
+    let incx = if xs < xe { 1_i32 } else { -1_i32 };
+    let mut cost = 0.0_f32;
+
+    if dx.abs() < dz.abs() {
+        let invabsdz = (1.0_f64 / f64::from(dz.abs())) as f32;
+        dx *= invabsdz;
+        let invdx = if dx != 0.0_f32 { (1.0_f64 / f64::from(dx)) as f32 } else { 1e10_f64 as f32 };
+        let coef = (1.0_f32 + dx * dx).sqrt();
+        let mut x = (f64::from(xs) + 0.5_f64) as f32;
+        let mut z = zs;
+        while z != ze.wrapping_add(incz) {
+            x = (f64::from(x) + 0.5_f64 * f64::from(dx)) as f32;
+            if to_int_floor(x) != xs {
+                let cost1 = field_cost(xs, z);
+                let cost2 = field_cost(xs.wrapping_add(incx), z);
+                let a = if dx > 0.0_f32 {
+                    (x - xs.wrapping_add(1) as f32) * invdx
+                } else {
+                    (x - xs as f32) * invdx
+                };
+                if a < 0.99_f32 && cost1 >= get_unaccessible {
+                    return (true, cost, 0.0_f32);
+                }
+                if a > 0.01_f32 && cost2 >= get_unaccessible {
+                    return (true, cost, 0.0_f32);
+                }
+                if z != zs {
+                    cost = (f64::from(cost)
+                        + (f64::from(a * cost2) + (1.0_f64 - f64::from(a)) * f64::from(cost1)))
+                        as f32;
+                }
+                xs = xs.wrapping_add(incx);
+            } else {
+                let cost1 = field_cost(xs, z);
+                if cost1 >= get_unaccessible {
+                    return (true, cost, 0.0_f32);
+                }
+                if z != zs {
+                    cost += cost1;
+                }
+            }
+            x = (f64::from(x) + 0.5_f64 * f64::from(dx)) as f32;
+            z = z.wrapping_add(incz);
+        }
+        let cost_per_item = cost * invabsdz;
+        cost *= coef;
+        (false, cost, cost_per_item)
+    } else {
+        let invabsdx = (1.0_f64 / f64::from(dx.abs())) as f32;
+        dz *= invabsdx;
+        let invdz = if dz != 0.0_f32 { (1.0_f64 / f64::from(dz)) as f32 } else { 1e10_f64 as f32 };
+        let coef = (1.0_f32 + dz * dz).sqrt();
+        let mut z = (f64::from(zs) + 0.5_f64) as f32;
+        let mut x = xs;
+        while x != xe.wrapping_add(incx) {
+            z = (f64::from(z) + 0.5_f64 * f64::from(dz)) as f32;
+            if to_int_floor(z) != zs {
+                let cost1 = field_cost(x, zs);
+                let cost2 = field_cost(x, zs.wrapping_add(incz));
+                let a = if dz > 0.0_f32 {
+                    (z - zs.wrapping_add(1) as f32) * invdz
+                } else {
+                    (z - zs as f32) * invdz
+                };
+                if a < 0.99_f32 && cost1 >= get_unaccessible {
+                    return (true, cost, 0.0_f32);
+                }
+                if a > 0.01_f32 && cost2 >= get_unaccessible {
+                    return (true, cost, 0.0_f32);
+                }
+                if x != xs {
+                    cost = (f64::from(cost)
+                        + (f64::from(a * cost2) + (1.0_f64 - f64::from(a)) * f64::from(cost1)))
+                        as f32;
+                }
+                zs = zs.wrapping_add(incz);
+            } else {
+                let cost1 = field_cost(x, zs);
+                if cost1 >= get_unaccessible {
+                    return (true, cost, 0.0_f32);
+                }
+                if x != xs {
+                    cost += cost1;
+                }
+            }
+            z = (f64::from(z) + 0.5_f64 * f64::from(dz)) as f32;
+            x = x.wrapping_add(incx);
+        }
+        let cost_per_item = cost * invabsdx;
+        cost *= coef;
+        (false, cost, cost_per_item)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1056,5 +1268,96 @@ mod tests {
         assert!(fields[5..].iter().all(|f| !f.is_door));
         assert_eq!(fields[5].dir, 0);
         assert_eq!(fields[12].dir, 14);
+    }
+
+    #[test]
+    fn oper_map_get_cost_all_20_directions() {
+        const H_SQRT5: f32 = 2.236_067_977_5_f64 as f32;
+        const H_SQRT5_4: f32 = (0.25_f64 * H_SQRT5 as f64) as f32;
+        const H_SQRT2_2: f32 = (0.5_f64 * H_SQRT2 as f64) as f32;
+
+        let fc = |x: i32, z: i32| -> f32 { (x * 3 + z * 7 + 100) as f32 * 0.25_f32 };
+
+        // Out of range returns 0.0.
+        assert_eq!(oper_map_get_cost(5, 5, -1, fc), 0.0);
+        assert_eq!(oper_map_get_cost(5, 5, 20, fc), 0.0);
+
+        // Straight 1-step.
+        assert_eq!(
+            oper_map_get_cost(5, 5, 0, fc).to_bits(),
+            ((0.5_f64 * f64::from(fc(5, 5) + fc(5, 4))) as f32).to_bits()
+        );
+        // Diagonal.
+        assert_eq!(
+            oper_map_get_cost(5, 5, 10, fc).to_bits(),
+            (H_SQRT2_2 * (fc(5, 5) + fc(6, 6))).to_bits()
+        );
+        // Knight.
+        assert_eq!(
+            oper_map_get_cost(5, 5, 1, fc).to_bits(),
+            (H_SQRT5_4 * (((fc(5, 5) + fc(5, 4)) + fc(4, 4)) + fc(4, 3))).to_bits()
+        );
+        // Straight 2-step.
+        assert_eq!(
+            oper_map_get_cost(5, 5, 16, fc).to_bits(),
+            ((0.5_f64 * f64::from(fc(5, 5) + fc(5, 3)) + f64::from(fc(5, 4))) as f32).to_bits()
+        );
+        assert_eq!(
+            oper_map_get_cost(5, 5, 19, fc).to_bits(),
+            ((0.5_f64 * f64::from(fc(5, 5) + fc(7, 5)) + f64::from(fc(6, 5))) as f32).to_bits()
+        );
+
+        // Every direction 0..=19 returns a finite positive value for positive field cost.
+        for d in 0..=19 {
+            let c = oper_map_get_cost(5, 5, d, fc);
+            assert!(c.is_finite() && c > 0.0, "dir {d} gave {c}");
+        }
+    }
+
+    #[test]
+    fn oper_map_is_intersection_cases() {
+        let unacc = crate::ai::GET_UNACCESSIBLE;
+
+        // Same start and end.
+        assert_eq!(oper_map_is_intersection(3, 4, 3, 4, unacc, |_, _| 5.0), (false, 0.0, 1.0));
+
+        // Straight Z-major clear path (unit cost).
+        let (hit, cost, cpi) = oper_map_is_intersection(2, 0, 2, 4, unacc, |_, _| 1.0);
+        assert!(!hit);
+        assert!((cost - 4.0).abs() < 1e-5);
+        assert!((cpi - 1.0).abs() < 1e-5);
+
+        // Straight X-major clear path (negative direction).
+        let (hit, cost, cpi) = oper_map_is_intersection(5, 2, 1, 2, unacc, |_, _| 2.0);
+        assert!(!hit);
+        assert!((cost - 8.0).abs() < 1e-5);
+        assert!((cpi - 2.0).abs() < 1e-5);
+
+        // Diagonal clear path (|dx| == |dz|, takes X-major branch).
+        let (hit, cost, cpi) = oper_map_is_intersection(0, 0, 3, 3, unacc, |_, _| 1.0);
+        assert!(!hit);
+        assert!((cpi - 1.0).abs() < 1e-4);
+        assert!((cost - 3.0 * H_SQRT2).abs() < 1e-4);
+
+        // Blocked cell causes early return true.
+        let (hit, partial, _) = oper_map_is_intersection(0, 0, 4, 0, unacc, |x, _| {
+            if x == 2 {
+                unacc
+            } else {
+                1.0
+            }
+        });
+        assert!(hit);
+        assert!((partial - 1.0).abs() < 1e-5);
+
+        // Z-major with diagonal crossing blocked cell.
+        let (hit, _, _) = oper_map_is_intersection(0, 0, 1, 3, unacc, |x, z| {
+            if x == 1 && z == 2 {
+                unacc
+            } else {
+                1.5
+            }
+        });
+        assert!(hit);
     }
 }

@@ -4,7 +4,7 @@
 //! - `engine/Poseidon/AI/Path/PathSteer.cpp`
 //! - `engine/Poseidon/AI/AICenterStats.cpp` (`AIStatsCampaign::Update`)
 
-use poseidon_core::math::{round, saturate, Vector3};
+use poseidon_core::math::{round, round_down, round_up, saturate, Vector3};
 
 /// Matches `GET_UNACCESSIBLE` in `engine/Poseidon/AI/Path/PathPlanner.hpp`.
 pub const GET_UNACCESSIBLE: f32 = 1e20_f32;
@@ -606,6 +606,41 @@ pub fn rotate_arcade_xz(
     ArcadeRotateResult { x: center_x + rx, z: center_z + rz, angle_deg: new_angle }
 }
 
+/// Enumerates `(cx, cz)` grid cells covered by `AILocker::LockPosition` and
+/// `AILocker::UnlockPosition` in `engine/Poseidon/AI/AIUnit.cpp`.
+///
+/// Exact arithmetic order:
+/// - `lock_range = max(0, to_int_ceil(radius * inv_oper_item_grid))`
+/// - `x = to_int_floor(pos_x * inv_oper_item_grid)`
+/// - `z = to_int_floor(pos_z * inv_oper_item_grid)`
+/// - `xx` outer `-lock_range..=lock_range`, `zz` inner `-lock_range..=lock_range`
+/// - invokes `callback(x + xx, z + zz)` when `xr * xr + zr * zr < radius * radius || (xx == 0 && zz == 0)`.
+pub fn ai_locker_position_cells(
+    pos_x: f32,
+    pos_z: f32,
+    radius: f32,
+    oper_item_grid: f32,
+    inv_oper_item_grid: f32,
+    mut callback: impl FnMut(i32, i32),
+) {
+    let mut lock_range = round_up(radius * inv_oper_item_grid);
+    if lock_range < 0 {
+        lock_range = 0;
+    }
+    let x = round_down(pos_x * inv_oper_item_grid);
+    let z = round_down(pos_z * inv_oper_item_grid);
+    let r2 = radius * radius;
+    for xx in -lock_range..=lock_range {
+        for zz in -lock_range..=lock_range {
+            let xr = (x.wrapping_add(xx) as f32 + 0.5_f32) * oper_item_grid - pos_x;
+            let zr = (z.wrapping_add(zz) as f32 + 0.5_f32) * oper_item_grid - pos_z;
+            if xr * xr + zr * zr < r2 || (xx == 0 && zz == 0) {
+                callback(x.wrapping_add(xx), z.wrapping_add(zz));
+            }
+        }
+    }
+}
+
 /// Matches the campaign score calculation in `AIStatsCampaign::Update`.
 pub fn campaign_score_points(score: f32, min_score: f32, avg_score: f32, max_score: f32) -> i32 {
     if score >= avg_score {
@@ -1049,5 +1084,40 @@ mod tests {
         assert!(r_big.angle_deg > 900.0);
         let r_neg = rotate_arcade_xz(2.0, 3.0, -10.0, 1.0, 1.0, -2.5 * std::f32::consts::PI);
         assert!(r_neg.angle_deg < -400.0);
+    }
+
+    #[test]
+    fn ai_locker_position_cells_cases() {
+        let grid = 3.125_f32;
+        let inv_grid = 1.0_f32 / grid;
+
+        let collect = |px: f32, pz: f32, r: f32| {
+            let mut cells = Vec::new();
+            ai_locker_position_cells(px, pz, r, grid, inv_grid, |cx, cz| cells.push((cx, cz)));
+            cells
+        };
+
+        // Zero and negative radii always emit the center cell only.
+        let cx = round_down(10.0 * inv_grid);
+        let cz = round_down(20.0 * inv_grid);
+        assert_eq!(collect(10.0, 20.0, 0.0), vec![(cx, cz)]);
+        assert_eq!(collect(10.0, 20.0, -5.0), vec![(cx, cz)]);
+
+        // Centered position with radius spanning 1 cell emits center + 4 cardinal neighbors
+        // (corners are at sqrt(2)*grid > grid).
+        let center_x = (10.0_f32 + 0.5_f32) * grid;
+        let center_z = (20.0_f32 + 0.5_f32) * grid;
+        let c1 = collect(center_x, center_z, grid + 0.01);
+        assert_eq!(c1, vec![(9, 20), (10, 19), (10, 20), (10, 21), (11, 20)]);
+
+        // Negative world coordinates.
+        let neg = collect(-1.0, -1.0, 0.0);
+        assert_eq!(neg, vec![(round_down(-1.0 * inv_grid), round_down(-1.0 * inv_grid))]);
+
+        // Larger radius preserves outer-xx, inner-zz ordering.
+        let larger = collect(center_x, center_z, 2.0 * grid + 0.01);
+        assert!(larger.contains(&(8, 20)));
+        assert!(larger.contains(&(12, 20)));
+        assert!(larger.windows(2).all(|w| w[0].0 < w[1].0 || (w[0].0 == w[1].0 && w[0].1 < w[1].1)));
     }
 }
