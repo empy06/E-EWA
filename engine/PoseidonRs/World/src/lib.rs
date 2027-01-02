@@ -5,3 +5,4 @@
 
 pub mod sim;
 pub mod terrain;
+pub mod weapons;

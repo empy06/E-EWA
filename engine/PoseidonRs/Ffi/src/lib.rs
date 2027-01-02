@@ -30,6 +30,7 @@ mod text;
 mod wave;
 mod world_sim;
 mod world_terrain;
+mod world_weapons;
 mod wrp;
 
 pub use addon_fs::*;
@@ -47,6 +48,7 @@ pub use text::*;
 pub use wave::*;
 pub use world_sim::*;
 pub use world_terrain::*;
+pub use world_weapons::*;
 pub use wrp::*;
 
 pub type WriteFn = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);

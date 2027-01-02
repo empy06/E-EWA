@@ -4,11 +4,41 @@
 #include <cmath>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldWeapons.h>
+#include <cstring>
+#include <vector>
+#endif
 
 namespace Poseidon
 {
+#if POSEIDON_USE_RUST
+namespace
+{
+std::vector<PrsRecoilItem> PackRecoilQueue(const AutoArray<RecoilItem>& queue)
+{
+    static_assert(sizeof(RecoilItem) == sizeof(PrsRecoilItem), "RecoilItem size mismatch");
+    std::vector<PrsRecoilItem> packed(static_cast<size_t>(queue.Size()));
+    if (!packed.empty())
+    {
+        std::memcpy(packed.data(), queue.Data(), packed.size() * sizeof(PrsRecoilItem));
+    }
+    return packed;
+}
+} // namespace
+#endif
+
 void RecoilFunction::AddItem(float time, float offset, float angle)
 {
+#if POSEIDON_USE_RUST
+    PrsRecoilItem out{};
+    const bool hasPrev = _queue.Size() > 0;
+    const float prevTime = hasPrev ? _queue[_queue.Size() - 1]._time : 0.0f;
+    prs_recoil_make_item(hasPrev, prevTime, time, offset, angle, &out);
+    RecoilItem& item = _queue.Append();
+    static_assert(sizeof(RecoilItem) == sizeof(PrsRecoilItem), "RecoilItem size mismatch");
+    std::memcpy(&item, &out, sizeof(RecoilItem));
+#else
     // get last item time
     if (_queue.Size() > 0)
     {
@@ -20,6 +50,7 @@ void RecoilFunction::AddItem(float time, float offset, float angle)
     mat.SetPosition(Vector3(0, 0, -offset));
     item._time = time;
     item._mat = mat;
+#endif
 }
 
 RecoilFunction::RecoilFunction() = default;
@@ -60,13 +91,22 @@ const RStringB& RecoilFunction::GetName() const
 
 float RecoilFunction::GetRecoilRotX(float time) const
 {
+#if POSEIDON_USE_RUST
+    const auto packed = PackRecoilQueue(_queue);
+    return prs_recoil_get_rot_x(packed.data(), packed.size(), time);
+#else
     Matrix4 mat = MIdentity;
     ApplyRecoil(time, mat);
     return atan2(mat.Direction().Y(), mat.Direction().Z());
+#endif
 }
 
 void RecoilFunction::GetFFEdge(int index, float& time, float& amplitude) const
 {
+#if POSEIDON_USE_RUST
+    const auto packed = PackRecoilQueue(_queue);
+    prs_recoil_get_ff_edge(packed.data(), packed.size(), index, &time, &amplitude);
+#else
     if (index >= _queue.Size())
     {
         if (_queue.Size() > 0)
@@ -83,10 +123,19 @@ void RecoilFunction::GetFFEdge(int index, float& time, float& amplitude) const
     const RecoilItem& item = _queue[index];
     time = item._time;
     amplitude = atan2(item._mat.Direction().Y(), item._mat.Direction().Z());
+#endif
 }
 
 bool RecoilFunction::GetFFRamp(int index, RecoilFFRamp& ramp) const
 {
+#if POSEIDON_USE_RUST
+    const auto packed = PackRecoilQueue(_queue);
+    PrsRecoilFFRamp out{};
+    const bool ok = prs_recoil_get_ff_ramp(packed.data(), packed.size(), index, &out);
+    static_assert(sizeof(RecoilFFRamp) == sizeof(PrsRecoilFFRamp), "RecoilFFRamp size mismatch");
+    std::memcpy(&ramp, &out, sizeof(RecoilFFRamp));
+    return ok;
+#else
     if (index >= _queue.Size())
     {
         ramp._begAmplitude = 0;
@@ -106,10 +155,19 @@ bool RecoilFunction::GetFFRamp(int index, RecoilFFRamp& ramp) const
     GetFFEdge(index + 1, ramp._duration, ramp._endAmplitude);
     ramp._duration -= ramp._startTime;
     return true;
+#endif
 }
 
 void RecoilFunction::ApplyRecoil(float time, Matrix4& mat, float factor) const
 {
+#if POSEIDON_USE_RUST
+    const auto packed = PackRecoilQueue(_queue);
+    PrsMat4 matC{};
+    static_assert(sizeof(Matrix4) == sizeof(PrsMat4), "Matrix4 size mismatch");
+    std::memcpy(&matC, &mat, sizeof(PrsMat4));
+    prs_recoil_apply(packed.data(), packed.size(), time, &matC, factor);
+    std::memcpy(&mat, &matC, sizeof(Matrix4));
+#else
     if (_queue.Size() <= 1)
     {
         return;
@@ -145,16 +203,22 @@ void RecoilFunction::ApplyRecoil(float time, Matrix4& mat, float factor) const
     {
         mat.SetMultiply(res, mat);
     }
+#endif
 }
 
 bool RecoilFunction::GetTerminated(float time) const
 {
+#if POSEIDON_USE_RUST
+    const auto packed = PackRecoilQueue(_queue);
+    return prs_recoil_get_terminated(packed.data(), packed.size(), time);
+#else
     if (_queue.Size() <= 1)
     {
         return true;
     }
     const RecoilItem& item = _queue[_queue.Size() - 1];
     return item._time <= time;
+#endif
 }
 
 } // namespace Poseidon

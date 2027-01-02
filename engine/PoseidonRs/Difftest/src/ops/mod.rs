@@ -34,6 +34,7 @@ mod stringtable;
 mod terrain_occlusion;
 mod voice_net;
 mod wave;
+mod weapons_leaf;
 mod wrp;
 
 pub struct Op {
@@ -104,6 +105,7 @@ const FORMATS: &[Op] = &[
     script::LOAD,
     random::RANDOM,
     terrain_occlusion::TERRAIN_OCCLUSION,
+    weapons_leaf::WEAPONS_LEAF,
     addon_fs::ADDON_FS,
 ];
 
