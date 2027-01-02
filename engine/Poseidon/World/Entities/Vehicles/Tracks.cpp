@@ -15,6 +15,9 @@
 #include <Poseidon/Foundation/Containers/BoolArray.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
 
 void RegisterVBShape(LODShapeWithShadow* shape);
 
@@ -136,6 +139,15 @@ void TrackStep::Change(int level, Vector3Par lastLeft, Vector3Par lastRight, flo
 
 void TrackStep::Simulate(float deltaT, SimulationImportance prec)
 {
+#if POSEIDON_USE_RUST
+    PrsStepTrackAlphaResult res =
+        prs_step_track_alpha(_alpha, IS_SHADOW_VEHICLE, deltaT, ENGINE_CONFIG.invTrackTimeToLive);
+    _alpha = res.alpha;
+    if (res.should_delete)
+    {
+        _delete = true;
+    }
+#else
     if (!IS_SHADOW_VEHICLE)
     {
         _alpha = 0;
@@ -147,11 +159,15 @@ void TrackStep::Simulate(float deltaT, SimulationImportance prec)
         _alpha = 0;
         _delete = true;
     }
+#endif
     UpdateAlpha();
 }
 
 void TrackStep::UpdateAlpha()
 {
+#if POSEIDON_USE_RUST
+    int alpha = prs_track_alpha_to_byte(_alpha);
+#else
     int alpha = toIntFloor(_alpha * 255);
     if (alpha < 0)
     {
@@ -161,6 +177,7 @@ void TrackStep::UpdateAlpha()
     {
         alpha = 255;
     }
+#endif
     SetConstantColor(PackedColorRGB(PackedColor(0xffffff), alpha));
 }
 

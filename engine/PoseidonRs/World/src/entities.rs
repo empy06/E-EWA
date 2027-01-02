@@ -303,6 +303,39 @@ pub fn tank_brake_lights_on(last_pilot_brake_ms: i32, time_ms: i32) -> bool {
     last_pilot_brake_ms > threshold_ms
 }
 
+/// Matches `TrackStep::Simulate` alpha decay and deletion check in
+/// `engine/Poseidon/World/Entities/Vehicles/Tracks.cpp`.
+///
+/// Exact C++ promotion: `if (_alpha <= 0.05)` compares `f64::from(alpha)` against the `double`
+/// literal `0.05_f64` (so `0.05_f32` is strictly greater than `0.05_f64` and is NOT deleted).
+#[inline]
+pub fn step_track_alpha(
+    mut alpha: f32,
+    is_shadow_vehicle: bool,
+    delta_t: f32,
+    inv_ttl: f32,
+) -> (f32, bool) {
+    if !is_shadow_vehicle {
+        alpha = 0.0_f32;
+    }
+    alpha -= delta_t * inv_ttl;
+    if f64::from(alpha) <= 0.05_f64 {
+        (0.0_f32, true)
+    } else {
+        (alpha, false)
+    }
+}
+
+/// Matches `TrackStep::UpdateAlpha` byte conversion in
+/// `engine/Poseidon/World/Entities/Vehicles/Tracks.cpp`.
+///
+/// Uses `toIntFloor(_alpha * 255)` (`toInt(x - 0.5f)` with round-to-nearest ties-to-even)
+/// clamped to `[0, 255]`. NaN maps to `0`.
+#[inline]
+pub fn track_alpha_to_byte(alpha: f32) -> u8 {
+    crate::terrain::to_int_floor(alpha * 255.0_f32).clamp(0, 255) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +471,46 @@ mod tests {
         assert!(!tank_brake_lights_on(0, 1000));
         // Wrapping subtraction matches C++ Time::operator-.
         assert!(!tank_brake_lights_on(i32::MIN, i32::MIN));
+    }
+
+    #[test]
+    fn track_alpha_step_and_byte() {
+        // Normal decay staying above 0.05.
+        let (a, del) = step_track_alpha(1.0, true, 0.2, 1.0);
+        assert_eq!(a.to_bits(), 0.8_f32.to_bits());
+        assert!(!del);
+
+        // Exact f32 literal 0.05_f32 is > 0.05_f64 in double precision, so NOT deleted!
+        let (a_eq, del_eq) = step_track_alpha(0.05_f32, true, 0.0, 1.0);
+        assert_eq!(a_eq.to_bits(), 0.05_f32.to_bits());
+        assert!(!del_eq);
+
+        // Just below 0.05_f64 is deleted and zeroed.
+        let below = 0.04999999_f32;
+        assert_eq!(step_track_alpha(below, true, 0.0, 1.0), (0.0, true));
+
+        // Non-shadow vehicle resets alpha to 0 before decay, triggering deletion.
+        assert_eq!(step_track_alpha(1.0, false, 0.0, 1.0), (0.0, true));
+        // Unless negative delta_t * inv_ttl raises it back above 0.05.
+        let (a_rev, del_rev) = step_track_alpha(1.0, false, -0.5, 1.0);
+        assert_eq!(a_rev.to_bits(), 0.5_f32.to_bits());
+        assert!(!del_rev);
+
+        // NaN fails `<= 0.05`, stays NaN and not deleted.
+        let (a_nan, del_nan) = step_track_alpha(f32::NAN, true, 0.1, 1.0);
+        assert!(a_nan.is_nan());
+        assert!(!del_nan);
+
+        // track_alpha_to_byte matches toIntFloor(alpha * 255) clamped to [0, 255].
+        assert_eq!(track_alpha_to_byte(0.0), 0);
+        assert_eq!(track_alpha_to_byte(-1.0), 0);
+        assert_eq!(track_alpha_to_byte(f32::NEG_INFINITY), 0);
+        assert_eq!(track_alpha_to_byte(f32::NAN), 0);
+        // toIntFloor(255.0) = toInt(254.5) = 254 (round-to-nearest, ties-to-even).
+        assert_eq!(track_alpha_to_byte(1.0), 254);
+        assert_eq!(track_alpha_to_byte(2.0), 255);
+        assert_eq!(track_alpha_to_byte(f32::INFINITY), 255);
+        // 0.5 * 255 = 127.5; toInt(127.5 - 0.5) = toInt(127.0) = 127.
+        assert_eq!(track_alpha_to_byte(0.5), 127);
     }
 }

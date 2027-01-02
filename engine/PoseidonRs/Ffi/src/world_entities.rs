@@ -226,3 +226,28 @@ pub extern "C" fn prs_tank_exhaust_size(mass: f32) -> f32 {
 pub extern "C" fn prs_tank_brake_lights_on(last_pilot_brake_ms: i32, time_ms: i32) -> bool {
     entities::tank_brake_lights_on(last_pilot_brake_ms, time_ms)
 }
+
+/// Result of [`prs_step_track_alpha`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrsStepTrackAlphaResult {
+    pub alpha: f32,
+    pub should_delete: bool,
+}
+
+#[no_mangle]
+pub extern "C" fn prs_step_track_alpha(
+    alpha: f32,
+    is_shadow_vehicle: bool,
+    delta_t: f32,
+    inv_ttl: f32,
+) -> PrsStepTrackAlphaResult {
+    let (next_alpha, should_delete) =
+        entities::step_track_alpha(alpha, is_shadow_vehicle, delta_t, inv_ttl);
+    PrsStepTrackAlphaResult { alpha: next_alpha, should_delete }
+}
+
+#[no_mangle]
+pub extern "C" fn prs_track_alpha_to_byte(alpha: f32) -> u8 {
+    entities::track_alpha_to_byte(alpha)
+}

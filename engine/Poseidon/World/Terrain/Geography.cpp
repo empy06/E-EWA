@@ -517,7 +517,11 @@ void Landscape::ReplaceObjects(RString name)
 
 static int CmpMountains(const Vector3* v0, const Vector3* v1)
 {
+#if POSEIDON_USE_RUST
+    return prs_cmp_mountains(v0->Y(), v1->Y());
+#else
     return sign(v1->Y() - v0->Y());
+#endif
 }
 
 void Landscape::InitMountains()
@@ -678,6 +682,9 @@ void Landscape::InitDynSounds(const ParamEntry& entry)
 
 inline int AvoidSteepChange(int val, int x, bool& someChange)
 {
+#if POSEIDON_USE_RUST
+    return prs_avoid_steep_change(val, x, &someChange);
+#else
     // never increase abs of val
     if (abs(x) > abs(val))
     {
@@ -698,6 +705,7 @@ inline int AvoidSteepChange(int val, int x, bool& someChange)
         someChange = true;
     }
     return x + dif;
+#endif
 }
 
 void Landscape::InitRandomization()

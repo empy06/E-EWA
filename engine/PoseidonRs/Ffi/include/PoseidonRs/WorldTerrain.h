@@ -36,6 +36,10 @@ extern "C"
     int32_t prs_calculate_gradient(float gradient);
     float prs_max_gradient(float grad_x, float grad_z);
     uint8_t prs_sensor_set_visibility(float vis);
+    int32_t prs_avoid_steep_change(int32_t val, int32_t x, bool* some_change);
+    int32_t prs_cmp_mountains(float v0_y, float v1_y);
+    float prs_sensor_unimportance(float visible_size, float from_x, float from_y, float from_z, float to_x, float to_y,
+                                  float to_z);
 
     /* Landscape bump & cell height interpolation (engine/PoseidonRs/World/src/terrain.rs). */
     typedef struct PrsSurfaceYResult

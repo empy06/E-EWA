@@ -198,6 +198,12 @@ float SensorList::Unimportance(EntityAI* from, EntityAI* to, float& defValue)
         }
     }
     // calculate max. allowed dirty
+#if POSEIDON_USE_RUST
+    const Vector3& fromPos = from->Position();
+    const Vector3& toPos = to->Position();
+    return prs_sensor_unimportance(to->VisibleSize(), fromPos.X(), fromPos.Y(), fromPos.Z(), toPos.X(), toPos.Y(),
+                                   toPos.Z());
+#else
     float unimportance = to->VisibleSize();
     saturateMax(unimportance, 2);
     float dist2 = from->Position().Distance2(to->Position());
@@ -210,6 +216,7 @@ float SensorList::Unimportance(EntityAI* from, EntityAI* to, float& defValue)
         }
     }
     return unimportance;
+#endif
 }
 
 SensorList::SensorList() : _lastUpdateRow(0), _lastUpdateCol(0) {}

@@ -849,6 +849,66 @@ pub fn sensor_set_visibility(vis: f32) -> u8 {
     i_vis.clamp(0, 255) as u8
 }
 
+/// Matches `AvoidSteepChange` in `engine/Poseidon/World/Terrain/Geography.cpp`.
+///
+/// Uses `wrapping_abs`/`wrapping_sub`/`wrapping_add` to avoid debug-mode panics on `i32::MIN`
+/// or extreme differences.
+#[inline]
+pub fn avoid_steep_change(val: i32, x: i32, some_change: &mut bool) -> i32 {
+    if x.wrapping_abs() > val.wrapping_abs() {
+        return val;
+    }
+    const MAX_DIF: i32 = 2;
+    let mut dif = val.wrapping_sub(x);
+    if dif > MAX_DIF {
+        dif = MAX_DIF;
+    } else if dif < -MAX_DIF {
+        dif = -MAX_DIF;
+    }
+    if dif != 0 {
+        *some_change = true;
+    }
+    x.wrapping_add(dif)
+}
+
+/// Matches `CmpMountains` in `engine/Poseidon/World/Terrain/Geography.cpp` using
+/// `Foundation::sign(float)`.
+#[inline]
+pub fn cmp_mountains(v0_y: f32, v1_y: f32) -> i32 {
+    let diff = v1_y - v0_y;
+    if diff > 0.0_f32 {
+        1
+    } else if diff < 0.0_f32 {
+        -1
+    } else {
+        0
+    }
+}
+
+/// Matches the distance-scaled unimportance tail of `SensorList::Unimportance` in
+/// `engine/Poseidon/World/Terrain/Visibility.cpp`.
+///
+/// Exact C++ semantics:
+/// - `saturateMax(unimportance, 2)` leaves `NaN` untouched (`if a < 2.0 { a = 2.0 }`).
+/// - `dist2 = from_pos.distance2(to_pos)` in `f32` without FMA.
+/// - Doubles `unimportance` when `dist2 > 40000.0` (`Square(200)`), and doubles again when
+///   `dist2 > 360000.0` (`Square(600)`).
+#[inline]
+pub fn sensor_unimportance(visible_size: f32, from_pos: Vector3, to_pos: Vector3) -> f32 {
+    let mut unimportance = visible_size;
+    if unimportance < 2.0_f32 {
+        unimportance = 2.0_f32;
+    }
+    let dist2 = from_pos.distance2(to_pos);
+    if dist2 > 200.0_f32 * 200.0_f32 {
+        unimportance *= 2.0_f32;
+        if dist2 > 600.0_f32 * 600.0_f32 {
+            unimportance *= 2.0_f32;
+        }
+    }
+    unimportance
+}
+
 /// Result of [`surface_y_cell`], matching `Landscape::SurfaceY` height and partial derivatives.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1579,5 +1639,88 @@ mod tests {
         assert_eq!(heur.to_bits(), ((f64::from(cost) * 0.5_f64) as f32).to_bits());
         // Symmetry.
         assert_eq!(road_cost(a, b).to_bits(), road_cost(b, a).to_bits());
+    }
+
+    #[test]
+    fn avoid_steep_change_edges() {
+        let mut ch = false;
+        // abs(x) > abs(val) returns val unchanged without setting some_change.
+        assert_eq!(avoid_steep_change(3, 5, &mut ch), 3);
+        assert!(!ch);
+        assert_eq!(avoid_steep_change(-3, -4, &mut ch), -3);
+        assert!(!ch);
+
+        // Equal values: dif == 0, some_change stays false.
+        assert_eq!(avoid_steep_change(5, 5, &mut ch), 5);
+        assert!(!ch);
+
+        // Within maxDif = 2.
+        assert_eq!(avoid_steep_change(4, 2, &mut ch), 4);
+        assert!(ch);
+        ch = false;
+        assert_eq!(avoid_steep_change(-4, -2, &mut ch), -4);
+        assert!(ch);
+
+        // Clamped to +2 / -2.
+        ch = false;
+        assert_eq!(avoid_steep_change(10, 2, &mut ch), 4);
+        assert!(ch);
+        ch = false;
+        assert_eq!(avoid_steep_change(-10, -2, &mut ch), -4);
+        assert!(ch);
+
+        // Zero target, non-zero x (abs(x) > 0).
+        ch = false;
+        assert_eq!(avoid_steep_change(0, 1, &mut ch), 0);
+        assert!(!ch);
+
+        // i32::MIN wraparound does not panic.
+        ch = false;
+        let _ = avoid_steep_change(i32::MIN, i32::MIN, &mut ch);
+        assert!(!ch);
+        // i32::MAX - i32::MIN wraps to -1, and i32::MIN + (-1) wraps to i32::MAX.
+        let r = avoid_steep_change(i32::MAX, i32::MIN, &mut ch);
+        assert_eq!(r, i32::MAX);
+        assert!(ch);
+    }
+
+    #[test]
+    fn cmp_mountains_edges() {
+        assert_eq!(cmp_mountains(0.0, 0.0), 0);
+        assert_eq!(cmp_mountains(10.0, 10.0), 0);
+        assert_eq!(cmp_mountains(10.0, 20.0), 1);
+        assert_eq!(cmp_mountains(20.0, 10.0), -1);
+        assert_eq!(cmp_mountains(-5.0, -2.0), 1);
+        assert_eq!(cmp_mountains(-2.0, -5.0), -1);
+        assert_eq!(cmp_mountains(f32::NAN, 1.0), 0);
+        assert_eq!(cmp_mountains(1.0, f32::NAN), 0);
+        assert_eq!(cmp_mountains(f32::INFINITY, f32::INFINITY), 0);
+        assert_eq!(cmp_mountains(f32::NEG_INFINITY, f32::INFINITY), 1);
+        assert_eq!(cmp_mountains(f32::INFINITY, f32::NEG_INFINITY), -1);
+    }
+
+    #[test]
+    fn sensor_unimportance_edges() {
+        let z = Vector3::ZERO;
+        // Clamped below 2.0.
+        assert_eq!(sensor_unimportance(0.0, z, z), 2.0);
+        assert_eq!(sensor_unimportance(-5.0, z, z), 2.0);
+        assert_eq!(sensor_unimportance(2.0, z, z), 2.0);
+        assert_eq!(sensor_unimportance(3.5, z, z), 3.5);
+
+        // Exact boundary at 200 (not > 40000).
+        assert_eq!(sensor_unimportance(3.0, z, Vector3::new(200.0, 0.0, 0.0)), 3.0);
+        // Just over 200: doubled once.
+        assert_eq!(sensor_unimportance(3.0, z, Vector3::new(200.01, 0.0, 0.0)), 6.0);
+
+        // Exact boundary at 600 (only > 40000, not > 360000).
+        assert_eq!(sensor_unimportance(3.0, z, Vector3::new(600.0, 0.0, 0.0)), 6.0);
+        // Just over 600: doubled twice (x4).
+        assert_eq!(sensor_unimportance(3.0, z, Vector3::new(600.01, 0.0, 0.0)), 12.0);
+
+        // NaN visible_size stays NaN (saturateMax does not replace NaN).
+        assert!(sensor_unimportance(f32::NAN, z, z).is_nan());
+        // Infinity distance doubles twice.
+        assert_eq!(sensor_unimportance(1.0, z, Vector3::new(f32::INFINITY, 0.0, 0.0)), 8.0);
     }
 }

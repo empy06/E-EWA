@@ -44,6 +44,15 @@ extern "C"
     float prs_tank_exhaust_size(float mass);
     bool prs_tank_brake_lights_on(int32_t last_pilot_brake_ms, int32_t time_ms);
 
+    typedef struct PrsStepTrackAlphaResult
+    {
+        float alpha;
+        bool should_delete;
+    } PrsStepTrackAlphaResult;
+
+    PrsStepTrackAlphaResult prs_step_track_alpha(float alpha, bool is_shadow_vehicle, float delta_t, float inv_ttl);
+    uint8_t prs_track_alpha_to_byte(float alpha);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

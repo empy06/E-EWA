@@ -611,3 +611,39 @@ pub extern "C" fn prs_road_cost(fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz:
 pub extern "C" fn prs_road_heur(fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32) -> f32 {
     terrain::road_heur(Vector3::new(fx, fy, fz), Vector3::new(tx, ty, tz))
 }
+
+/// # Safety
+/// If non-null, `some_change` must be a valid writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn prs_avoid_steep_change(val: i32, x: i32, some_change: *mut bool) -> i32 {
+    if some_change.is_null() {
+        let mut dummy = false;
+        return terrain::avoid_steep_change(val, x, &mut dummy);
+    }
+    // SAFETY: caller promises `some_change` is valid and writable.
+    let flag = unsafe { &mut *some_change };
+    terrain::avoid_steep_change(val, x, flag)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_cmp_mountains(v0_y: f32, v1_y: f32) -> i32 {
+    terrain::cmp_mountains(v0_y, v1_y)
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn prs_sensor_unimportance(
+    visible_size: f32,
+    from_x: f32,
+    from_y: f32,
+    from_z: f32,
+    to_x: f32,
+    to_y: f32,
+    to_z: f32,
+) -> f32 {
+    terrain::sensor_unimportance(
+        visible_size,
+        Vector3::new(from_x, from_y, from_z),
+        Vector3::new(to_x, to_y, to_z),
+    )
+}
