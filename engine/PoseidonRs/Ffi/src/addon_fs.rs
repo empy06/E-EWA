@@ -91,18 +91,19 @@ pub unsafe extern "C" fn prs_addon_registry_find(
 ) -> bool {
     // SAFETY: promised by the caller.
     let name = unsafe { bytes(name, name_len) };
-    with_registry(|reg| match reg.find(name) {
-        Some(info) => {
+    // Clone out before invoking the callback so a re-entrant caller cannot deadlock on the mutex.
+    let found =
+        with_registry(|reg| reg.find(name).map(|i| (i.name().to_vec(), i.prefix().to_vec())));
+    match found {
+        Some((n, p)) => {
             if let Some(cb) = on_found {
-                let n = info.name();
-                let p = info.prefix();
                 // SAFETY: promised by the caller; slices stay valid for the duration of this call.
                 unsafe { cb(context, n.as_ptr(), n.len(), p.as_ptr(), p.len()) };
             }
             true
         }
         None => false,
-    })
+    }
 }
 
 /// `AddonSystem::ClearRegistry()`.

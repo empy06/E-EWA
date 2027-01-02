@@ -111,20 +111,29 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
         b.push(5);
         push_bytes(&mut b, b"missing.pbo");
 
-        // AddonRegistry case-insensitive & duplicate overwrite & clear.
+        // AddonRegistry case-sensitive coexistence, exact duplicate overwrite, and clear.
         b.push(6);
         push_bytes(&mut b, b"CA_Wheeled");
         push_bytes(&mut b, b"ca\\wheeled\\");
         b.push(7);
         push_bytes(&mut b, b"ca_wheeled");
+        b.push(7);
+        push_bytes(&mut b, b"CA_Wheeled");
         b.push(6);
         push_bytes(&mut b, b"ca_wheeled");
-        push_bytes(&mut b, b"ca\\wheeled_v2\\");
+        push_bytes(&mut b, b"ca\\wheeled_lower\\");
         b.push(7);
-        push_bytes(&mut b, b"CA_WHEELED");
-        b.push(8);
+        push_bytes(&mut b, b"CA_Wheeled");
         b.push(7);
         push_bytes(&mut b, b"ca_wheeled");
+        b.push(6);
+        push_bytes(&mut b, b"CA_Wheeled");
+        push_bytes(&mut b, b"ca\\wheeled_v2\\");
+        b.push(7);
+        push_bytes(&mut b, b"CA_Wheeled");
+        b.push(8);
+        b.push(7);
+        push_bytes(&mut b, b"CA_Wheeled");
 
         out.push(b);
     }

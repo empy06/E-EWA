@@ -22,18 +22,6 @@ std::string UntilNul(const std::string& s)
     return n == std::string::npos ? s : s.substr(0, n);
 }
 
-std::string ToLowerAscii(const std::string& s)
-{
-    std::string out = UntilNul(s);
-    for (char& c : out)
-    {
-        unsigned char u = static_cast<unsigned char>(c);
-        if (u >= 'A' && u <= 'Z')
-            c = static_cast<char>(u + ('a' - 'A'));
-    }
-    return out;
-}
-
 class Cursor
 {
   public:
@@ -87,9 +75,8 @@ struct OracleAddonInfo
 {
     std::string name;
     std::string prefix;
-    std::string keyLower;
 
-    const char* GetKey() const { return keyLower.c_str(); }
+    const char* GetKey() const { return name.c_str(); }
 };
 
 struct OracleCacheEntry
@@ -270,7 +257,6 @@ ORACLE_OP(addon_fs)
                 OracleAddonInfo info;
                 info.name = UntilNul(name);
                 info.prefix = UntilNul(prefix);
-                info.keyLower = ToLowerAscii(name);
                 addons.Add(info);
                 out.Int(key + ".reg_len", addons.NItems());
                 break;
@@ -280,8 +266,8 @@ ORACLE_OP(addon_fs)
                 std::string name;
                 if (!cur.ReadBytes(name))
                     return;
-                std::string keyLower = ToLowerAscii(name);
-                const OracleAddonInfo& info = addons[keyLower.c_str()];
+                std::string needle = UntilNul(name);
+                const OracleAddonInfo& info = addons[needle.c_str()];
                 if (addons.IsNull(info))
                 {
                     out.Int(key + ".found", 0);
