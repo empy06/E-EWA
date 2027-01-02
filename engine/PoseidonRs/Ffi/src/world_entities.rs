@@ -1,0 +1,218 @@
+//! C interface to `poseidon_world::entities`.
+
+use poseidon_core::math::{Matrix3, Matrix4};
+use poseidon_world::entities::{self, ManLipInfoItem};
+
+/// # Safety
+/// `gear_wanted` and `gear_change_time_ms` must be valid writable pointers.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gearbox_change_gear_up(
+    gear_wanted: *mut i32,
+    gear_change_time_ms: *mut i32,
+    glob_time_ms: i32,
+    gear: i32,
+    time: f32,
+) {
+    if gear_wanted.is_null() || gear_change_time_ms.is_null() {
+        return;
+    }
+    // SAFETY: caller promises both pointers are valid and writable.
+    let (wanted, ch_time) = unsafe { (&mut *gear_wanted, &mut *gear_change_time_ms) };
+    entities::change_gear_up(wanted, ch_time, glob_time_ms, gear, time);
+}
+
+/// # Safety
+/// `gear_wanted` and `gear_change_time_ms` must be valid writable pointers.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gearbox_change_gear_down(
+    gear_wanted: *mut i32,
+    gear_change_time_ms: *mut i32,
+    glob_time_ms: i32,
+    gear: i32,
+    time: f32,
+) {
+    if gear_wanted.is_null() || gear_change_time_ms.is_null() {
+        return;
+    }
+    // SAFETY: caller promises both pointers are valid and writable.
+    let (wanted, ch_time) = unsafe { (&mut *gear_wanted, &mut *gear_change_time_ms) };
+    entities::change_gear_down(wanted, ch_time, glob_time_ms, gear, time);
+}
+
+/// # Safety
+/// `gears` must be readable for `gear_count` elements when `gear_count > 0`;
+/// `gear`, `gear_wanted`, and `gear_change_time_ms` must be valid writable pointers.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gearbox_change(
+    gears: *const f32,
+    gear_count: i32,
+    gear: *mut i32,
+    gear_wanted: *mut i32,
+    gear_change_time_ms: *mut i32,
+    glob_time_ms: i32,
+    speed_size: f32,
+) -> bool {
+    if gear_count <= 0
+        || gears.is_null()
+        || gear.is_null()
+        || gear_wanted.is_null()
+        || gear_change_time_ms.is_null()
+    {
+        return false;
+    }
+    // SAFETY: caller promises `gears` holds `gear_count` readable elements.
+    let gears_slice = unsafe { std::slice::from_raw_parts(gears, gear_count as usize) };
+    // SAFETY: caller promises output pointers are valid and writable.
+    let (g, wanted, ch_time) =
+        unsafe { (&mut *gear, &mut *gear_wanted, &mut *gear_change_time_ms) };
+    entities::change(gears_slice, g, wanted, ch_time, glob_time_ms, speed_size)
+}
+
+/// Returns `1` (shifted), `0` (unchanged), or `-1` (no neutral gear found).
+///
+/// # Safety
+/// `gears` must be readable for `gear_count` elements when `gear_count > 0`;
+/// `gear` must be a valid writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gearbox_neutral(
+    gears: *const f32,
+    gear_count: i32,
+    gear: *mut i32,
+) -> i32 {
+    if gear_count <= 0 || gears.is_null() || gear.is_null() {
+        return 0;
+    }
+    // SAFETY: caller promises `gears` holds `gear_count` readable elements.
+    let gears_slice = unsafe { std::slice::from_raw_parts(gears, gear_count as usize) };
+    // SAFETY: caller promises `gear` is valid and writable.
+    let g = unsafe { &mut *gear };
+    entities::neutral(gears_slice, g) as i32
+}
+
+/// Returns `1` (shifted), `0` (unchanged), or `-1` (no reverse gear found).
+///
+/// # Safety
+/// `gears` must be readable for `gear_count` elements when `gear_count > 0`;
+/// `gear` must be a valid writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gearbox_reverse(
+    gears: *const f32,
+    gear_count: i32,
+    gear: *mut i32,
+) -> i32 {
+    if gear_count <= 0 || gears.is_null() || gear.is_null() {
+        return 0;
+    }
+    // SAFETY: caller promises `gears` holds `gear_count` readable elements.
+    let gears_slice = unsafe { std::slice::from_raw_parts(gears, gear_count as usize) };
+    // SAFETY: caller promises `gear` is valid and writable.
+    let g = unsafe { &mut *gear };
+    entities::reverse(gears_slice, g) as i32
+}
+
+/// Returns `1` (shifted), `0` (unchanged), or `-1` (no forward gear found).
+///
+/// # Safety
+/// `gears` must be readable for `gear_count` elements when `gear_count > 0`;
+/// `gear` must be a valid writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn prs_gearbox_forward(
+    gears: *const f32,
+    gear_count: i32,
+    gear: *mut i32,
+) -> i32 {
+    if gear_count <= 0 || gears.is_null() || gear.is_null() {
+        return 0;
+    }
+    // SAFETY: caller promises `gears` holds `gear_count` readable elements.
+    let gears_slice = unsafe { std::slice::from_raw_parts(gears, gear_count as usize) };
+    // SAFETY: caller promises `gear` is valid and writable.
+    let g = unsafe { &mut *gear };
+    entities::forward(gears_slice, g) as i32
+}
+
+/// # Safety
+/// `items` must be readable for `item_count` elements when `item_count > 0`;
+/// `current` and `phase` must be valid writable pointers.
+#[no_mangle]
+pub unsafe extern "C" fn prs_lip_get_phase_int(
+    items: *const ManLipInfoItem,
+    item_count: i32,
+    current: *mut i32,
+    freq: f32,
+    start_ms: i32,
+    now_ms: i32,
+    phase: *mut i32,
+) -> bool {
+    if current.is_null() || phase.is_null() || item_count < 0 {
+        return false;
+    }
+    let slice = if item_count == 0 || items.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `items` holds `item_count` readable elements.
+        unsafe { std::slice::from_raw_parts(items, item_count as usize) }
+    };
+    // SAFETY: caller promises `current` and `phase` are valid and writable.
+    let (cur, ph) = unsafe { (&mut *current, &mut *phase) };
+    entities::lip_get_phase_int(slice, cur, freq, start_ms, now_ms, ph)
+}
+
+/// # Safety
+/// `items` must be readable for `item_count` elements when `item_count > 0`;
+/// `current` must be a valid writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn prs_lip_get_phase_float(
+    items: *const ManLipInfoItem,
+    item_count: i32,
+    current: *mut i32,
+    freq: f32,
+    start_ms: i32,
+    now_ms: i32,
+    frame: f32,
+    inv_frame: f32,
+) -> f32 {
+    if current.is_null() || item_count < 0 {
+        return -1.0_f32;
+    }
+    let slice = if item_count == 0 || items.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `items` holds `item_count` readable elements.
+        unsafe { std::slice::from_raw_parts(items, item_count as usize) }
+    };
+    // SAFETY: caller promises `current` is valid and writable.
+    let cur = unsafe { &mut *current };
+    entities::lip_get_phase_float(slice, cur, freq, start_ms, now_ms, frame, inv_frame)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_should_transfer_network_tank_turret_state(
+    sending: bool,
+    local_crew_controls_turret: bool,
+) -> bool {
+    entities::should_transfer_network_tank_turret_state(sending, local_crew_controls_turret)
+}
+
+/// # Safety
+/// `new_body_frame`, `main_turret_transform`, and `out` must be valid, properly aligned pointers.
+#[no_mangle]
+pub unsafe extern "C" fn prs_build_commander_tank_turret_stabilization_frame(
+    commander_turret_on_main_turret: bool,
+    new_body_frame: *const Matrix3,
+    main_turret_transform: *const Matrix4,
+    out: *mut Matrix3,
+) {
+    if new_body_frame.is_null() || main_turret_transform.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises all pointers are valid and properly aligned.
+    let (body, turret) = unsafe { (&*new_body_frame, &*main_turret_transform) };
+    let res = entities::build_commander_tank_turret_stabilization_frame(
+        commander_turret_on_main_turret,
+        body,
+        turret,
+    );
+    // SAFETY: caller promises `out` is valid and writable.
+    unsafe { out.write(res) };
+}

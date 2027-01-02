@@ -4,6 +4,7 @@
 //! See `engine/PoseidonRs/STEP5.md`.
 
 pub mod detection;
+pub mod entities;
 pub mod scene;
 pub mod sim;
 pub mod terrain;

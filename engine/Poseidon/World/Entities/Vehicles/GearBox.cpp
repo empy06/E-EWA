@@ -5,6 +5,9 @@
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
 
 namespace Poseidon
 {
@@ -19,6 +22,11 @@ void GearBox::SetGears(const AutoArray<float>& gears)
 
 void GearBox::ChangeGearUp(int gear, float time)
 {
+#if POSEIDON_USE_RUST
+    int32_t chTimeMs = _gearChangeTime.toInt();
+    prs_gearbox_change_gear_up(&_gearWanted, &chTimeMs, Glob.time.toInt(), gear, time);
+    _gearChangeTime = Time(chTimeMs);
+#else
     Time chTime = Glob.time + time;
     if (_gearWanted >= gear)
     {
@@ -30,9 +38,15 @@ void GearBox::ChangeGearUp(int gear, float time)
     }
     _gearWanted = gear;
     _gearChangeTime = chTime;
+#endif
 }
 void GearBox::ChangeGearDown(int gear, float time)
 {
+#if POSEIDON_USE_RUST
+    int32_t chTimeMs = _gearChangeTime.toInt();
+    prs_gearbox_change_gear_down(&_gearWanted, &chTimeMs, Glob.time.toInt(), gear, time);
+    _gearChangeTime = Time(chTimeMs);
+#else
     Time chTime = Glob.time + time;
     if (_gearWanted <= gear)
     {
@@ -44,10 +58,18 @@ void GearBox::ChangeGearDown(int gear, float time)
     }
     _gearWanted = gear;
     _gearChangeTime = chTime;
+#endif
 }
 
 bool GearBox::Change(float speedSize)
 {
+#if POSEIDON_USE_RUST
+    int32_t chTimeMs = _gearChangeTime.toInt();
+    const bool changed =
+        prs_gearbox_change(_gears.Data(), _gears.Size(), &_gear, &_gearWanted, &chTimeMs, Glob.time.toInt(), speedSize);
+    _gearChangeTime = Time(chTimeMs);
+    return changed;
+#else
     int selGear = _gear;
     if (selGear < 1)
     {
@@ -87,10 +109,20 @@ bool GearBox::Change(float speedSize)
         }
     }
     return false;
+#endif
 }
 
 bool GearBox::Neutral()
 {
+#if POSEIDON_USE_RUST
+    const int32_t res = prs_gearbox_neutral(_gears.Data(), _gears.Size(), &_gear);
+    if (res < 0)
+    {
+        Fail("No neutral");
+        return false;
+    }
+    return res > 0;
+#else
     if (fabs(_gears[_gear]) < 1e-3)
     {
         return false;
@@ -106,10 +138,20 @@ bool GearBox::Neutral()
     }
     Fail("No neutral");
     return false;
+#endif
 }
 
 bool GearBox::Reverse()
 {
+#if POSEIDON_USE_RUST
+    const int32_t res = prs_gearbox_reverse(_gears.Data(), _gears.Size(), &_gear);
+    if (res < 0)
+    {
+        Fail("No reverse");
+        return false;
+    }
+    return res > 0;
+#else
     if (_gears[_gear] < 0)
     {
         return false;
@@ -125,10 +167,20 @@ bool GearBox::Reverse()
     }
     Fail("No reverse");
     return false;
+#endif
 }
 
 bool GearBox::Forward()
 {
+#if POSEIDON_USE_RUST
+    const int32_t res = prs_gearbox_forward(_gears.Data(), _gears.Size(), &_gear);
+    if (res < 0)
+    {
+        Fail("No forward");
+        return false;
+    }
+    return res > 0;
+#else
     if (_gears[_gear] > 0)
     {
         return false;
@@ -148,6 +200,7 @@ bool GearBox::Forward()
     }
     Fail("No forward");
     return false;
+#endif
 }
 
 } // namespace Poseidon
