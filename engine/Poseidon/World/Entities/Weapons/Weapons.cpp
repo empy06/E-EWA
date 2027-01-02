@@ -15,6 +15,9 @@
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Memory/FastAlloc.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldWeapons.h>
+#endif
 
 using namespace Poseidon;
 void RandomSound::Load(const ParamEntry& entry, const char* name)
@@ -43,6 +46,29 @@ const SoundPars& RandomSound::SelectSound(float probab) const
         static const SoundPars nil = {};
         return nil;
     }
+#if POSEIDON_USE_RUST
+    const int n = _pars.Size();
+    float stackProbs[16];
+    AutoArray<float> heapProbs;
+    float* probs = stackProbs;
+    if (n > static_cast<int>(sizeof(stackProbs) / sizeof(stackProbs[0])))
+    {
+        heapProbs.Realloc(n);
+        heapProbs.Resize(n);
+        probs = heapProbs.Data();
+    }
+    for (int i = 0; i < n; i++)
+    {
+        probs[i] = _pars[i]._probability;
+    }
+    const int idx = prs_select_random_sound_index(probs, static_cast<size_t>(n), probab);
+    if (idx < 0 || idx >= n)
+    {
+        static const SoundPars nil = {};
+        return nil;
+    }
+    return _pars[idx];
+#else
     int i;
     for (i = 0; i < _pars.Size() - 1; i++)
     {
@@ -53,6 +79,7 @@ const SoundPars& RandomSound::SelectSound(float probab) const
         }
     }
     return _pars[i];
+#endif
 }
 
 void AmmoType::InitShape()

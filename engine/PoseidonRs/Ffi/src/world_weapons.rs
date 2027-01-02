@@ -190,3 +190,22 @@ pub extern "C" fn prs_calc_indirect_avg_damage(
 pub extern "C" fn prs_damage_regions_repair(total_damage: f32, amount: f32) -> f32 {
     weapons::damage_regions_repair(total_damage, amount)
 }
+
+/// Select a random sound index matching `RandomSound::SelectSound(float)`.
+///
+/// # Safety
+/// If `count > 0`, `probs` must point to at least `count` readable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_select_random_sound_index(
+    probs: *const f32,
+    count: usize,
+    probab: f32,
+) -> i32 {
+    let slice = if count == 0 || probs.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `probs` holds `count` readable elements.
+        unsafe { std::slice::from_raw_parts(probs, count) }
+    };
+    weapons::select_random_sound_index(slice, probab)
+}

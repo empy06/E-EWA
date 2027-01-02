@@ -3,6 +3,8 @@
 //! Ported from `engine/Poseidon/World/Terrain/Occlusion.{hpp,cpp}` with matching `f32` operation
 //! order, 16.16 fixed-point arithmetic (`Fixed`), and signed `i8` column-major Z-buffer layout.
 
+use poseidon_core::math::Vector3;
+
 /// Maximum number of vertices in an [`OcclusionPoly`] (matches `Poseidon::MaxPoly`).
 pub const MAX_POLY: usize = 192;
 
@@ -1145,6 +1147,57 @@ pub fn interpolate_height_derivatives(
     }
 }
 
+/// Compute the centroid of road link connection positions, matching `RoadLink::GetCenter`
+/// in `engine/Poseidon/World/Terrain/Roads.cpp`.
+///
+/// Exact C++ evaluation order: sums into `Vector3::ZERO`, computes `1.0 / n` in `f64`, converts
+/// to `f32`, and multiplies `center *= inv`. Returns `Vector3::ZERO` for empty slices to avoid
+/// `0.0 * inf = NaN`.
+#[inline]
+pub fn road_link_center(positions: &[Vector3]) -> Vector3 {
+    if positions.is_empty() {
+        return Vector3::ZERO;
+    }
+    let mut center = Vector3::ZERO;
+    for &p in positions {
+        center += p;
+    }
+    let inv = (1.0_f64 / positions.len() as f64) as f32;
+    center * inv
+}
+
+/// Compute the minimum squared XZ distance from `pos` to any connection position, matching
+/// `RoadLink::NearestConnectionDist2` in `engine/Poseidon/World/Terrain/Roads.cpp`.
+///
+/// Starts at `1e10_f32` and returns `1e10_f32` when `positions` is empty or all connections are
+/// farther than `1e10_f32` squared.
+#[inline]
+pub fn road_link_nearest_connection_dist2(positions: &[Vector3], pos: Vector3) -> f32 {
+    let mut dist2_min = 1e10_f32;
+    for &p in positions {
+        let dist2 = (p - pos).square_size_xz();
+        if dist2 < dist2_min {
+            dist2_min = dist2;
+        }
+    }
+    dist2_min
+}
+
+/// Road pathfinding step cost, matching `RoadCost` in `engine/Poseidon/World/Terrain/Roads.cpp`.
+#[inline]
+pub fn road_cost(from: Vector3, to: Vector3) -> f32 {
+    (to - from).size()
+}
+
+/// Road pathfinding heuristic, matching `RoadHeur` in `engine/Poseidon/World/Terrain/Roads.cpp`.
+///
+/// Exact C++ promotion: `(to - from).Size()` is `f32`, multiplied by `double` literal `0.5`,
+/// then converted back to `f32`.
+#[inline]
+pub fn road_heur(from: Vector3, to: Vector3) -> f32 {
+    (f64::from((to - from).size()) * 0.5_f64) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1474,5 +1527,57 @@ mod tests {
             interpolate_height_derivatives(0.5, 0.5, 0.0, 4.0, 8.0, 100.0, 0.25),
             HeightDerivatives { dx: 1.0, dz: 2.0 }
         );
+    }
+
+    #[test]
+    fn road_link_center_edges() {
+        assert_eq!(road_link_center(&[]), Vector3::ZERO);
+
+        let single = [Vector3::new(-3.5, 2.0, 7.25)];
+        assert_eq!(road_link_center(&single), single[0]);
+
+        let pair = [Vector3::new(1.0, 2.0, 3.0), Vector3::new(5.0, -2.0, 9.0)];
+        assert_eq!(road_link_center(&pair), Vector3::new(3.0, 0.0, 6.0));
+
+        let triple =
+            [Vector3::new(1.0, 0.0, 0.0), Vector3::new(2.0, 0.0, 0.0), Vector3::new(3.0, 0.0, 0.0)];
+        let inv3 = (1.0_f64 / 3.0_f64) as f32;
+        assert_eq!(road_link_center(&triple).x.to_bits(), (6.0_f32 * inv3).to_bits());
+    }
+
+    #[test]
+    fn road_link_nearest_connection_dist2_edges() {
+        assert_eq!(road_link_nearest_connection_dist2(&[], Vector3::ZERO), 1e10_f32);
+
+        // Y difference is ignored (XZ distance only).
+        let conns = [
+            Vector3::new(10.0, 999.0, 0.0),
+            Vector3::new(3.0, -50.0, 4.0),
+            Vector3::new(-100.0, 0.0, -100.0),
+        ];
+        assert_eq!(road_link_nearest_connection_dist2(&conns, Vector3::ZERO), 25.0);
+
+        // Farther than 1e10 sentinel keeps the sentinel.
+        let far = [Vector3::new(1e6, 0.0, 0.0)];
+        assert_eq!(road_link_nearest_connection_dist2(&far, Vector3::ZERO), 1e10_f32);
+
+        // Exact zero distance.
+        assert_eq!(road_link_nearest_connection_dist2(&conns, Vector3::new(3.0, 123.0, 4.0)), 0.0);
+    }
+
+    #[test]
+    fn road_cost_and_heur_edges() {
+        let z = Vector3::ZERO;
+        assert_eq!(road_cost(z, z), 0.0);
+        assert_eq!(road_heur(z, z), 0.0);
+
+        let a = Vector3::new(-1.0, 2.0, -3.0);
+        let b = Vector3::new(2.0, 6.0, -3.0);
+        let cost = road_cost(a, b);
+        let heur = road_heur(a, b);
+        assert!((cost - 5.0).abs() < 1e-4);
+        assert_eq!(heur.to_bits(), ((f64::from(cost) * 0.5_f64) as f32).to_bits());
+        // Symmetry.
+        assert_eq!(road_cost(a, b).to_bits(), road_cost(b, a).to_bits());
     }
 }

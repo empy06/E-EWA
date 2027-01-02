@@ -48,6 +48,8 @@ extern "C"
 
     float prs_damage_regions_repair(float total_damage, float amount);
 
+    int32_t prs_select_random_sound_index(const float* probs, size_t count, float probab);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

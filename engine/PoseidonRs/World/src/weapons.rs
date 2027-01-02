@@ -251,6 +251,26 @@ pub fn damage_regions_repair(total_damage: f32, amount: f32) -> f32 {
     saturate(total_damage - amount, 0.0_f32, 1.0_f32)
 }
 
+/// Select a sound index from probabilities, matching `RandomSound::SelectSound(float)` in
+/// `engine/Poseidon/World/Entities/Weapons/Weapons.cpp`.
+///
+/// Returns `-1` when `probs` is empty; otherwise iterates `i` in `0..n-1`, subtracting `probs[i]`
+/// from `probab` and returning `i` as soon as `probab <= 0.0`. If no earlier index triggers,
+/// returns `n - 1`.
+pub fn select_random_sound_index(probs: &[f32], mut probab: f32) -> i32 {
+    if probs.is_empty() {
+        return -1;
+    }
+    let last = probs.len() - 1;
+    for (i, &p) in probs[..last].iter().enumerate() {
+        probab -= p;
+        if probab <= 0.0_f32 {
+            return i as i32;
+        }
+    }
+    last as i32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +358,23 @@ mod tests {
         assert_eq!(damage_regions_repair(0.5, 0.2), 0.3);
         assert_eq!(damage_regions_repair(0.2, 0.5), 0.0);
         assert_eq!(damage_regions_repair(0.5, -1.0), 1.0);
+    }
+
+    #[test]
+    fn select_random_sound_edges() {
+        assert_eq!(select_random_sound_index(&[], 0.0), -1);
+        assert_eq!(select_random_sound_index(&[0.5], 0.99), 0);
+        assert_eq!(select_random_sound_index(&[0.5], -1.0), 0);
+
+        let probs = [0.25_f32, 0.5_f32, 0.25_f32];
+        assert_eq!(select_random_sound_index(&probs, -0.1), 0);
+        assert_eq!(select_random_sound_index(&probs, 0.0), 0);
+        assert_eq!(select_random_sound_index(&probs, 0.25), 0);
+        assert_eq!(select_random_sound_index(&probs, 0.26), 1);
+        assert_eq!(select_random_sound_index(&probs, 0.75), 1);
+        assert_eq!(select_random_sound_index(&probs, 0.76), 2);
+        assert_eq!(select_random_sound_index(&probs, 5.0), 2);
+        // NaN fails `<= 0.0` comparisons and falls through to the last element.
+        assert_eq!(select_random_sound_index(&probs, f32::NAN), 2);
     }
 }

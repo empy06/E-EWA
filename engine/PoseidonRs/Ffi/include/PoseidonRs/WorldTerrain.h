@@ -86,6 +86,13 @@ extern "C"
     PrsHeightDerivatives prs_interpolate_height_derivatives(float x_in, float z_in, float y00, float y01, float y10,
                                                             float y11, float inv_terrain_grid);
 
+    /* Road link & pathfinding leaf math (engine/PoseidonRs/World/src/terrain.rs). */
+    PrsLodVec3 prs_road_link_center(const float* positions, size_t count);
+    float prs_road_link_nearest_connection_dist2(const float* positions, size_t count, float pos_x, float pos_y,
+                                                 float pos_z);
+    float prs_road_cost(float fx, float fy, float fz, float tx, float ty, float tz);
+    float prs_road_heur(float fx, float fy, float fz, float tx, float ty, float tz);
+
 #ifdef __cplusplus
 }
 #endif

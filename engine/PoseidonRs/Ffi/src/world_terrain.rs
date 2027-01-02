@@ -1,5 +1,6 @@
 //! C interface to `poseidon_world::terrain` (`OcclusionPoly` and `Occlusion` buffer math).
 
+use poseidon_core::math::Vector3;
 use poseidon_world::terrain::{self, OcclusionPoly, MAX_POLY};
 
 /// Build an [`OcclusionPoly`] from flat `(x, y, z)` vertex array.
@@ -554,4 +555,59 @@ pub extern "C" fn prs_interpolate_height_derivatives(
     inv_terrain_grid: f32,
 ) -> terrain::HeightDerivatives {
     terrain::interpolate_height_derivatives(x_in, z_in, y00, y01, y10, y11, inv_terrain_grid)
+}
+
+/// Convert flat `(x, y, z)` float triples into a `Vec<Vector3>`.
+///
+/// # Safety
+/// If `count > 0`, `positions` must point to at least `count * 3` readable `f32` elements.
+unsafe fn road_positions_from_raw(positions: *const f32, count: usize) -> Vec<Vector3> {
+    if count == 0 || positions.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: promised by the caller.
+    let raw = unsafe { std::slice::from_raw_parts(positions, count * 3) };
+    raw.chunks_exact(3).map(|c| Vector3::new(c[0], c[1], c[2])).collect()
+}
+
+/// Compute `RoadLink::GetCenter()` over `count` flat `(x, y, z)` positions.
+///
+/// # Safety
+/// If `count > 0`, `positions` must point to at least `count * 3` readable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_road_link_center(
+    positions: *const f32,
+    count: usize,
+) -> terrain::LodVec3 {
+    // SAFETY: promised by the caller.
+    let pts = unsafe { road_positions_from_raw(positions, count) };
+    let c = terrain::road_link_center(&pts);
+    terrain::LodVec3 { x: c.x, y: c.y, z: c.z }
+}
+
+/// Compute `RoadLink::NearestConnectionDist2(pos)` over `count` flat `(x, y, z)` positions.
+///
+/// # Safety
+/// If `count > 0`, `positions` must point to at least `count * 3` readable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_road_link_nearest_connection_dist2(
+    positions: *const f32,
+    count: usize,
+    pos_x: f32,
+    pos_y: f32,
+    pos_z: f32,
+) -> f32 {
+    // SAFETY: promised by the caller.
+    let pts = unsafe { road_positions_from_raw(positions, count) };
+    terrain::road_link_nearest_connection_dist2(&pts, Vector3::new(pos_x, pos_y, pos_z))
+}
+
+#[no_mangle]
+pub extern "C" fn prs_road_cost(fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32) -> f32 {
+    terrain::road_cost(Vector3::new(fx, fy, fz), Vector3::new(tx, ty, tz))
+}
+
+#[no_mangle]
+pub extern "C" fn prs_road_heur(fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32) -> f32 {
+    terrain::road_heur(Vector3::new(fx, fy, fz), Vector3::new(tx, ty, tz))
 }

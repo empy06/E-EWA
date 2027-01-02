@@ -9,6 +9,9 @@
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Memory/MemAlloc.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldTerrain.h>
+#endif
 
 namespace Poseidon
 {
@@ -191,6 +194,18 @@ void RoadNet::Scan(Landscape* land)
 
 Vector3 RoadLink::GetCenter() const
 {
+#if POSEIDON_USE_RUST
+    const int n = (_nCon > 0 && _nCon <= NCon) ? _nCon : (_nCon > NCon ? NCon : 0);
+    float rawPos[NCon * 3];
+    for (int i = 0; i < n; i++)
+    {
+        rawPos[i * 3 + 0] = _pos[i].X();
+        rawPos[i * 3 + 1] = _pos[i].Y();
+        rawPos[i * 3 + 2] = _pos[i].Z();
+    }
+    const PrsLodVec3 c = prs_road_link_center(rawPos, static_cast<size_t>(n));
+    return Vector3(c.x, c.y, c.z);
+#else
     Vector3 center = VZero;
     for (int i = 0; i < _nCon; i++)
     {
@@ -199,10 +214,22 @@ Vector3 RoadLink::GetCenter() const
     center *= 1.0 / _nCon;
 
     return center;
+#endif
 }
 
 float RoadLink::NearestConnectionDist2(Vector3Val pos) const
 {
+#if POSEIDON_USE_RUST
+    const int n = (_nCon > 0 && _nCon <= NCon) ? _nCon : (_nCon > NCon ? NCon : 0);
+    float rawPos[NCon * 3];
+    for (int i = 0; i < n; i++)
+    {
+        rawPos[i * 3 + 0] = _pos[i].X();
+        rawPos[i * 3 + 1] = _pos[i].Y();
+        rawPos[i * 3 + 2] = _pos[i].Z();
+    }
+    return prs_road_link_nearest_connection_dist2(rawPos, static_cast<size_t>(n), pos.X(), pos.Y(), pos.Z());
+#else
     float dist2Min = 1e10;
     for (int i = 0; i < _nCon; i++)
     {
@@ -213,6 +240,7 @@ float RoadLink::NearestConnectionDist2(Vector3Val pos) const
         }
     }
     return dist2Min;
+#endif
 }
 
 // copy and add connection
@@ -509,12 +537,20 @@ RoadNode* RoadNodeContainer::Find(RoadLink* link) const
 
 inline float RoadCost(Vector3Par from, Vector3Par to)
 {
+#if POSEIDON_USE_RUST
+    return prs_road_cost(from.X(), from.Y(), from.Z(), to.X(), to.Y(), to.Z());
+#else
     return (to - from).Size();
+#endif
 }
 
 inline float RoadHeur(Vector3Par from, Vector3Par to)
 {
+#if POSEIDON_USE_RUST
+    return prs_road_heur(from.X(), from.Y(), from.Z(), to.X(), to.Y(), to.Z());
+#else
     return (to - from).Size() * 0.5;
+#endif
 }
 #define MAX_ITER 100
 #define COST_NO_ROAD 10.0f
