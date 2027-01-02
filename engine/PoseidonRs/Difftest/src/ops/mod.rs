@@ -28,6 +28,7 @@ mod rules;
 mod script;
 mod script_gen;
 mod service;
+mod sim_leaf;
 mod stringtable;
 mod voice_net;
 mod wave;
@@ -111,6 +112,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         render::OPS,
         rules::OPS,
         service::OPS,
+        sim_leaf::OPS,
         voice_net::OPS,
     ]
     .into_iter()

@@ -7,6 +7,11 @@
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldSim.h>
+#include <cstring>
+#endif
+
 using namespace Poseidon;
 bool EnableVisualEffects(Vector3Par effPos, SimulationImportance prec);
 
@@ -45,6 +50,14 @@ void ClothObject::Init(const ParamEntry& config,
 
 void ClothObject::InitPos(Matrix4Val pos, Vector3Val vel)
 {
+#if POSEIDON_USE_RUST
+    PrsMat4 posC;
+    PrsVec3 velC;
+    std::memcpy(&posC, &pos, sizeof(posC));
+    std::memcpy(&velC, &vel, sizeof(velC));
+    prs_cloth_init_pos(reinterpret_cast<PrsClothKnot*>(&_knots[0]), _knots.W(), _knots.H(), _xMin, _yMin, _xSize,
+                       _ySize, &posC, &velC);
+#else
     // set initial positions
     float xGrid = _xSize / (_knots.W() - 1);
     float yGrid = _ySize / (_knots.H() - 1);
@@ -60,6 +73,7 @@ void ClothObject::InitPos(Matrix4Val pos, Vector3Val vel)
             knot._norm = norm;
         }
     }
+#endif
 }
 
 #define G_CONST 9.8066f
@@ -74,6 +88,19 @@ void ClothObject::Simulate(Matrix4Val pos,      // world space position of fixed
         return;
     }
 
+#if POSEIDON_USE_RUST
+    PrsClothParams paramsC{_xMin, _yMin, _xSize, _ySize, _maxStep, _stretchCoef, _fricCoef, _windCoef, _gravCoef};
+    PrsMat4 posC;
+    PrsVec3 velC;
+    PrsVec3 windC;
+    PrsVec3 inertiaC;
+    std::memcpy(&posC, &pos, sizeof(posC));
+    std::memcpy(&velC, &velocity, sizeof(velC));
+    std::memcpy(&windC, &wind, sizeof(windC));
+    std::memcpy(&inertiaC, &inertia, sizeof(inertiaC));
+    prs_cloth_simulate(reinterpret_cast<PrsClothKnot*>(&_knots[0]), _knots.W(), _knots.H(), &paramsC, &posC, &velC,
+                       time, &windC, &inertiaC);
+#else
     // create acceleration array
     int nKnots = _knots.W() * _knots.H();
     AUTO_STATIC_ARRAY(Vector3, accel, 64 * 64);
@@ -270,38 +297,70 @@ void ClothObject::Simulate(Matrix4Val pos,      // world space position of fixed
             }
         }
     }
+#endif
 }
 
 void ClothObject::SetKnot(float x, float y, Vector3Par pos, Vector3Par vel, Vector3Par norm)
 {
+#if POSEIDON_USE_RUST
+    PrsVec3 posC;
+    PrsVec3 velC;
+    PrsVec3 normC;
+    std::memcpy(&posC, &pos, sizeof(posC));
+    std::memcpy(&velC, &vel, sizeof(velC));
+    std::memcpy(&normC, &norm, sizeof(normC));
+    prs_cloth_set_knot(reinterpret_cast<PrsClothKnot*>(&_knots[0]), _knots.W(), _knots.H(), x, y, &posC, &velC,
+                       &normC);
+#else
     ClothKnot& knot = _knots.Set((int)x, (int)y);
     knot._pos = pos;
     knot._vel = vel;
+#endif
 }
 
 bool ClothObject::IsConstraint(int x, int y)
 {
+#if POSEIDON_USE_RUST
+    return prs_cloth_is_constraint(x, y);
+#else
     return x == 0;
+#endif
 }
 
 Vector3Val ClothObject::GetPosition(float x, float y) const
 {
+#if POSEIDON_USE_RUST
+    thread_local Vector3 out;
+    PrsVec3 outC{};
+    prs_cloth_get_position(reinterpret_cast<const PrsClothKnot*>(&_knots[0]), _knots.W(), _knots.H(), x, y, &outC);
+    std::memcpy(&out, &outC, sizeof(out));
+    return out;
+#else
     int xInt = toInt(x * (_knots.W() - 1));
     int yInt = toInt(y * (_knots.H() - 1));
     saturate(xInt, 0, _knots.W() - 1);
     saturate(yInt, 0, _knots.H() - 1);
     const ClothKnot& knot = _knots.Get(xInt, yInt);
     return knot._pos;
+#endif
 }
 
 Vector3Val ClothObject::GetNormal(float x, float y) const
 {
+#if POSEIDON_USE_RUST
+    thread_local Vector3 out;
+    PrsVec3 outC{};
+    prs_cloth_get_normal(reinterpret_cast<const PrsClothKnot*>(&_knots[0]), _knots.W(), _knots.H(), x, y, &outC);
+    std::memcpy(&out, &outC, sizeof(out));
+    return out;
+#else
     int xInt = toInt(x * (_knots.W() - 1));
     int yInt = toInt(y * (_knots.H() - 1));
     saturate(xInt, 0, _knots.W() - 1);
     saturate(yInt, 0, _knots.H());
     const ClothKnot& knot = _knots.Get(xInt, yInt);
     return knot._norm;
+#endif
 }
 
 } // namespace Poseidon

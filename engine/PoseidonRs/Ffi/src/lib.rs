@@ -27,6 +27,7 @@ mod rtm;
 mod stringtable;
 mod text;
 mod wave;
+mod world_sim;
 mod wrp;
 
 pub use fs::*;
