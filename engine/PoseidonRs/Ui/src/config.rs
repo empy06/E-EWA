@@ -5,6 +5,8 @@
 //! - `engine/Poseidon/UI/Settings/MouseConfig.cpp`
 //! - `engine/Poseidon/UI/Settings/GraphicsConfig.cpp`
 //! - `engine/Poseidon/UI/Settings/DisplayConfig.cpp`
+//! - `engine/Poseidon/UI/Settings/DisplayStartupOverrides.hpp`
+//! - `engine/Poseidon/UI/Settings/GameSettingsConfig.cpp`
 
 use crate::widgets::cpp_clamp;
 
@@ -609,6 +611,107 @@ pub fn normalize_display_refresh_and_aspect(
     (rr, ds, uw, changed)
 }
 
+// --- DisplayStartupOverrides ---
+
+/// Mirrors `DisplayStartupOverrides` (`DisplayStartupOverrides.hpp`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DisplayStartupOverrides {
+    pub window_mode: Option<i32>,
+    pub resolution_width: Option<i32>,
+    pub resolution_height: Option<i32>,
+}
+
+/// Mirrors `DisplayStartupOverrideRequest` (`DisplayStartupOverrides.hpp`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayStartupOverrideRequest {
+    pub window_flag_explicit: bool,
+    pub window_mode: Option<i32>,
+    pub resolution_width: Option<i32>,
+    pub resolution_height: Option<i32>,
+    pub default_window_width: i32,
+    pub default_window_height: i32,
+}
+
+impl Default for DisplayStartupOverrideRequest {
+    fn default() -> Self {
+        Self {
+            window_flag_explicit: false,
+            window_mode: None,
+            resolution_width: None,
+            resolution_height: None,
+            default_window_width: 800,
+            default_window_height: 600,
+        }
+    }
+}
+
+/// Mirrors `BuildDisplayStartupOverrides` (`DisplayStartupOverrides.hpp`).
+pub fn build_display_startup_overrides(
+    request: &DisplayStartupOverrideRequest,
+) -> DisplayStartupOverrides {
+    let mut overrides = DisplayStartupOverrides {
+        window_mode: request.window_mode,
+        resolution_width: request.resolution_width,
+        resolution_height: request.resolution_height,
+    };
+    if request.window_flag_explicit {
+        if overrides.resolution_width.is_none() {
+            overrides.resolution_width = Some(request.default_window_width);
+        }
+        if overrides.resolution_height.is_none() {
+            overrides.resolution_height = Some(request.default_window_height);
+        }
+    }
+    overrides
+}
+
+/// Mirrors `ApplyDisplayStartupOverrides` (`DisplayStartupOverrides.hpp`).
+pub fn apply_display_startup_overrides(
+    window_mode: &mut i32,
+    resolution_width: &mut i32,
+    resolution_height: &mut i32,
+    overrides: &DisplayStartupOverrides,
+) -> bool {
+    let mut changed = false;
+    if let Some(wm) = overrides.window_mode {
+        if *window_mode != wm {
+            *window_mode = wm;
+            changed = true;
+        }
+    }
+    if let Some(rw) = overrides.resolution_width {
+        if *resolution_width != rw {
+            *resolution_width = rw;
+            changed = true;
+        }
+    }
+    if let Some(rh) = overrides.resolution_height {
+        if *resolution_height != rh {
+            *resolution_height = rh;
+            changed = true;
+        }
+    }
+    changed
+}
+
+// --- GameSettingsConfig ---
+
+pub const K_DEFAULT_VIEW_DISTANCE: f32 = 900.0;
+pub const K_MIN_VIEW_DISTANCE: f32 = 100.0;
+pub const K_MAX_VIEW_DISTANCE: f32 = 5000.0;
+
+/// Mirrors `ClampPreferredViewDistance` (`GameSettingsConfig.cpp`).
+///
+/// Non-finite values (`NaN`, `+inf`, `-inf`) fall back to `900.0f`; finite
+/// values saturate to `[kMinViewDistance, kMaxViewDistance]`.
+#[inline]
+pub fn clamp_preferred_view_distance(distance: f32) -> f32 {
+    if !distance.is_finite() {
+        return K_DEFAULT_VIEW_DISTANCE;
+    }
+    distance.clamp(K_MIN_VIEW_DISTANCE, K_MAX_VIEW_DISTANCE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -907,5 +1010,69 @@ mod tests {
             normalize_display_refresh_and_aspect(-60, &[], DISPLAY_STYLE_MODERN, 1),
             (0, DISPLAY_STYLE_MODERN, 1, true)
         );
+    }
+
+    #[test]
+    fn display_startup_overrides_build_and_apply() {
+        let req_empty = DisplayStartupOverrideRequest::default();
+        let o_empty = build_display_startup_overrides(&req_empty);
+        assert_eq!(o_empty, DisplayStartupOverrides::default());
+
+        let req_explicit = DisplayStartupOverrideRequest {
+            window_flag_explicit: true,
+            window_mode: Some(DISPLAY_WINDOW_MODE_WINDOWED),
+            resolution_width: None,
+            resolution_height: None,
+            default_window_width: 1024,
+            default_window_height: 768,
+        };
+        let o_explicit = build_display_startup_overrides(&req_explicit);
+        assert_eq!(o_explicit.window_mode, Some(DISPLAY_WINDOW_MODE_WINDOWED));
+        assert_eq!(o_explicit.resolution_width, Some(1024));
+        assert_eq!(o_explicit.resolution_height, Some(768));
+
+        // Explicit width/height are preserved even when window_flag_explicit is true.
+        let req_partial = DisplayStartupOverrideRequest {
+            window_flag_explicit: true,
+            window_mode: None,
+            resolution_width: Some(1280),
+            resolution_height: None,
+            default_window_width: 800,
+            default_window_height: 600,
+        };
+        let o_partial = build_display_startup_overrides(&req_partial);
+        assert_eq!(o_partial.window_mode, None);
+        assert_eq!(o_partial.resolution_width, Some(1280));
+        assert_eq!(o_partial.resolution_height, Some(600));
+
+        // Apply: no-op when values already match.
+        let (mut wm, mut rw, mut rh) = (DISPLAY_WINDOW_MODE_WINDOWED, 1024, 768);
+        assert!(!apply_display_startup_overrides(&mut wm, &mut rw, &mut rh, &o_explicit));
+        assert_eq!((wm, rw, rh), (DISPLAY_WINDOW_MODE_WINDOWED, 1024, 768));
+
+        // Apply: updates only present differing fields.
+        let (mut wm, mut rw, mut rh) = (DISPLAY_WINDOW_MODE_FULLSCREEN, 1920, 600);
+        assert!(apply_display_startup_overrides(&mut wm, &mut rw, &mut rh, &o_partial));
+        assert_eq!((wm, rw, rh), (DISPLAY_WINDOW_MODE_FULLSCREEN, 1280, 600));
+
+        // Apply: empty overrides never mutate.
+        assert!(!apply_display_startup_overrides(&mut wm, &mut rw, &mut rh, &o_empty));
+        assert_eq!((wm, rw, rh), (DISPLAY_WINDOW_MODE_FULLSCREEN, 1280, 600));
+    }
+
+    #[test]
+    fn clamp_preferred_view_distance_edge_cases() {
+        assert_eq!(clamp_preferred_view_distance(f32::NAN), K_DEFAULT_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(f32::INFINITY), K_DEFAULT_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(f32::NEG_INFINITY), K_DEFAULT_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(0.0), K_MIN_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(-0.0), K_MIN_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(-500.0), K_MIN_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(99.9), K_MIN_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(100.0), 100.0);
+        assert_eq!(clamp_preferred_view_distance(1234.5), 1234.5);
+        assert_eq!(clamp_preferred_view_distance(5000.0), 5000.0);
+        assert_eq!(clamp_preferred_view_distance(5000.1), K_MAX_VIEW_DISTANCE);
+        assert_eq!(clamp_preferred_view_distance(100_000.0), K_MAX_VIEW_DISTANCE);
     }
 }

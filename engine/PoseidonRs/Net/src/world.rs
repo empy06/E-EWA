@@ -14,6 +14,9 @@
 //! - `NetTransportEnumResponse` (`engine/Poseidon/Network/NetTransportEnumResponse.cpp`)
 //! - `NetTransportPlayerHandshake` (`engine/Poseidon/Network/NetTransportPlayerHandshake.cpp`)
 //! - `NetTransportPlayerQueue` (`engine/Poseidon/Network/NetTransportPlayerQueue.cpp`)
+//! - `RateLimit::TokenBucket` (`engine/Poseidon/Network/RateLimit.hpp`)
+//! - `WireBounds` (`engine/Poseidon/Network/WireBounds.hpp`)
+//! - `NetTransportSessionCatalog` (`engine/Poseidon/Network/NetTransportSessionCatalog.cpp`)
 
 /// `NetworkFileTransferSegmentSize` (`NetworkFileTransfer.hpp`).
 pub const NETWORK_FILE_TRANSFER_SEGMENT_SIZE: i32 = 1024;
@@ -893,6 +896,191 @@ pub fn build_net_transport_delete_player_info(player: i32) -> i32 {
     player
 }
 
+// --- RateLimit::TokenBucket ---
+
+/// Mirrors `RateLimit::TokenBucket` (`RateLimit.hpp`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TokenBucket {
+    pub tokens: f64,
+    pub rate_per_sec: f64,
+    pub burst: f64,
+    pub last_ms: u32,
+    pub initialized: bool,
+}
+
+impl TokenBucket {
+    /// Mirrors `RateLimit::TokenBucket::configure`.
+    pub fn configure(&mut self, rate: f64, burst_cap: f64) {
+        self.rate_per_sec = rate;
+        self.burst = burst_cap;
+        self.tokens = burst_cap;
+        self.last_ms = 0;
+        self.initialized = false;
+    }
+
+    /// Mirrors `RateLimit::TokenBucket::tryConsume`.
+    pub fn try_consume(&mut self, now_ms: u32) -> bool {
+        if !self.initialized {
+            self.initialized = true;
+            self.last_ms = now_ms;
+            self.tokens = self.burst;
+        }
+        let elapsed_ms = now_ms.wrapping_sub(self.last_ms);
+        self.last_ms = now_ms;
+        self.tokens += (elapsed_ms as f64) / 1000.0_f64 * self.rate_per_sec;
+        if self.tokens > self.burst {
+            self.tokens = self.burst;
+        }
+        if self.tokens >= 1.0_f64 {
+            self.tokens -= 1.0_f64;
+            return true;
+        }
+        false
+    }
+}
+
+// --- WireBounds ---
+
+/// Mirrors `WireBounds::ValidCount`.
+#[inline]
+pub fn wire_valid_count(count: i32, cap: i32) -> bool {
+    count >= 0 && count <= cap
+}
+
+/// Mirrors `WireBounds::ValidLength`.
+#[inline]
+pub fn wire_valid_length(length: i32, cap: i32) -> bool {
+    length >= 0 && length <= cap
+}
+
+/// Mirrors `WireBounds::MulFitsInt`.
+#[inline]
+pub fn wire_mul_fits_int(count: i32, elem_size: i32) -> bool {
+    if count < 0 || elem_size <= 0 {
+        return false;
+    }
+    (count as i64) * (elem_size as i64) <= i32::MAX as i64
+}
+
+/// Mirrors `WireBounds::RangeInBounds`.
+#[inline]
+pub fn wire_range_in_bounds(offset: i32, span: i32, size: i32) -> bool {
+    if offset < 0 || span < 0 || size < 0 {
+        return false;
+    }
+    (offset as i64) + (span as i64) <= size as i64
+}
+
+/// Mirrors `WireBounds::TrailingElementCount`.
+#[inline]
+pub fn wire_trailing_element_count(payload_bytes: i32, header_bytes: i32, elem_bytes: i32) -> i32 {
+    if payload_bytes < header_bytes || elem_bytes <= 0 {
+        return 0;
+    }
+    payload_bytes.wrapping_sub(header_bytes) / elem_bytes
+}
+
+/// Mirrors `WireBounds::SerialWithinSpan`.
+#[inline]
+pub fn wire_serial_within_span(serial: u32, lo: u32, hi: u32, span: i64) -> bool {
+    let ahead = serial.wrapping_sub(hi) as i32 as i64;
+    let behind = lo.wrapping_sub(serial) as i32 as i64;
+    ahead <= span && behind <= span
+}
+
+/// Mirrors `WireBounds::DecodeCountFits`.
+#[inline]
+pub fn wire_decode_count_fits(count: i32, remaining_bytes: i32) -> bool {
+    count >= 0 && count <= remaining_bytes
+}
+
+/// Mirrors `WireBounds::SegmentInBounds`.
+#[inline]
+pub fn wire_segment_in_bounds(
+    tot_size: i32,
+    tot_segments: i32,
+    cur_segment: i32,
+    offset: i32,
+    data_size: i32,
+) -> bool {
+    if tot_size < 0 || tot_segments < 0 || cur_segment < 0 || offset < 0 || data_size < 0 {
+        return false;
+    }
+    if cur_segment >= tot_segments {
+        return false;
+    }
+    wire_range_in_bounds(offset, data_size, tot_size)
+}
+
+/// Mirrors `WireBounds::ValidIdentifier`.
+pub fn wire_valid_identifier(s: &[u8], max_len: i32) -> bool {
+    let bytes = c_bytes(s);
+    if bytes.is_empty() || max_len <= 0 {
+        return false;
+    }
+    let is_alpha = |c: u8| c.is_ascii_alphabetic() || c == b'_';
+    let is_alnum = |c: u8| is_alpha(c) || c.is_ascii_digit();
+    if !is_alpha(bytes[0]) {
+        return false;
+    }
+    if bytes.len() > max_len as usize {
+        return false;
+    }
+    bytes.iter().all(|&c| is_alnum(c))
+}
+
+// --- NetTransportSessionCatalog ---
+
+/// Mirrors `NetTransportSessionCatalog::FindByEndpoint`.
+pub fn session_catalog_find_by_endpoint(ips: &[u32], ports: &[u16], ip: u32, port: u16) -> i32 {
+    let n = ips.len().min(ports.len());
+    for i in 0..n {
+        if ips[i] == ip && ports[i] == port {
+            return i as i32;
+        }
+    }
+    -1
+}
+
+/// Mirrors `NetTransportSessionCatalog::HasRecentPortCandidate`.
+#[allow(clippy::too_many_arguments)]
+pub fn session_catalog_has_recent_port_candidate(
+    ips: &[u32],
+    ports: &[u16],
+    last_times: &[u32],
+    ip: u32,
+    port: u16,
+    port_interval: u16,
+    ports_to_try: i32,
+    now_seconds: u32,
+    min_retry_seconds: u32,
+) -> bool {
+    let n = ips.len().min(ports.len()).min(last_times.len());
+    let interval = port_interval as i32;
+    let upper = (port as i32).wrapping_add(ports_to_try.wrapping_mul(interval));
+    for i in 0..n {
+        let sp = ports[i] as i32;
+        if ips[i] == ip && ports[i] >= port && sp < upper && (sp - port as i32) % interval == 0 {
+            return now_seconds.wrapping_sub(last_times[i]) < min_retry_seconds;
+        }
+    }
+    false
+}
+
+/// Mirrors the expiration age predicate in `NetTransportSessionCatalog::RemoveExpired`.
+#[inline]
+pub fn session_catalog_is_expired(last_time: u32, now_seconds: u32, max_age_seconds: u32) -> bool {
+    now_seconds.wrapping_sub(last_time) > max_age_seconds
+}
+
+/// Mirrors the ping EMA update `(3 * old + ping + 2) >> 2` in
+/// `NetTransportSessionCatalog::UpsertFromResponse`.
+#[inline]
+pub fn session_catalog_update_ping_ema(old_ping: u32, new_ping: u32) -> u32 {
+    old_ping.wrapping_mul(3).wrapping_add(new_ping).wrapping_add(2) >> 2
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1498,5 +1686,193 @@ mod tests {
         assert!(!was_net_transport_create_player_name_truncated(b"Alice\0ignored", &out_name));
         assert!(was_net_transport_create_player_name_truncated(b"Alice2", &out_name));
         assert_eq!(build_net_transport_delete_player_info(17), 17);
+    }
+
+    #[test]
+    fn token_bucket_configure_consume_and_wraparound() {
+        let mut b = TokenBucket::default();
+        b.configure(2.0, 3.0);
+        assert!(!b.initialized);
+        assert_eq!(b.tokens, 3.0);
+
+        // First call initializes last_ms and consumes 1 token from burst.
+        assert!(b.try_consume(1000));
+        assert!(b.initialized);
+        assert_eq!(b.last_ms, 1000);
+        assert_eq!(b.tokens, 2.0);
+
+        assert!(b.try_consume(1000));
+        assert!(b.try_consume(1000));
+        assert!(!b.try_consume(1000));
+        assert_eq!(b.tokens, 0.0);
+
+        // 500ms at 2/sec = 1 token.
+        assert!(b.try_consume(1500));
+        assert!(!b.try_consume(1500));
+
+        // 32-bit timestamp wraparound across u32::MAX.
+        b.configure(1.0, 2.0);
+        assert!(b.try_consume(u32::MAX - 400));
+        assert!(b.try_consume(u32::MAX - 400));
+        assert!(!b.try_consume(u32::MAX - 400));
+        // 1000ms later (wrapping past 0 to 599).
+        assert!(b.try_consume(599));
+        assert!(!b.try_consume(599));
+
+        // Burst cap prevents over-accumulation.
+        assert!(b.try_consume(100_000));
+        assert_eq!(b.tokens, 1.0);
+
+        // Zero burst never allows consumption.
+        b.configure(10.0, 0.0);
+        assert!(!b.try_consume(1000));
+        assert!(!b.try_consume(5000));
+
+        // NaN rate poisons tokens and returns false.
+        b.configure(f64::NAN, 2.0);
+        assert!(!b.try_consume(1000));
+        assert!(b.tokens.is_nan());
+    }
+
+    #[test]
+    fn wire_bounds_predicates_and_edge_cases() {
+        assert!(wire_valid_count(0, 0));
+        assert!(wire_valid_count(5, 5));
+        assert!(!wire_valid_count(-1, 5));
+        assert!(!wire_valid_count(6, 5));
+        assert!(!wire_valid_count(0, -1));
+
+        assert!(wire_valid_length(0, 10));
+        assert!(wire_valid_length(10, 10));
+        assert!(!wire_valid_length(-1, 10));
+        assert!(!wire_valid_length(11, 10));
+
+        assert!(wire_mul_fits_int(0, 1));
+        assert!(wire_mul_fits_int(i32::MAX, 1));
+        assert!(!wire_mul_fits_int(i32::MAX, 2));
+        assert!(!wire_mul_fits_int(-1, 4));
+        assert!(!wire_mul_fits_int(4, 0));
+        assert!(!wire_mul_fits_int(4, -2));
+
+        assert!(wire_range_in_bounds(0, 0, 0));
+        assert!(wire_range_in_bounds(5, 5, 10));
+        assert!(!wire_range_in_bounds(5, 6, 10));
+        assert!(!wire_range_in_bounds(i32::MAX, 1, i32::MAX));
+        assert!(!wire_range_in_bounds(-1, 0, 10));
+        assert!(!wire_range_in_bounds(0, -1, 10));
+        assert!(!wire_range_in_bounds(0, 0, -1));
+
+        assert_eq!(wire_trailing_element_count(100, 12, 8), 11);
+        assert_eq!(wire_trailing_element_count(11, 12, 8), 0);
+        assert_eq!(wire_trailing_element_count(100, 12, 0), 0);
+        assert_eq!(wire_trailing_element_count(100, 12, -4), 0);
+
+        // SerialWithinSpan with wraparound across u32::MAX.
+        assert!(wire_serial_within_span(10, 5, 15, 0));
+        assert!(wire_serial_within_span(20, 5, 15, 5));
+        assert!(!wire_serial_within_span(21, 5, 15, 5));
+        assert!(wire_serial_within_span(0, 5, 15, 5));
+        assert!(!wire_serial_within_span(u32::MAX, 5, 15, 5));
+        assert!(wire_serial_within_span(2, u32::MAX - 3, 5, 0));
+        assert!(wire_serial_within_span(u32::MAX - 1, 2, 5, 4));
+        assert!(!wire_serial_within_span(u32::MAX - 1, 2, 5, 3));
+
+        assert!(wire_decode_count_fits(0, 0));
+        assert!(wire_decode_count_fits(4, 4));
+        assert!(!wire_decode_count_fits(-1, 4));
+        assert!(!wire_decode_count_fits(5, 4));
+
+        assert!(wire_segment_in_bounds(100, 4, 3, 75, 25));
+        assert!(!wire_segment_in_bounds(100, 4, 4, 75, 25));
+        assert!(!wire_segment_in_bounds(100, 4, -1, 0, 10));
+        assert!(!wire_segment_in_bounds(100, 4, 0, 80, 25));
+        assert!(!wire_segment_in_bounds(-1, 4, 0, 0, 0));
+        assert!(!wire_segment_in_bounds(100, 0, 0, 0, 0));
+
+        assert!(wire_valid_identifier(b"a", 1));
+        assert!(wire_valid_identifier(b"_foo_Bar123", 11));
+        assert!(wire_valid_identifier(b"abc\0!invalid", 3));
+        assert!(!wire_valid_identifier(b"", 10));
+        assert!(!wire_valid_identifier(b"\0abc", 10));
+        assert!(!wire_valid_identifier(b"abc", 0));
+        assert!(!wire_valid_identifier(b"abc", -1));
+        assert!(!wire_valid_identifier(b"1abc", 10));
+        assert!(!wire_valid_identifier(b"abcd", 3));
+        assert!(!wire_valid_identifier(b"ab-c", 10));
+    }
+
+    #[test]
+    fn session_catalog_helpers_and_edge_cases() {
+        let ips = [0x0102_0304_u32, 0x0506_0708, 0x0102_0304];
+        let ports = [2302_u16, 2302, 2314];
+        let last_times = [100_u32, 200, 195];
+
+        assert_eq!(session_catalog_find_by_endpoint(&ips, &ports, 0x0102_0304, 2302), 0);
+        assert_eq!(session_catalog_find_by_endpoint(&ips, &ports, 0x0102_0304, 2314), 2);
+        assert_eq!(session_catalog_find_by_endpoint(&ips, &ports, 0x0102_0304, 2315), -1);
+        assert_eq!(session_catalog_find_by_endpoint(&[], &[], 0, 0), -1);
+
+        // First matching entry wins even if it is stale (matches C++ early return).
+        assert!(!session_catalog_has_recent_port_candidate(
+            &ips,
+            &ports,
+            &last_times,
+            0x0102_0304,
+            2302,
+            12,
+            15,
+            200,
+            10,
+        ));
+        // Starting at 2314 matches index 2 (age = 5 < 10).
+        assert!(session_catalog_has_recent_port_candidate(
+            &ips,
+            &ports,
+            &last_times,
+            0x0102_0304,
+            2314,
+            12,
+            15,
+            200,
+            10,
+        ));
+        // Off-stride port does not match.
+        assert!(!session_catalog_has_recent_port_candidate(
+            &ips,
+            &ports,
+            &last_times,
+            0x0102_0304,
+            2303,
+            12,
+            15,
+            200,
+            10,
+        ));
+        // Zero interval never matches and does not divide by zero.
+        assert!(!session_catalog_has_recent_port_candidate(
+            &ips,
+            &ports,
+            &last_times,
+            0x0102_0304,
+            2302,
+            0,
+            15,
+            100,
+            10,
+        ));
+
+        // RemoveExpired age predicate with wraparound.
+        assert!(!session_catalog_is_expired(100, 110, 10));
+        assert!(session_catalog_is_expired(100, 111, 10));
+        assert!(!session_catalog_is_expired(u32::MAX - 4, 5, 10));
+        assert!(session_catalog_is_expired(u32::MAX - 4, 6, 10));
+
+        // Ping EMA: (3 * old + new + 2) >> 2.
+        assert_eq!(session_catalog_update_ping_ema(0, 0), 0);
+        assert_eq!(session_catalog_update_ping_ema(0, 2), 1);
+        assert_eq!(session_catalog_update_ping_ema(100, 100), 100);
+        assert_eq!(session_catalog_update_ping_ema(40, 80), 50);
+        assert_eq!(session_catalog_update_ping_ema(40, 41), 40);
+        assert_eq!(session_catalog_update_ping_ema(40, 42), 41);
     }
 }

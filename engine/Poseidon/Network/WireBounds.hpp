@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 
 // Decode-check primitives shared by the message handlers.
 //
@@ -19,14 +22,22 @@ namespace WireBounds
 // per-field sane cap. Use before Resize(n) / for-loops driven by a wire count.
 inline bool ValidCount(int count, int cap)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_valid_count(count, cap);
+#else
     return count >= 0 && count <= cap;
+#endif
 }
 
 // A wire-supplied byte length is acceptable. Same contract as ValidCount;
 // named separately so call sites read in their own units.
 inline bool ValidLength(int length, int cap)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_valid_length(length, cap);
+#else
     return length >= 0 && length <= cap;
+#endif
 }
 
 // count * elemSize fits in a non-negative int, so an out-of-range count cannot
@@ -34,22 +45,30 @@ inline bool ValidLength(int length, int cap)
 // non-negative (pair with ValidCount); elemSize is a sizeof.
 inline bool MulFitsInt(int count, int elemSize)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_mul_fits_int(count, elemSize);
+#else
     if (count < 0 || elemSize <= 0)
     {
         return false;
     }
     return static_cast<int64_t>(count) * static_cast<int64_t>(elemSize) <= static_cast<int64_t>(INT32_MAX);
+#endif
 }
 
 // A wire offset+span stays within a buffer: offset and span non-negative and
 // offset+span <= size. Guards memcpy(base+offset, …, span) against OOB writes.
 inline bool RangeInBounds(int offset, int span, int size)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_range_in_bounds(offset, span, size);
+#else
     if (offset < 0 || span < 0 || size < 0)
     {
         return false;
     }
     return static_cast<int64_t>(offset) + static_cast<int64_t>(span) <= static_cast<int64_t>(size);
+#endif
 }
 
 // Number of fixed-size trailing array elements that actually fit in a packet of
@@ -57,11 +76,15 @@ inline bool RangeInBounds(int offset, int span, int size)
 // to the elements really present, rather than to a wire-supplied count.
 inline int TrailingElementCount(int payloadBytes, int headerBytes, int elemBytes)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_trailing_element_count(payloadBytes, headerBytes, elemBytes);
+#else
     if (payloadBytes < headerBytes || elemBytes <= 0)
     {
         return 0;
     }
     return (payloadBytes - headerBytes) / elemBytes;
+#endif
 }
 
 // Whether a wrap-aware (unsigned32) `serial` lies within `span` of the window
@@ -70,9 +93,13 @@ inline int TrailingElementCount(int payloadBytes, int headerBytes, int elemBytes
 // Deltas are computed as signed 32-bit so serial wrap is handled correctly.
 inline bool SerialWithinSpan(uint32_t serial, uint32_t lo, uint32_t hi, int64_t span)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_serial_within_span(serial, lo, hi, span);
+#else
     const int64_t ahead = static_cast<int64_t>(static_cast<int32_t>(serial - hi));
     const int64_t behind = static_cast<int64_t>(static_cast<int32_t>(lo - serial));
     return ahead <= span && behind <= span;
+#endif
 }
 
 // A wire array element count is acceptable to decode: non-negative and no larger
@@ -82,7 +109,11 @@ inline bool SerialWithinSpan(uint32_t serial, uint32_t lo, uint32_t hi, int64_t 
 // This buffer bound subsumes any fixed element cap for UDP-sized packets.
 inline bool DecodeCountFits(int count, int remainingBytes)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_decode_count_fits(count, remainingBytes);
+#else
     return count >= 0 && count <= remainingBytes;
+#endif
 }
 
 // A file-transfer segment is geometrically valid against the declared totals:
@@ -91,6 +122,9 @@ inline bool DecodeCountFits(int count, int remainingBytes)
 // before it indexes or copies.
 inline bool SegmentInBounds(int totSize, int totSegments, int curSegment, int offset, int dataSize)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_segment_in_bounds(totSize, totSegments, curSegment, offset, dataSize);
+#else
     if (totSize < 0 || totSegments < 0 || curSegment < 0 || offset < 0 || dataSize < 0)
     {
         return false;
@@ -100,6 +134,7 @@ inline bool SegmentInBounds(int totSize, int totSegments, int curSegment, int of
         return false;
     }
     return RangeInBounds(offset, dataSize, totSize);
+#endif
 }
 
 // A wire-supplied name is a well-formed, length-bounded identifier: non-empty, at
@@ -109,6 +144,9 @@ inline bool SegmentInBounds(int totSize, int totSegments, int curSegment, int of
 // whether a legitimately-named mission variable is one a client may set.
 inline bool ValidIdentifier(const char* s, int maxLen)
 {
+#if POSEIDON_USE_RUST
+    return poseidon_net_world_wire_valid_identifier(s, maxLen);
+#else
     if (!s || s[0] == '\0' || maxLen <= 0)
     {
         return false;
@@ -131,6 +169,7 @@ inline bool ValidIdentifier(const char* s, int maxLen)
         }
     }
     return true;
+#endif
 }
 
 } // namespace WireBounds

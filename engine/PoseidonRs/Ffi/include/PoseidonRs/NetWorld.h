@@ -116,6 +116,41 @@ extern "C"
     bool poseidon_net_world_was_create_player_name_truncated(const char* request_name, const char* info_name);
     int32_t poseidon_net_world_build_delete_player_info(int32_t player);
 
+    typedef struct PoseidonNetTokenBucket
+    {
+        double tokens;
+        double rate_per_sec;
+        double burst;
+        uint32_t last_ms;
+        bool initialized;
+    } PoseidonNetTokenBucket;
+
+    void poseidon_net_world_token_bucket_configure(PoseidonNetTokenBucket* bucket, double rate, double burst_cap);
+    bool poseidon_net_world_token_bucket_try_consume(PoseidonNetTokenBucket* bucket, uint32_t now_ms);
+
+    bool poseidon_net_world_wire_valid_count(int32_t count, int32_t cap);
+    bool poseidon_net_world_wire_valid_length(int32_t length, int32_t cap);
+    bool poseidon_net_world_wire_mul_fits_int(int32_t count, int32_t elem_size);
+    bool poseidon_net_world_wire_range_in_bounds(int32_t offset, int32_t span, int32_t size);
+    int32_t poseidon_net_world_wire_trailing_element_count(int32_t payload_bytes, int32_t header_bytes,
+                                                           int32_t elem_bytes);
+    bool poseidon_net_world_wire_serial_within_span(uint32_t serial, uint32_t lo, uint32_t hi, int64_t span);
+    bool poseidon_net_world_wire_decode_count_fits(int32_t count, int32_t remaining_bytes);
+    bool poseidon_net_world_wire_segment_in_bounds(int32_t tot_size, int32_t tot_segments, int32_t cur_segment,
+                                                   int32_t offset, int32_t data_size);
+    bool poseidon_net_world_wire_valid_identifier(const char* s, int32_t max_len);
+
+    int32_t poseidon_net_world_session_catalog_find_by_endpoint(const uint32_t* ips, const uint16_t* ports,
+                                                                size_t count, uint32_t ip, uint16_t port);
+    bool poseidon_net_world_session_catalog_has_recent_port_candidate(const uint32_t* ips, const uint16_t* ports,
+                                                                      const uint32_t* last_times, size_t count,
+                                                                      uint32_t ip, uint16_t port,
+                                                                      uint16_t port_interval, int32_t ports_to_try,
+                                                                      uint32_t now_seconds, uint32_t min_retry_seconds);
+    bool poseidon_net_world_session_catalog_is_expired(uint32_t last_time, uint32_t now_seconds,
+                                                       uint32_t max_age_seconds);
+    uint32_t poseidon_net_world_session_catalog_update_ping_ema(uint32_t old_ping, uint32_t new_ping);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

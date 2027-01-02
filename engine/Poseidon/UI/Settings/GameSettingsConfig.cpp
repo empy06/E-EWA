@@ -23,6 +23,9 @@
 
 #include <cstdlib>
 #include <fstream>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -358,10 +361,14 @@ void SetRespectMissionViewDistance(bool enabled)
 
 float ClampPreferredViewDistance(float distance)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_game_settings_clamp_preferred_view_distance(distance);
+#else
     if (!std::isfinite(distance))
         return 900.0f;
     saturate(distance, GameSettingsConfig::kMinViewDistance, GameSettingsConfig::kMaxViewDistance);
     return distance;
+#endif
 }
 
 float ResolveEffectiveViewDistance(float preferredViewDistance, bool respectMissionViewDistance,

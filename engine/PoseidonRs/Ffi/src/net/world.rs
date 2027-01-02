@@ -3,7 +3,7 @@
 use std::ffi::{c_char, CStr};
 
 use poseidon_net::world::{
-    self, MinMaxAvg, NetTransportMessageAge, RemoteExecTargetSelector,
+    self, MinMaxAvg, NetTransportMessageAge, RemoteExecTargetSelector, TokenBucket,
     MAX_REMOTE_EXEC_TARGET_ARRAY_COUNT, MAX_REMOTE_EXEC_TARGET_ARRAY_DEPTH,
 };
 
@@ -969,4 +969,193 @@ pub unsafe extern "C" fn poseidon_net_world_was_create_player_name_truncated(
 #[no_mangle]
 pub extern "C" fn poseidon_net_world_build_delete_player_info(player: i32) -> i32 {
     world::build_net_transport_delete_player_info(player)
+}
+
+// --- RateLimit::TokenBucket ---
+
+/// # Safety
+/// `bucket` must be valid for write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_token_bucket_configure(
+    bucket: *mut TokenBucket,
+    rate: f64,
+    burst_cap: f64,
+) {
+    if bucket.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `bucket` is valid for write.
+    unsafe { (*bucket).configure(rate, burst_cap) };
+}
+
+/// # Safety
+/// `bucket` must be valid for read/write (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_token_bucket_try_consume(
+    bucket: *mut TokenBucket,
+    now_ms: u32,
+) -> bool {
+    if bucket.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `bucket` is valid for read/write.
+    unsafe { (*bucket).try_consume(now_ms) }
+}
+
+// --- WireBounds ---
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_valid_count(count: i32, cap: i32) -> bool {
+    world::wire_valid_count(count, cap)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_valid_length(length: i32, cap: i32) -> bool {
+    world::wire_valid_length(length, cap)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_mul_fits_int(count: i32, elem_size: i32) -> bool {
+    world::wire_mul_fits_int(count, elem_size)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_range_in_bounds(
+    offset: i32,
+    span: i32,
+    size: i32,
+) -> bool {
+    world::wire_range_in_bounds(offset, span, size)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_trailing_element_count(
+    payload_bytes: i32,
+    header_bytes: i32,
+    elem_bytes: i32,
+) -> i32 {
+    world::wire_trailing_element_count(payload_bytes, header_bytes, elem_bytes)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_serial_within_span(
+    serial: u32,
+    lo: u32,
+    hi: u32,
+    span: i64,
+) -> bool {
+    world::wire_serial_within_span(serial, lo, hi, span)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_decode_count_fits(
+    count: i32,
+    remaining_bytes: i32,
+) -> bool {
+    world::wire_decode_count_fits(count, remaining_bytes)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_wire_segment_in_bounds(
+    tot_size: i32,
+    tot_segments: i32,
+    cur_segment: i32,
+    offset: i32,
+    data_size: i32,
+) -> bool {
+    world::wire_segment_in_bounds(tot_size, tot_segments, cur_segment, offset, data_size)
+}
+
+/// # Safety
+/// `s` must be a valid NUL-terminated C string (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_wire_valid_identifier(
+    s: *const c_char,
+    max_len: i32,
+) -> bool {
+    if s.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `s` is NUL-terminated.
+    let bytes = unsafe { CStr::from_ptr(s) }.to_bytes();
+    world::wire_valid_identifier(bytes, max_len)
+}
+
+// --- NetTransportSessionCatalog ---
+
+/// # Safety
+/// `ips` and `ports` must each be readable for `count` elements when `count > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_session_catalog_find_by_endpoint(
+    ips: *const u32,
+    ports: *const u16,
+    count: usize,
+    ip: u32,
+    port: u16,
+) -> i32 {
+    if ips.is_null() || ports.is_null() || count == 0 {
+        return -1;
+    }
+    // SAFETY: caller promises both slices hold `count` readable elements.
+    let (ip_slice, port_slice) = unsafe {
+        (std::slice::from_raw_parts(ips, count), std::slice::from_raw_parts(ports, count))
+    };
+    world::session_catalog_find_by_endpoint(ip_slice, port_slice, ip, port)
+}
+
+/// # Safety
+/// `ips`, `ports`, and `last_times` must each be readable for `count` elements when `count > 0` (or null).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn poseidon_net_world_session_catalog_has_recent_port_candidate(
+    ips: *const u32,
+    ports: *const u16,
+    last_times: *const u32,
+    count: usize,
+    ip: u32,
+    port: u16,
+    port_interval: u16,
+    ports_to_try: i32,
+    now_seconds: u32,
+    min_retry_seconds: u32,
+) -> bool {
+    if ips.is_null() || ports.is_null() || last_times.is_null() || count == 0 {
+        return false;
+    }
+    // SAFETY: caller promises all three slices hold `count` readable elements.
+    let (ip_slice, port_slice, time_slice) = unsafe {
+        (
+            std::slice::from_raw_parts(ips, count),
+            std::slice::from_raw_parts(ports, count),
+            std::slice::from_raw_parts(last_times, count),
+        )
+    };
+    world::session_catalog_has_recent_port_candidate(
+        ip_slice,
+        port_slice,
+        time_slice,
+        ip,
+        port,
+        port_interval,
+        ports_to_try,
+        now_seconds,
+        min_retry_seconds,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_session_catalog_is_expired(
+    last_time: u32,
+    now_seconds: u32,
+    max_age_seconds: u32,
+) -> bool {
+    world::session_catalog_is_expired(last_time, now_seconds, max_age_seconds)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_session_catalog_update_ping_ema(
+    old_ping: u32,
+    new_ping: u32,
+) -> u32 {
+    world::session_catalog_update_ping_ema(old_ping, new_ping)
 }
