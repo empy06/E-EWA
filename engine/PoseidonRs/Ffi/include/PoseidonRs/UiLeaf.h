@@ -272,6 +272,10 @@ extern "C"
     bool prs_ui_is_mission_relative_asset_path(const char* rel_path, size_t len);
     size_t prs_ui_normalize_mission_relative_path(const char* path, size_t path_len, char* out, size_t out_cap);
 
+    bool prs_ui_is_supported_language_alias_match(const char* language, size_t language_len, const char* alias,
+                                                  size_t alias_len);
+    bool prs_ui_is_posix_locale_alias_match(const char* loc, size_t loc_len, const char* alias, size_t alias_len);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

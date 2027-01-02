@@ -1455,3 +1455,41 @@ pub unsafe extern "C" fn prs_net_transport_message_fragments(
         },
     )
 }
+
+// --- NetTransportFragmentQueue ---
+
+#[no_mangle]
+pub extern "C" fn prs_net_transport_classify_fragment_action(flags: u32) -> u8 {
+    world::classify_net_transport_fragment_action(flags) as u8
+}
+
+// --- NetTransportPlayerAllocation ---
+
+#[no_mangle]
+pub extern "C" fn prs_net_transport_create_player_slot_end(
+    unique_id: i32,
+    unique_to_try: i32,
+) -> i32 {
+    world::net_transport_create_player_slot_end(unique_id, unique_to_try)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_net_transport_evaluate_create_player_slot(
+    player: i32,
+    player_end: i32,
+    max_players: i32,
+    user_count: u32,
+) -> i32 {
+    world::evaluate_net_transport_create_player_slot(player, player_end, max_players, user_count)
+}
+
+// --- NetTransportPlayerMonitor ---
+
+#[no_mangle]
+pub extern "C" fn prs_net_transport_should_destroy_dropped_player(
+    player: i32,
+    bot_id: i32,
+    dropped: bool,
+) -> bool {
+    world::should_net_transport_destroy_dropped_player(player, bot_id, dropped)
+}

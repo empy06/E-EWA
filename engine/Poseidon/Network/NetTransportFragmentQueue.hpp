@@ -1,6 +1,10 @@
 #pragma once
 
 #include <Poseidon/Network/Legacy/netpch.hpp>
+#include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 
 namespace Poseidon
 {
@@ -44,6 +48,50 @@ bool TryAssembleNetTransportMessageFragments(unsigned flags, NetMessage*& msg, M
                                              NetMessage*& lastSplit, MessageRef& splitUrgent,
                                              NetMessage*& lastSplitUrgent, MergeFn&& mergeMessageListFn)
 {
+#if POSEIDON_USE_RUST
+    switch (prs_net_transport_classify_fragment_action(flags))
+    {
+        case POSEIDON_NET_FRAGMENT_PASS_THROUGH:
+            return true;
+        case POSEIDON_NET_FRAGMENT_URGENT_CLOSE:
+            NET_ERROR(splitUrgent.NotNull());
+            lastSplitUrgent->next = msg;
+            msg->next = nullptr;
+            msg = mergeMessageListFn(splitUrgent);
+            splitUrgent = nullptr;
+            return true;
+        case POSEIDON_NET_FRAGMENT_URGENT_APPEND:
+            if (!splitUrgent)
+            {
+                splitUrgent = msg;
+            }
+            else
+            {
+                lastSplitUrgent->next = msg;
+            }
+            (lastSplitUrgent = msg)->next = nullptr;
+            return false;
+        case POSEIDON_NET_FRAGMENT_NORMAL_CLOSE:
+            NET_ERROR(split.NotNull());
+            lastSplit->next = msg;
+            msg->next = nullptr;
+            msg = mergeMessageListFn(split);
+            split = nullptr;
+            return true;
+        case POSEIDON_NET_FRAGMENT_NORMAL_APPEND:
+        default:
+            if (!split)
+            {
+                split = msg;
+            }
+            else
+            {
+                lastSplit->next = msg;
+            }
+            (lastSplit = msg)->next = nullptr;
+            return false;
+    }
+#else
     if ((flags & MSG_PART_FLAG) == 0)
     {
         return true;
@@ -94,6 +142,7 @@ bool TryAssembleNetTransportMessageFragments(unsigned flags, NetMessage*& msg, M
     }
     (lastSplit = msg)->next = nullptr;
     return false;
+#endif
 }
 
 } // namespace Poseidon

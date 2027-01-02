@@ -206,6 +206,21 @@ extern "C"
     bool prs_net_transport_message_fragments(int32_t buffer_size, int32_t max_message, uint16_t base_flags,
                                              PoseidonNetSendChunkFn send_chunk, void* ctx);
 
+    enum PoseidonNetTransportFragmentAction
+    {
+        POSEIDON_NET_FRAGMENT_PASS_THROUGH = 0,
+        POSEIDON_NET_FRAGMENT_URGENT_CLOSE = 1,
+        POSEIDON_NET_FRAGMENT_URGENT_APPEND = 2,
+        POSEIDON_NET_FRAGMENT_NORMAL_CLOSE = 3,
+        POSEIDON_NET_FRAGMENT_NORMAL_APPEND = 4,
+    };
+
+    uint8_t prs_net_transport_classify_fragment_action(uint32_t flags);
+    int32_t prs_net_transport_create_player_slot_end(int32_t unique_id, int32_t unique_to_try);
+    int32_t prs_net_transport_evaluate_create_player_slot(int32_t player, int32_t player_end, int32_t max_players,
+                                                          uint32_t user_count);
+    bool prs_net_transport_should_destroy_dropped_player(int32_t player, int32_t bot_id, bool dropped);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

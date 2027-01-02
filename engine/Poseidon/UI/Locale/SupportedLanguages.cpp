@@ -2,6 +2,10 @@
 #include <Poseidon/UI/Locale/LanguageRegistry.hpp>
 
 #include <Poseidon/Foundation/Common/Win.h>
+#include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 #include <cstdlib>
 #include <cstring>
@@ -52,6 +56,12 @@ std::string NormalizeSupportedLanguage(const std::string& language, const std::s
             return l.name;
         for (const auto& alias : l.localeAliases)
         {
+#if POSEIDON_USE_RUST
+            if (prs_ui_is_supported_language_alias_match(language.data(), language.size(), alias.data(), alias.size()))
+            {
+                return l.name;
+            }
+#else
             const size_t len = alias.size();
             if (len > 0 && language.size() >= len && CaseCmp(language.substr(0, len).c_str(), alias.c_str()) == 0 &&
                 (language.size() == len || language[len] == '_' || language[len] == '.' || language[len] == '@' ||
@@ -59,6 +69,7 @@ std::string NormalizeSupportedLanguage(const std::string& language, const std::s
             {
                 return l.name;
             }
+#endif
         }
     }
 
@@ -93,10 +104,15 @@ std::string DetectSystemLanguage()
     {
         for (const auto& alias : l.localeAliases)
         {
+#if POSEIDON_USE_RUST
+            if (prs_ui_is_posix_locale_alias_match(loc.data(), loc.size(), alias.data(), alias.size()))
+                return l.name;
+#else
             const size_t len = alias.size();
             if (len > 0 && loc.size() >= len && loc.compare(0, len, alias) == 0 &&
                 (loc.size() == len || loc[len] == '_' || loc[len] == '.' || loc[len] == '@'))
                 return l.name;
+#endif
         }
     }
     return "English";

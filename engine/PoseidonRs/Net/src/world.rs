@@ -1418,6 +1418,76 @@ pub fn send_net_transport_message_fragments(
     true
 }
 
+/// Fragment dispatch action for `TryAssembleNetTransportMessageFragments`
+/// (`NetTransportFragmentQueue.hpp`).
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetTransportFragmentAction {
+    PassThrough = 0,
+    UrgentClose = 1,
+    UrgentAppend = 2,
+    NormalClose = 3,
+    NormalAppend = 4,
+}
+
+/// Classifies fragment assembly dispatch from message `flags`.
+///
+/// Mirrors `TryAssembleNetTransportMessageFragments` (`NetTransportFragmentQueue.hpp`).
+#[inline]
+pub fn classify_net_transport_fragment_action(flags: u32) -> NetTransportFragmentAction {
+    if (flags & (MSG_PART_FLAG as u32)) == 0 {
+        return NetTransportFragmentAction::PassThrough;
+    }
+    let closing = (flags & (MSG_CLOSING_FLAG as u32)) != 0;
+    if (flags & (MSG_URGENT_FLAG as u32)) != 0 {
+        if closing {
+            NetTransportFragmentAction::UrgentClose
+        } else {
+            NetTransportFragmentAction::UrgentAppend
+        }
+    } else if closing {
+        NetTransportFragmentAction::NormalClose
+    } else {
+        NetTransportFragmentAction::NormalAppend
+    }
+}
+
+/// Computes `playerEnd = unique_id.wrapping_add(unique_to_try)` for
+/// `FindNetTransportCreatePlayerSlot` (`NetTransportPlayerAllocation.hpp`).
+#[inline]
+pub fn net_transport_create_player_slot_end(unique_id: i32, unique_to_try: i32) -> i32 {
+    unique_id.wrapping_add(unique_to_try)
+}
+
+/// Evaluates the slot-search outcome for `FindNetTransportCreatePlayerSlot`
+/// (`NetTransportPlayerAllocation.hpp`).
+///
+/// Returns `CONNECT_RESULT_SESSION_FULL` when `player == player_end ||
+/// is_net_transport_session_full(max_players, user_count)`, else `CONNECT_RESULT_OK`.
+#[inline]
+pub fn evaluate_net_transport_create_player_slot(
+    player: i32,
+    player_end: i32,
+    max_players: i32,
+    user_count: u32,
+) -> i32 {
+    if player == player_end || is_net_transport_session_full(max_players, user_count) {
+        CONNECT_RESULT_SESSION_FULL
+    } else {
+        CONNECT_RESULT_OK
+    }
+}
+
+/// Mirrors `ShouldNetTransportDestroyDroppedPlayer` (`NetTransportPlayerMonitor.hpp`).
+#[inline]
+pub fn should_net_transport_destroy_dropped_player(
+    player: i32,
+    bot_id: i32,
+    dropped: bool,
+) -> bool {
+    player != bot_id && dropped
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2532,5 +2602,61 @@ mod tests {
             true
         }));
         assert!(!called);
+    }
+
+    #[test]
+    fn net_transport_fragment_action_classification() {
+        let part = MSG_PART_FLAG as u32;
+        let close = MSG_CLOSING_FLAG as u32;
+        let urgent = MSG_URGENT_FLAG as u32;
+
+        assert_eq!(classify_net_transport_fragment_action(0), NetTransportFragmentAction::PassThrough);
+        assert_eq!(
+            classify_net_transport_fragment_action(urgent | close),
+            NetTransportFragmentAction::PassThrough
+        );
+        assert_eq!(
+            classify_net_transport_fragment_action(part),
+            NetTransportFragmentAction::NormalAppend
+        );
+        assert_eq!(
+            classify_net_transport_fragment_action(part | close),
+            NetTransportFragmentAction::NormalClose
+        );
+        assert_eq!(
+            classify_net_transport_fragment_action(part | urgent),
+            NetTransportFragmentAction::UrgentAppend
+        );
+        assert_eq!(
+            classify_net_transport_fragment_action(part | urgent | close),
+            NetTransportFragmentAction::UrgentClose
+        );
+    }
+
+    #[test]
+    fn net_transport_player_allocation_and_monitor_helpers() {
+        assert_eq!(net_transport_create_player_slot_end(10, 5), 15);
+        assert_eq!(net_transport_create_player_slot_end(i32::MAX, 1), i32::MIN);
+        assert_eq!(net_transport_create_player_slot_end(0, 0), 0);
+
+        assert_eq!(
+            evaluate_net_transport_create_player_slot(15, 15, 10, 0),
+            CONNECT_RESULT_SESSION_FULL
+        );
+        assert_eq!(
+            evaluate_net_transport_create_player_slot(10, 15, 2, 1),
+            CONNECT_RESULT_SESSION_FULL
+        );
+        assert_eq!(evaluate_net_transport_create_player_slot(10, 15, 2, 0), CONNECT_RESULT_OK);
+        assert_eq!(evaluate_net_transport_create_player_slot(10, 15, 0, 100), CONNECT_RESULT_OK);
+        assert_eq!(
+            evaluate_net_transport_create_player_slot(10, 15, 2, u32::MAX),
+            CONNECT_RESULT_OK
+        );
+
+        assert!(should_net_transport_destroy_dropped_player(5, 1, true));
+        assert!(!should_net_transport_destroy_dropped_player(1, 1, true));
+        assert!(!should_net_transport_destroy_dropped_player(5, 1, false));
+        assert!(!should_net_transport_destroy_dropped_player(1, 1, false));
     }
 }

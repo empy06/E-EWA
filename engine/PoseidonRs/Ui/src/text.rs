@@ -336,6 +336,40 @@ pub fn normalize_mission_relative_path(path: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Matches the locale alias prefix check in `NormalizeSupportedLanguage`
+/// (`SupportedLanguages.cpp`).
+///
+/// Performs a case-insensitive ASCII prefix match (`!alias.is_empty() && language.len() >= alias.len()`)
+/// followed by end-of-string or one of `'_'`, `'.'`, `'@'`, `'-'`.
+#[inline]
+pub fn is_supported_language_alias_match(language: &[u8], alias: &[u8]) -> bool {
+    let len = alias.len();
+    if len == 0 || language.len() < len {
+        return false;
+    }
+    if !language[..len].eq_ignore_ascii_case(alias) {
+        return false;
+    }
+    language.len() == len || matches!(language[len], b'_' | b'.' | b'@' | b'-')
+}
+
+/// Matches the POSIX locale alias prefix check in `DetectSystemLanguage`
+/// (`SupportedLanguages.cpp`).
+///
+/// Performs a case-sensitive prefix match (`!alias.is_empty() && loc.len() >= alias.len()`)
+/// followed by end-of-string or one of `'_'`, `'.'`, `'@'`.
+#[inline]
+pub fn is_posix_locale_alias_match(loc: &[u8], alias: &[u8]) -> bool {
+    let len = alias.len();
+    if len == 0 || loc.len() < len {
+        return false;
+    }
+    if &loc[..len] != alias {
+        return false;
+    }
+    loc.len() == len || matches!(loc[len], b'_' | b'.' | b'@')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,5 +561,33 @@ mod tests {
         );
         assert_eq!(normalize_mission_relative_path(b"/a/B\\c/"), b"a/b/c/");
         assert_eq!(normalize_mission_relative_path(b"plain.txt"), b"plain.txt");
+    }
+
+    #[test]
+    fn supported_language_alias_prefix_matching() {
+        // NormalizeSupportedLanguage: case-insensitive ASCII + '_', '.', '@', '-' or EOS.
+        assert!(!is_supported_language_alias_match(b"en", b""));
+        assert!(!is_supported_language_alias_match(b"e", b"en"));
+        assert!(is_supported_language_alias_match(b"en", b"en"));
+        assert!(is_supported_language_alias_match(b"EN", b"en"));
+        assert!(is_supported_language_alias_match(b"en_US", b"en"));
+        assert!(is_supported_language_alias_match(b"En.UTF-8", b"en"));
+        assert!(is_supported_language_alias_match(b"en@latin", b"en"));
+        assert!(is_supported_language_alias_match(b"en-GB", b"en"));
+        assert!(!is_supported_language_alias_match(b"eng", b"en"));
+        assert!(!is_supported_language_alias_match(b"fr_FR", b"en"));
+        assert!(!is_supported_language_alias_match(b"en/US", b"en"));
+
+        // DetectSystemLanguage (POSIX): case-sensitive + '_', '.', '@' or EOS (no '-').
+        assert!(!is_posix_locale_alias_match(b"en", b""));
+        assert!(!is_posix_locale_alias_match(b"e", b"en"));
+        assert!(is_posix_locale_alias_match(b"en", b"en"));
+        assert!(!is_posix_locale_alias_match(b"EN", b"en"));
+        assert!(is_posix_locale_alias_match(b"en_US.UTF-8", b"en"));
+        assert!(is_posix_locale_alias_match(b"en.UTF-8", b"en"));
+        assert!(is_posix_locale_alias_match(b"en@euro", b"en"));
+        assert!(!is_posix_locale_alias_match(b"en-GB", b"en"));
+        assert!(!is_posix_locale_alias_match(b"eng", b"en"));
+        assert!(!is_posix_locale_alias_match(b"EN_US", b"en"));
     }
 }
