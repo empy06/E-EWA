@@ -165,6 +165,11 @@ extern "C"
     int32_t poseidon_net_world_find_pending_create_player(const int32_t* player_ids, size_t count,
                                                           int32_t target_player);
 
+    bool prs_net_http_test_rewrite_valid(const char* source, size_t source_len, const char* target, size_t target_len);
+    bool prs_net_try_handle_client_control_message(uint32_t magic, const uint8_t* data, size_t length,
+                                                   int32_t* ack_player, int32_t* player_no, bool* session_terminated,
+                                                   int32_t* why_session_terminated);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

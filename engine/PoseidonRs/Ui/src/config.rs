@@ -493,6 +493,42 @@ pub fn normalize_graphics_config(cfg: &mut GraphicsConfigFields) -> bool {
     changed
 }
 
+/// Mirrors `TerrainGridForTier` (`GraphicsApply.cpp`).
+#[inline]
+pub fn graphics_terrain_grid_for_tier(tier: i32) -> f32 {
+    match tier {
+        GRAPHICS_TIER_LOW => 50.0_f32,
+        GRAPHICS_TIER_MEDIUM => 25.0_f32,
+        GRAPHICS_TIER_HIGH => 12.5_f32,
+        GRAPHICS_TIER_ULTRA => 6.25_f32,
+        GRAPHICS_TIER_EXTREME => 3.125_f32,
+        _ => 6.25_f32,
+    }
+}
+
+/// Mirrors `ObjectLodTierToBias` (`GraphicsApply.cpp`).
+#[inline]
+pub fn graphics_object_lod_tier_to_bias(tier: i32) -> f32 {
+    match tier {
+        GRAPHICS_TIER_LOW => 0.5_f32,
+        GRAPHICS_TIER_MEDIUM => 0.75_f32,
+        GRAPHICS_TIER_HIGH => 1.0_f32,
+        GRAPHICS_TIER_ULTRA => 2.0_f32,
+        _ => 1.0_f32,
+    }
+}
+
+/// Mirrors `VsyncToInterval` (`GraphicsApply.cpp`).
+#[inline]
+pub fn graphics_vsync_to_interval(mode: i32) -> i32 {
+    match mode {
+        GRAPHICS_VSYNC_OFF => 0,
+        GRAPHICS_VSYNC_ON => 1,
+        GRAPHICS_VSYNC_ADAPTIVE => -1,
+        _ => 1,
+    }
+}
+
 // --- DisplayConfig ---
 
 pub const DISPLAY_WINDOW_MODE_FULLSCREEN: i32 = 0;
@@ -1225,5 +1261,31 @@ mod tests {
         assert!(should_seed_context_defaults(2));
         assert!(!should_seed_context_defaults(3));
         assert!(!should_seed_context_defaults(4));
+    }
+
+    #[test]
+    fn graphics_apply_tier_and_vsync_mappings() {
+        assert_eq!(graphics_terrain_grid_for_tier(GRAPHICS_TIER_LOW), 50.0_f32);
+        assert_eq!(graphics_terrain_grid_for_tier(GRAPHICS_TIER_MEDIUM), 25.0_f32);
+        assert_eq!(graphics_terrain_grid_for_tier(GRAPHICS_TIER_HIGH), 12.5_f32);
+        assert_eq!(graphics_terrain_grid_for_tier(GRAPHICS_TIER_ULTRA), 6.25_f32);
+        assert_eq!(graphics_terrain_grid_for_tier(GRAPHICS_TIER_EXTREME), 3.125_f32);
+        assert_eq!(graphics_terrain_grid_for_tier(GRAPHICS_TIER_OFF), 6.25_f32);
+        assert_eq!(graphics_terrain_grid_for_tier(-1), 6.25_f32);
+        assert_eq!(graphics_terrain_grid_for_tier(99), 6.25_f32);
+
+        assert_eq!(graphics_object_lod_tier_to_bias(GRAPHICS_TIER_LOW), 0.5_f32);
+        assert_eq!(graphics_object_lod_tier_to_bias(GRAPHICS_TIER_MEDIUM), 0.75_f32);
+        assert_eq!(graphics_object_lod_tier_to_bias(GRAPHICS_TIER_HIGH), 1.0_f32);
+        assert_eq!(graphics_object_lod_tier_to_bias(GRAPHICS_TIER_ULTRA), 2.0_f32);
+        assert_eq!(graphics_object_lod_tier_to_bias(GRAPHICS_TIER_EXTREME), 1.0_f32);
+        assert_eq!(graphics_object_lod_tier_to_bias(GRAPHICS_TIER_OFF), 1.0_f32);
+        assert_eq!(graphics_object_lod_tier_to_bias(-1), 1.0_f32);
+
+        assert_eq!(graphics_vsync_to_interval(GRAPHICS_VSYNC_OFF), 0);
+        assert_eq!(graphics_vsync_to_interval(GRAPHICS_VSYNC_ON), 1);
+        assert_eq!(graphics_vsync_to_interval(GRAPHICS_VSYNC_ADAPTIVE), -1);
+        assert_eq!(graphics_vsync_to_interval(-1), 1);
+        assert_eq!(graphics_vsync_to_interval(3), 1);
     }
 }

@@ -1299,3 +1299,72 @@ pub unsafe extern "C" fn poseidon_net_world_find_pending_create_player(
     let slice = unsafe { std::slice::from_raw_parts(player_ids, count) };
     world::find_net_transport_pending_create_player(slice, target_player)
 }
+
+// --- HttpTestRewrite ---
+
+/// # Safety
+/// `source` must be readable for `source_len` bytes when `source_len > 0` (or null).
+/// `target` must be readable for `target_len` bytes when `target_len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_net_http_test_rewrite_valid(
+    source: *const c_char,
+    source_len: usize,
+    target: *const c_char,
+    target_len: usize,
+) -> bool {
+    let src = if source.is_null() || source_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `source` holds `source_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(source.cast::<u8>(), source_len) }
+    };
+    let dst = if target.is_null() || target_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `target` holds `target_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(target.cast::<u8>(), target_len) }
+    };
+    world::is_http_test_rewrite_valid(src, dst)
+}
+
+// --- NetTransportClientControlMessage ---
+
+/// # Safety
+/// `data` must be readable for `length` bytes when non-null.
+/// `ack_player`, `player_no`, `session_terminated`, and `why_session_terminated`
+/// must be valid writable pointers (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_net_try_handle_client_control_message(
+    magic: u32,
+    data: *const u8,
+    length: usize,
+    ack_player: *mut i32,
+    player_no: *mut i32,
+    session_terminated: *mut bool,
+    why_session_terminated: *mut i32,
+) -> bool {
+    if ack_player.is_null()
+        || player_no.is_null()
+        || session_terminated.is_null()
+        || why_session_terminated.is_null()
+    {
+        return false;
+    }
+    let slice = if data.is_null() || length == 0 {
+        &[]
+    } else {
+        // SAFETY: caller promises `data` holds `length` readable bytes.
+        unsafe { std::slice::from_raw_parts(data, length) }
+    };
+    // SAFETY: caller promises all four output pointers are valid for read/write.
+    unsafe {
+        world::try_handle_net_transport_client_control_message(
+            magic,
+            slice,
+            &mut *ack_player,
+            &mut *player_no,
+            &mut *session_terminated,
+            &mut *why_session_terminated,
+        )
+    }
+}

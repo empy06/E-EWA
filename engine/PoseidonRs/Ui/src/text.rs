@@ -103,6 +103,37 @@ pub fn compute_wrap_breaks(
     breaks
 }
 
+/// Matches `IsPartOfWord` (`AutoComplete.cpp`) using C-locale ASCII `isalnum`.
+#[inline]
+pub fn autocomplete_is_part_of_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'"'
+}
+
+/// Matches `WordFilter` (`AutoComplete.cpp`) using C-locale ASCII `isalnum`.
+#[inline]
+pub fn autocomplete_word_filter(first_byte: u8) -> bool {
+    first_byte.is_ascii_alphanumeric() || first_byte == b'_'
+}
+
+/// Returns the start byte index of the typed word ending at `caret`,
+/// matching `GetTypedWord` (`AutoComplete.cpp`).
+///
+/// Negative `caret` returns `0`; `caret` past `bytes.len()` is clamped to
+/// `bytes.len()`.
+pub fn autocomplete_typed_word_start(bytes: &[u8], caret: i32) -> usize {
+    if caret <= 0 {
+        return 0;
+    }
+    let mut pos = (caret as usize).min(bytes.len());
+    while pos > 0 {
+        if !autocomplete_is_part_of_word(bytes[pos - 1]) {
+            break;
+        }
+        pos -= 1;
+    }
+    pos
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +189,31 @@ mod tests {
         // NaN line width never triggers break (cur_w + c_w > NaN is false).
         let breaks_nan = compute_wrap_breaks(b"abc", f32::NAN, |_| 1.0);
         assert!(breaks_nan.is_empty());
+    }
+
+    #[test]
+    fn autocomplete_word_classification_and_start() {
+        for &b in &[b'a', b'z', b'A', b'Z', b'0', b'9', b'_', b'"'] {
+            assert!(autocomplete_is_part_of_word(b), "expected part of word: {b}");
+        }
+        for &b in &[b' ', b'.', b'-', b'\0', b'(', b'\'', 0x80, 0xFF] {
+            assert!(!autocomplete_is_part_of_word(b), "expected delimiter: {b}");
+        }
+
+        assert!(autocomplete_word_filter(b'a'));
+        assert!(autocomplete_word_filter(b'9'));
+        assert!(autocomplete_word_filter(b'_'));
+        assert!(!autocomplete_word_filter(b'"'));
+        assert!(!autocomplete_word_filter(b'\0'));
+        assert!(!autocomplete_word_filter(0xC3));
+
+        assert_eq!(autocomplete_typed_word_start(b"hello world", 5), 0);
+        assert_eq!(autocomplete_typed_word_start(b"hello world", 11), 6);
+        assert_eq!(autocomplete_typed_word_start(b"hello \"foo_bar", 14), 6);
+        assert_eq!(autocomplete_typed_word_start(b"hello ", 6), 6);
+        assert_eq!(autocomplete_typed_word_start(b"abc", 0), 0);
+        assert_eq!(autocomplete_typed_word_start(b"abc", -3), 0);
+        assert_eq!(autocomplete_typed_word_start(b"a bc", 100), 2);
+        assert_eq!(autocomplete_typed_word_start(b"", 5), 0);
     }
 }

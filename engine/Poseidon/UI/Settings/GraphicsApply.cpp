@@ -3,6 +3,9 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp> // pulls Engine + extern GEngine
 #include <Poseidon/World/Scene/Scene.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -15,6 +18,9 @@ using Poseidon::gUserFpsCap;
 
 float TerrainGridForTier(GraphicsConfig::Tier tier)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_graphics_terrain_grid_for_tier(static_cast<int32_t>(tier));
+#else
     switch (tier)
     {
         case GraphicsConfig::TierLow:
@@ -30,6 +36,7 @@ float TerrainGridForTier(GraphicsConfig::Tier tier)
         default:
             return 6.25f;
     }
+#endif
 }
 
 namespace
@@ -40,6 +47,9 @@ namespace
 // of [0.25, 4.0].
 float ObjectLodTierToBias(GraphicsConfig::Tier t)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_graphics_object_lod_tier_to_bias(static_cast<int32_t>(t));
+#else
     switch (t)
     {
         case GraphicsConfig::TierLow:
@@ -53,11 +63,15 @@ float ObjectLodTierToBias(GraphicsConfig::Tier t)
         default:
             return 1.0f;
     }
+#endif
 }
 
 // VsyncMode enum → SDL swap interval ints (0 / 1 / -1).
 int VsyncToInterval(GraphicsConfig::VsyncMode v)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_graphics_vsync_to_interval(static_cast<int32_t>(v));
+#else
     switch (v)
     {
         case GraphicsConfig::VsyncOff:
@@ -68,6 +82,7 @@ int VsyncToInterval(GraphicsConfig::VsyncMode v)
             return -1;
     }
     return 1;
+#endif
 }
 } // namespace
 

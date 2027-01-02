@@ -251,6 +251,14 @@ extern "C"
     const char* prs_ui_context_controls_prefix(int32_t ctx);
     bool prs_ui_context_controls_should_seed_defaults(int32_t version);
 
+    float prs_ui_graphics_terrain_grid_for_tier(int32_t tier);
+    float prs_ui_graphics_object_lod_tier_to_bias(int32_t tier);
+    int32_t prs_ui_graphics_vsync_to_interval(int32_t mode);
+
+    bool prs_ui_autocomplete_is_part_of_word(uint8_t byte);
+    bool prs_ui_autocomplete_word_filter(uint8_t first_byte);
+    size_t prs_ui_autocomplete_typed_word_start(const char* bytes, size_t len, int32_t caret);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
