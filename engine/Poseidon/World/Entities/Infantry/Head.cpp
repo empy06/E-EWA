@@ -19,6 +19,9 @@
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
 
 using namespace Poseidon;
 namespace Poseidon
@@ -119,6 +122,11 @@ float ManLipInfo::ElapsedOffset() const
 
 bool ManLipInfo::GetPhase(int& phase)
 {
+#if POSEIDON_USE_RUST
+    static_assert(sizeof(ManLipInfoItem) == sizeof(PrsManLipInfoItem), "ManLipInfoItem size mismatch");
+    return prs_lip_get_phase_int(reinterpret_cast<const PrsManLipInfoItem*>(_items.Data()), _items.Size(), &_current,
+                                 _freq, _start.toInt(), Glob.time.toInt(), &phase);
+#else
     float offset = _freq * (Glob.time - _start);
     while (_current < _items.Size() && _items[_current].time < offset)
     {
@@ -137,10 +145,16 @@ bool ManLipInfo::GetPhase(int& phase)
         phase = _items[_current - 1].phase;
     }
     return true;
+#endif
 }
 
 float ManLipInfo::GetPhase()
 {
+#if POSEIDON_USE_RUST
+    static_assert(sizeof(ManLipInfoItem) == sizeof(PrsManLipInfoItem), "ManLipInfoItem size mismatch");
+    return prs_lip_get_phase_float(reinterpret_cast<const PrsManLipInfoItem*>(_items.Data()), _items.Size(), &_current,
+                                   _freq, _start.toInt(), Glob.time.toInt(), _frame, _invFrame);
+#else
     float offset = _freq * (Glob.time - _start);
 
     float floor = fastFloor(offset * _invFrame) * _frame;
@@ -174,6 +188,7 @@ float ManLipInfo::GetPhase()
 
     float dif = offset - floor;
     return (1.0 / 7) * _invFrame * (dif * newPhase + (_frame - dif) * oldPhase);
+#endif
 }
 
 HeadType::HeadType() = default;

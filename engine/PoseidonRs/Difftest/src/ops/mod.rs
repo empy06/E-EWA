@@ -10,6 +10,7 @@ mod audio;
 mod codepage;
 mod csv;
 mod detect;
+mod entities_leaf;
 mod font;
 mod fs;
 mod gl33;
@@ -117,6 +118,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         rules::OPS,
         service::OPS,
         sim_leaf::OPS,
+        entities_leaf::OPS,
         voice_net::OPS,
     ]
     .into_iter()

@@ -1,0 +1,46 @@
+#pragma once
+
+#include <PoseidonRs/WorldSim.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+    typedef struct PrsManLipInfoItem
+    {
+        float time;
+        int32_t phase;
+    } PrsManLipInfoItem;
+
+    void prs_gearbox_change_gear_up(int32_t* gear_wanted, int32_t* gear_change_time_ms, int32_t glob_time_ms,
+                                    int32_t gear, float time);
+
+    void prs_gearbox_change_gear_down(int32_t* gear_wanted, int32_t* gear_change_time_ms, int32_t glob_time_ms,
+                                      int32_t gear, float time);
+
+    bool prs_gearbox_change(const float* gears, int32_t gear_count, int32_t* gear, int32_t* gear_wanted,
+                            int32_t* gear_change_time_ms, int32_t glob_time_ms, float speed_size);
+
+    /* Returns 1 if shifted, 0 if unchanged, -1 if no matching gear exists. */
+    int32_t prs_gearbox_neutral(const float* gears, int32_t gear_count, int32_t* gear);
+    int32_t prs_gearbox_reverse(const float* gears, int32_t gear_count, int32_t* gear);
+    int32_t prs_gearbox_forward(const float* gears, int32_t gear_count, int32_t* gear);
+
+    bool prs_lip_get_phase_int(const PrsManLipInfoItem* items, int32_t item_count, int32_t* current, float freq,
+                               int32_t start_ms, int32_t now_ms, int32_t* phase);
+
+    float prs_lip_get_phase_float(const PrsManLipInfoItem* items, int32_t item_count, int32_t* current, float freq,
+                                  int32_t start_ms, int32_t now_ms, float frame, float inv_frame);
+
+    bool prs_should_transfer_network_tank_turret_state(bool sending, bool local_crew_controls_turret);
+
+    void prs_build_commander_tank_turret_stabilization_frame(bool commander_turret_on_main_turret,
+                                                             const PrsMat3* new_body_frame,
+                                                             const PrsMat4* main_turret_transform, PrsMat3* out);
+
+#ifdef __cplusplus
+} // extern "C"
+#endif
