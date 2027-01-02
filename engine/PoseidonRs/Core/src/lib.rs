@@ -4,6 +4,9 @@
 //! behaviour that looks like a bug. Deliberate differences are marked `DIVERGENCE:`.
 //! See `engine/PoseidonRs/PORTING.md`.
 
+pub mod addon;
+pub mod file_cache;
+pub mod lock_cache;
 pub mod lzss;
 pub mod math;
 pub mod out_stream;

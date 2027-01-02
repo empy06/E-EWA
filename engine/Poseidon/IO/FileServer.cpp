@@ -15,6 +15,10 @@
 #include <Poseidon/IO/FileServerMT.hpp>
 #include <Poseidon/Core/Global.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/AddonFs.h>
+#endif
+
 #if _ENABLE_CHEATS
 #define ENABLE_OVERLAPPED_IO 0
 #endif
@@ -82,11 +86,15 @@ size_t FileCache::FreeOneItem()
 
 float FileCache::Priority()
 {
+#if POSEIDON_USE_RUST
+    return prs_file_cache_priority();
+#else
     // estimated CPU time to read typical file
     // due to background loading it is much less that actual time neeed
     const float itemTime = 300000 * 0.1;
     // estimated time per byte
     return itemTime / FileCacheItemMemSize;
+#endif
 }
 
 int FileCache::Load(const char* name)
@@ -187,10 +195,18 @@ void FileCache::Store(QIFStreamB& stream, const char* name)
 }
 void FileCache::Maintain()
 {
+#if POSEIDON_USE_RUST
+    while (prs_file_cache_should_evict(_size, _maxSize, static_cast<size_t>(_cache.Size()),
+                                       _maxFiles < 0 ? 0u : static_cast<size_t>(_maxFiles)))
+    {
+        DeleteLast();
+    }
+#else
     while ((_size > _maxSize || _cache.Size() > _maxFiles) && _cache.Size() > 1)
     {
         DeleteLast();
     }
+#endif
 }
 
 void FileCache::FlushBank(QFBank* bank)
