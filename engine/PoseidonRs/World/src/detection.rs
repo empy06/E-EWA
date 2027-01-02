@@ -111,6 +111,23 @@ pub fn target_limit_error(pos_error: Vector3, error: f32) -> Vector3 {
     }
 }
 
+/// Exact port of the extrapolated fallback branch in `Target::ExactAimingPosition`.
+#[inline]
+pub fn target_extrapolated_aiming_pos(
+    position: [f32; 3],
+    speed: [f32; 3],
+    mut time_from_seen: f32,
+) -> [f32; 3] {
+    if time_from_seen > 10.0_f32 {
+        time_from_seen = 10.0_f32;
+    }
+    [
+        position[0] + speed[0] * time_from_seen,
+        position[1] + speed[1] * time_from_seen,
+        position[2] + speed[2] * time_from_seen,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +225,21 @@ mod tests {
         assert!((limited.x - 5.0 * 0.999_f32).abs() < 1e-5);
         assert_eq!(limited.y, 0.0);
         assert_eq!(limited.z, 0.0);
+    }
+
+    #[test]
+    fn target_extrapolated_aiming_pos_edges() {
+        let pos = [10.0_f32, 20.0_f32, 30.0_f32];
+        let spd = [1.5_f32, -2.0_f32, 0.5_f32];
+        assert_eq!(target_extrapolated_aiming_pos(pos, spd, 0.0), pos);
+        assert_eq!(target_extrapolated_aiming_pos(pos, spd, 2.0), [13.0, 16.0, 31.0]);
+        // Clamped at 10.0 seconds.
+        assert_eq!(target_extrapolated_aiming_pos(pos, spd, 10.0), [25.0, 0.0, 35.0]);
+        assert_eq!(target_extrapolated_aiming_pos(pos, spd, 99.0), [25.0, 0.0, 35.0]);
+        // Negative time is not clamped.
+        assert_eq!(target_extrapolated_aiming_pos(pos, spd, -2.0), [7.0, 24.0, 29.0]);
+        // NaN stays NaN (matches saturateMin).
+        let nan_out = target_extrapolated_aiming_pos(pos, spd, f32::NAN);
+        assert!(nan_out[0].is_nan() && nan_out[1].is_nan() && nan_out[2].is_nan());
     }
 }

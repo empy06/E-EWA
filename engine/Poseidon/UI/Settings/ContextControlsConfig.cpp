@@ -7,6 +7,10 @@
 #include <Poseidon/UI/Settings/SettingsFile.hpp>
 
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#include <Poseidon/Foundation/Common/Global.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -39,6 +43,9 @@ constexpr int kGamepadAxisRightTrigger = 2;
 
 const char* ContextPrefix(InputContext ctx)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_context_controls_prefix(static_cast<int32_t>(ctx));
+#else
     switch (ctx)
     {
         case InputContext::Menu:
@@ -70,6 +77,7 @@ const char* ContextPrefix(InputContext ctx)
         default:
             return "ctxUnknown";
     }
+#endif
 }
 
 RString BindingName(InputContext ctx, const UserActionDesc& desc)
@@ -230,7 +238,11 @@ bool ContextControlsConfig::Load(const std::string& path)
     // A file written before newer actions existed has no entries for them. Seed
     // each profile with defaults first so those actions come up bound, then let
     // the file override the actions it does list.
+#if POSEIDON_USE_RUST
+    const bool seedDefaults = prs_ui_context_controls_should_seed_defaults(version);
+#else
     const bool seedDefaults = version < kContextControlsVersion;
+#endif
     migratedOnLoad = seedDefaults;
 
     UserActionDesc* descs = InputSubsystem::GetUserActionDesc();

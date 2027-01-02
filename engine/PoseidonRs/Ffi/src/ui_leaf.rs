@@ -7,18 +7,19 @@ use poseidon_ui::{
     apply_graphics_preset_to_tiers, build_display_startup_overrides, build_settings_for_ratio,
     calculate_main_menu_mods_placement, can_row_adjust_value, can_row_invoke_action,
     can_row_open_binding, can_row_receive_focus, center_ratio_rect, clamp_preferred_view_distance,
-    compute_wrap_breaks, derive_graphics_preset_from_tiers, derive_view_distances, effective_view,
-    format_cell, format_marquee, format_truncated, graphics_fps_cap_for_refresh_rate,
-    infer_preset_from_settings, is_display_windowed_size, is_gamepad_code, is_wrap_whitespace,
+    compute_wrap_breaks, context_controls_prefix, derive_graphics_preset_from_tiers,
+    derive_view_distances, effective_view, format_cell, format_marquee, format_truncated,
+    graphics_fps_cap_for_refresh_rate, has_any_modifier, infer_preset_from_settings,
+    is_display_windowed_size, is_gamepad_code, is_kbm_code, is_wrap_whitespace,
     lateral_pillarbox_width, logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom,
     migrate_graphics_config, migrate_legacy_display_style, migrate_mouse_sensitivity,
     normalize_audio_volumes, normalize_display_monitor_and_mode,
     normalize_display_refresh_and_aspect, normalize_display_resolution, normalize_gamepad_config,
-    normalize_graphics_config, normalize_mouse_config, parse_rect_kind,
+    normalize_graphics_config, normalize_modifier_list, normalize_mouse_config, parse_rect_kind,
     pick_graphics_preset_from_ram, progress_fill_rect, progress_percent, ratio_for_clamp,
     ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy, resolve_rect,
-    resolve_settings, resolve_view_distances, sanitize_ratio, slot_for_control_idc,
-    suggest_dimensions, utf8_codepoint_bytes, utf8_length, AspectSettings,
+    resolve_settings, resolve_view_distances, sanitize_ratio, should_seed_context_defaults,
+    slot_for_control_idc, suggest_dimensions, utf8_codepoint_bytes, utf8_length, AspectSettings,
     DisplayStartupOverrideRequest, DisplayStartupOverrides, DisplayStyle, GraphicsConfigFields,
     LiveControls, MainMenuControlRect, MouseConfigTuning, PolicyInput, PolicyResult,
     PresentationRect, Preset, RectKind, RowKind, UltrawideClamp, ViewDistanceLimits, ViewDistances,
@@ -1108,4 +1109,65 @@ pub unsafe extern "C" fn prs_ui_display_apply_startup_overrides(
 #[no_mangle]
 pub extern "C" fn prs_ui_game_settings_clamp_preferred_view_distance(distance: f32) -> f32 {
     clamp_preferred_view_distance(distance)
+}
+
+// --- ControlsConfig & ContextControlsConfig ---
+
+#[no_mangle]
+pub extern "C" fn prs_ui_controls_is_kbm_code(
+    packed_code: i32,
+    device_mask: i32,
+    device_keyboard: i32,
+    device_mouse: i32,
+) -> bool {
+    is_kbm_code(packed_code, device_mask, device_keyboard, device_mouse)
+}
+
+/// Normalizes a caller-owned modifier array to `target_len.min(cap)`, padding
+/// new slots with `-1` and returning the resulting length.
+///
+/// # Safety
+/// `mods` must be writable for `cap` elements when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_controls_normalize_modifier_list(
+    mods: *mut i32,
+    current_len: usize,
+    target_len: usize,
+    cap: usize,
+) -> usize {
+    if mods.is_null() {
+        return 0;
+    }
+    let init_len = current_len.min(cap);
+    let final_target = target_len.min(cap);
+    // SAFETY: caller promises `mods` holds `cap` readable/writable elements.
+    let mut vec = unsafe { std::slice::from_raw_parts(mods, init_len) }.to_vec();
+    normalize_modifier_list(&mut vec, final_target);
+    // SAFETY: caller promises `mods` holds `cap` writable elements and `vec.len() <= cap`.
+    unsafe {
+        std::ptr::copy_nonoverlapping(vec.as_ptr(), mods, vec.len());
+    }
+    vec.len()
+}
+
+/// # Safety
+/// `mods` must be readable for `len` elements when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_controls_has_any_modifier(mods: *const i32, len: usize) -> bool {
+    if mods.is_null() || len == 0 {
+        return false;
+    }
+    // SAFETY: caller promises `mods` holds `len` readable elements.
+    let slice = unsafe { std::slice::from_raw_parts(mods, len) };
+    has_any_modifier(slice)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_context_controls_prefix(ctx: i32) -> *const c_char {
+    context_controls_prefix(ctx).as_ptr().cast::<c_char>()
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_context_controls_should_seed_defaults(version: i32) -> bool {
+    should_seed_context_defaults(version)
 }

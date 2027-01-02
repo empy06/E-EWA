@@ -198,6 +198,88 @@ pub fn indicator_watch_angles(mut time_of_day: f32, reversed: bool) -> WatchAngl
     WatchAngles { hour, minute }
 }
 
+/// Read a value from the 1024-entry random lookup table, masking the index to `0..=0x3ff`.
+#[inline]
+fn random_table_value(random_table: &[f32; 1024], seed: i32) -> f64 {
+    f64::from(random_table[(seed as usize) & 0x3ff])
+}
+
+/// Exact port of the per-vertex randomization in `Shape::MakeDestroyed` (`ObjTrash.cpp`).
+///
+/// Preserves the C++ operator precedence quirk where `+` binds tighter than `&`:
+/// `toIntFloor(pos[0] + pos[1] + pos[2]) & (0x3ff + seed)`.
+///
+/// Also preserves C++ `double` promotion for the float/double literals `0.2`, `0.5`, `0.1`,
+/// `0.25`, and `0.55` before narrowing back to `f32`.
+#[inline]
+pub fn make_destroyed_vertex(
+    pos: [f32; 3],
+    y_offset: f32,
+    seed: i32,
+    coef: f32,
+    random_table: &[f32; 1024],
+) -> [f32; 3] {
+    let mut y_factor = pos[1] + y_offset;
+    if y_factor < 0.1_f64 as f32 {
+        y_factor = 0.1_f64 as f32;
+    }
+    let i_seed =
+        crate::terrain::to_int_floor((pos[0] + pos[1]) + pos[2]) & 0x3ff_i32.wrapping_add(seed);
+    let r0 = random_table_value(random_table, i_seed);
+    let r1 = random_table_value(random_table, i_seed.wrapping_add(1));
+    let r2 = random_table_value(random_table, i_seed.wrapping_add(2));
+    let r3 = random_table_value(random_table, i_seed.wrapping_add(3));
+    let yf = f64::from(y_factor);
+    let cf = f64::from(coef);
+    let y = (((1.0_f64 - r0 * 0.2_f64 * cf) * yf + (r1 - 0.5_f64) * 0.1_f64 * cf)
+        - f64::from(y_offset)) as f32;
+    let x = (f64::from(pos[0]) + (r2 - 0.5_f64) * yf * 0.25_f64 * cf) as f32;
+    let z = (f64::from(pos[2]) + (r3 - 0.5_f64) * yf * 0.55_f64 * cf) as f32;
+    [x, y, z]
+}
+
+/// Exact port of the per-vertex randomization in `Shape::MakeTreeDestroyed` (`ObjTrash.cpp`).
+///
+/// Preserves the C++ operator precedence quirk where `+` binds tighter than `&`:
+/// `toIntFloor(pos[0] + pos[1] + pos[2]) & (0x3ff + seed)`.
+///
+/// Also preserves C++ `double` promotion for the literals `0.1`, `0.05`, `0.5`, `0.25`, `0.55`,
+/// and `0.2` before narrowing back to `f32`.
+#[inline]
+pub fn make_tree_destroyed_vertex(
+    pos: [f32; 3],
+    y_offset: f32,
+    seed: i32,
+    coef: f32,
+    random_table: &[f32; 1024],
+) -> [f32; 3] {
+    let mut y_factor = pos[1] + y_offset;
+    if y_factor < 0.1_f64 as f32 {
+        y_factor = 0.1_f64 as f32;
+    }
+    let i_seed =
+        crate::terrain::to_int_floor((pos[0] + pos[1]) + pos[2]) & 0x3ff_i32.wrapping_add(seed);
+    let r0 = random_table_value(random_table, i_seed);
+    let r1 = random_table_value(random_table, i_seed.wrapping_add(1));
+    let r2 = random_table_value(random_table, i_seed.wrapping_add(2));
+    let r3 = random_table_value(random_table, i_seed.wrapping_add(3));
+    let r4 = random_table_value(random_table, i_seed.wrapping_add(4));
+    let yf = f64::from(y_factor);
+    let cf = f64::from(coef);
+    let y = (((r0 * 0.1_f64 + 0.05_f64) * yf + (r1 - 0.5_f64) * 0.05_f64 * cf)
+        - f64::from(y_offset)) as f32;
+    let mut x = (f64::from(pos[0]) + (r2 - 0.5_f64) * yf * 0.25_f64 * cf) as f32;
+    let z = (f64::from(pos[2]) + (r3 - 0.5_f64) * yf * 0.55_f64 * cf) as f32;
+    x = (f64::from(x) + (1.0_f64 - r4 * 0.2_f64 * cf) * yf) as f32;
+    [x, y, z]
+}
+
+/// Exact port of the land-clip flag update in `Shape::MakeDestroyed` / `Shape::MakeTreeDestroyed`.
+#[inline]
+pub fn clip_land_keep_flags(clip: u32, land_mask: u32, land_keep: u32) -> u32 {
+    (clip & !land_mask) | land_keep
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,5 +366,63 @@ mod tests {
         let w_fwd = indicator_watch_angles(0.25, false);
         assert_eq!(w_rev.hour, -w_fwd.hour);
         assert_eq!(w_rev.minute, -w_fwd.minute);
+    }
+
+    #[test]
+    fn make_destroyed_vertex_edges() {
+        let mut table = [0.5_f32; 1024];
+        // With all 0.5 values: r1-0.5 == 0, r2-0.5 == 0, r3-0.5 == 0.
+        let pos = [1.0_f32, 2.0_f32, 3.0_f32];
+        let out = make_destroyed_vertex(pos, 0.5, 7, 1.0, &table);
+        assert_eq!(out[0], 1.0);
+        assert_eq!(out[2], 3.0);
+        let expected_y = ((1.0_f64 - 0.5_f64 * 0.2_f64 * 1.0_f64) * 2.5_f64 - 0.5_f64) as f32;
+        assert_eq!(out[1].to_bits(), expected_y.to_bits());
+
+        // yFactor clamped to 0.1 when pos[1] + y_offset < 0.1.
+        let low = make_destroyed_vertex([0.0, -5.0, 0.0], 1.0, 0, 0.0, &table);
+        assert_eq!(low[1].to_bits(), (((0.1_f64 as f32 as f64) - 1.0_f64) as f32).to_bits());
+
+        // Verify C++ precedence quirk: i_seed = toIntFloor(sum) & (0x3ff + seed).
+        // For pos = [1024.0, 0.0, 0.0], sum = 1024.0, toIntFloor = 1024.
+        // With seed = 1: 0x3ff + 1 = 0x400, so 1024 & 0x400 = 1024 (wraps to index 0).
+        // (If & bound tighter: (1024 & 0x3ff) + 1 = 1 -> index 1.)
+        table[0] = 0.25;
+        table[1] = 0.75;
+        let quirk = make_destroyed_vertex([1024.0, 1.0, 0.0], 0.0, 1, 1.0, &table);
+        let expected_quirk_y =
+            ((1.0_f64 - 0.25_f64 * 0.2_f64) * 1.0_f64 + (0.75_f64 - 0.5_f64) * 0.1_f64) as f32;
+        assert_eq!(quirk[1].to_bits(), expected_quirk_y.to_bits());
+    }
+
+    #[test]
+    fn make_tree_destroyed_vertex_edges() {
+        let mut table = [0.5_f32; 1024];
+        let pos = [1.0_f32, 2.0_f32, 3.0_f32];
+        let out = make_tree_destroyed_vertex(pos, 0.0, 0, 1.0, &table);
+        let expected_y = ((0.5_f64 * 0.1_f64 + 0.05_f64) * 2.0_f64) as f32;
+        let expected_x = (1.0_f64 + (1.0_f64 - 0.5_f64 * 0.2_f64) * 2.0_f64) as f32;
+        assert_eq!(out[1].to_bits(), expected_y.to_bits());
+        assert_eq!(out[0].to_bits(), expected_x.to_bits());
+        assert_eq!(out[2], 3.0);
+
+        // Verify r4 slot (i_seed + 4) affects x.
+        table.fill(0.0);
+        // sum = 0.5 -> toIntFloor(0.5) = toInt(0.0) = 0, i_seed = 0.
+        table[4] = 1.0;
+        let out4 = make_tree_destroyed_vertex([0.5, 1.0, -1.0], 0.0, 0, 1.0, &table);
+        let x1 = (0.5_f64 + (0.0_f64 - 0.5_f64) * 1.0_f64 * 0.25_f64 * 1.0_f64) as f32;
+        let x2 = (f64::from(x1) + (1.0_f64 - 1.0_f64 * 0.2_f64 * 1.0_f64) * 1.0_f64) as f32;
+        assert_eq!(out4[0].to_bits(), x2.to_bits());
+    }
+
+    #[test]
+    fn clip_land_keep_flags_edges() {
+        const MASK: u32 = 0x0f00;
+        const KEEP: u32 = 0x0800;
+        assert_eq!(clip_land_keep_flags(0x0000, MASK, KEEP), 0x0800);
+        assert_eq!(clip_land_keep_flags(0x0300, MASK, KEEP), 0x0800);
+        assert_eq!(clip_land_keep_flags(0x1f03, MASK, KEEP), 0x1803);
+        assert_eq!(clip_land_keep_flags(0xffff_ffff, MASK, KEEP), 0xffff_f8ff);
     }
 }

@@ -424,3 +424,34 @@ pub unsafe extern "C" fn prs_ai_rotate_arcade_xz(
         }
     }
 }
+
+/// Enumerates `(cx, cz)` grid cells covered by `AILocker::LockPosition` and
+/// `AILocker::UnlockPosition` in `engine/Poseidon/AI/AIUnit.cpp`.
+///
+/// # Safety
+/// If `callback` is non-null, it must be safe to call with `ctx` and each `(cx, cz)` cell.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_locker_position_cells(
+    pos_x: f32,
+    pos_z: f32,
+    radius: f32,
+    oper_item_grid: f32,
+    inv_oper_item_grid: f32,
+    ctx: *mut core::ffi::c_void,
+    callback: Option<unsafe extern "C" fn(ctx: *mut core::ffi::c_void, cx: i32, cz: i32)>,
+) {
+    let Some(cb) = callback else {
+        return;
+    };
+    ai::ai_locker_position_cells(
+        pos_x,
+        pos_z,
+        radius,
+        oper_item_grid,
+        inv_oper_item_grid,
+        |cx, cz| {
+            // SAFETY: caller promises `cb` is safe to invoke with `ctx`.
+            unsafe { cb(ctx, cx, cz) };
+        },
+    );
+}

@@ -712,6 +712,78 @@ pub fn clamp_preferred_view_distance(distance: f32) -> f32 {
     distance.clamp(K_MIN_VIEW_DISTANCE, K_MAX_VIEW_DISTANCE)
 }
 
+// --- ControlsConfig & ContextControlsConfig ---
+
+pub const INPUT_DEVICE_KEYBOARD: i32 = 0x0000_0000;
+pub const INPUT_DEVICE_MOUSE: i32 = 0x0001_0000;
+pub const K_CONTEXT_CONTROLS_VERSION: i32 = 3;
+
+/// Mirrors `IsKbmCode` (`ControlsConfig.cpp`).
+///
+/// True if `packed_code` is non-negative and its device class matches
+/// `device_keyboard` or `device_mouse`.
+#[inline]
+pub fn is_kbm_code(
+    packed_code: i32,
+    device_mask: i32,
+    device_keyboard: i32,
+    device_mouse: i32,
+) -> bool {
+    if packed_code < 0 {
+        return false;
+    }
+    let dev = packed_code & device_mask;
+    dev == device_keyboard || dev == device_mouse
+}
+
+/// Mirrors modifier list pad/truncate in `ControlsConfig::Load` (`ControlsConfig.cpp`).
+///
+/// Pads with `-1` when `mods.len() < target_len` and truncates when longer.
+pub fn normalize_modifier_list(mods: &mut Vec<i32>, target_len: usize) {
+    while mods.len() < target_len {
+        mods.push(-1);
+    }
+    if mods.len() > target_len {
+        mods.truncate(target_len);
+    }
+}
+
+/// Mirrors the modifier emission check in `ControlsConfig::Save` (`ControlsConfig.cpp`).
+#[inline]
+pub fn has_any_modifier(mods: &[i32]) -> bool {
+    mods.iter().any(|&m| m >= 0)
+}
+
+/// Mirrors `ContextPrefix` (`ContextControlsConfig.cpp`).
+///
+/// Returns a NUL-terminated static C string matching all 13 `InputContext`
+/// enum values (`0..=12`), or `b"ctxUnknown\0"` for anything else.
+#[inline]
+pub fn context_controls_prefix(ctx: i32) -> &'static [u8] {
+    match ctx {
+        0 => b"ctxMenu\0",
+        1 => b"ctxInfantry\0",
+        2 => b"ctxCarDriver\0",
+        3 => b"ctxTankDriver\0",
+        4 => b"ctxTankGunner\0",
+        5 => b"ctxHeliPilot\0",
+        6 => b"ctxPlanePilot\0",
+        7 => b"ctxShipDriver\0",
+        8 => b"ctxGunner\0",
+        9 => b"ctxSpectator\0",
+        10 => b"ctxMap\0",
+        11 => b"ctxChat\0",
+        12 => b"ctxEditor\0",
+        _ => b"ctxUnknown\0",
+    }
+}
+
+/// Mirrors `version < kContextControlsVersion` in `ContextControlsConfig::Load`.
+#[inline]
+pub fn should_seed_context_defaults(version: i32) -> bool {
+    version < K_CONTEXT_CONTROLS_VERSION
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1074,5 +1146,79 @@ mod tests {
         assert_eq!(clamp_preferred_view_distance(5000.0), 5000.0);
         assert_eq!(clamp_preferred_view_distance(5000.1), K_MAX_VIEW_DISTANCE);
         assert_eq!(clamp_preferred_view_distance(100_000.0), K_MAX_VIEW_DISTANCE);
+    }
+
+    #[test]
+    fn controls_config_kbm_and_modifiers() {
+        assert!(!is_kbm_code(-1, INPUT_DEVICE_MASK, INPUT_DEVICE_KEYBOARD, INPUT_DEVICE_MOUSE));
+        assert!(is_kbm_code(0x0000_001e, INPUT_DEVICE_MASK, INPUT_DEVICE_KEYBOARD, INPUT_DEVICE_MOUSE));
+        assert!(is_kbm_code(
+            INPUT_DEVICE_MOUSE | 2,
+            INPUT_DEVICE_MASK,
+            INPUT_DEVICE_KEYBOARD,
+            INPUT_DEVICE_MOUSE
+        ));
+        assert!(!is_kbm_code(
+            INPUT_DEVICE_STICK | 0,
+            INPUT_DEVICE_MASK,
+            INPUT_DEVICE_KEYBOARD,
+            INPUT_DEVICE_MOUSE
+        ));
+        assert!(!is_kbm_code(
+            INPUT_DEVICE_STICK_AXIS | 1,
+            INPUT_DEVICE_MASK,
+            INPUT_DEVICE_KEYBOARD,
+            INPUT_DEVICE_MOUSE
+        ));
+        assert!(!is_kbm_code(
+            INPUT_DEVICE_STICK_POV | 4,
+            INPUT_DEVICE_MASK,
+            INPUT_DEVICE_KEYBOARD,
+            INPUT_DEVICE_MOUSE
+        ));
+
+        let mut mods = vec![42];
+        normalize_modifier_list(&mut mods, 4);
+        assert_eq!(mods, vec![42, -1, -1, -1]);
+        normalize_modifier_list(&mut mods, 2);
+        assert_eq!(mods, vec![42, -1]);
+        normalize_modifier_list(&mut mods, 0);
+        assert!(mods.is_empty());
+
+        assert!(!has_any_modifier(&[]));
+        assert!(!has_any_modifier(&[-1, -2, i32::MIN]));
+        assert!(has_any_modifier(&[-1, 0]));
+        assert!(has_any_modifier(&[15]));
+    }
+
+    #[test]
+    fn context_controls_prefix_and_seed_defaults() {
+        let expected: &[(i32, &[u8])] = &[
+            (0, b"ctxMenu\0"),
+            (1, b"ctxInfantry\0"),
+            (2, b"ctxCarDriver\0"),
+            (3, b"ctxTankDriver\0"),
+            (4, b"ctxTankGunner\0"),
+            (5, b"ctxHeliPilot\0"),
+            (6, b"ctxPlanePilot\0"),
+            (7, b"ctxShipDriver\0"),
+            (8, b"ctxGunner\0"),
+            (9, b"ctxSpectator\0"),
+            (10, b"ctxMap\0"),
+            (11, b"ctxChat\0"),
+            (12, b"ctxEditor\0"),
+            (13, b"ctxUnknown\0"),
+            (-1, b"ctxUnknown\0"),
+            (999, b"ctxUnknown\0"),
+        ];
+        for &(ctx, prefix) in expected {
+            assert_eq!(context_controls_prefix(ctx), prefix);
+        }
+
+        assert!(should_seed_context_defaults(-1));
+        assert!(should_seed_context_defaults(0));
+        assert!(should_seed_context_defaults(2));
+        assert!(!should_seed_context_defaults(3));
+        assert!(!should_seed_context_defaults(4));
     }
 }

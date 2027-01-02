@@ -59,6 +59,14 @@ extern "C"
     float prs_target_fading_spotability(int32_t now_ms, int32_t spotability_time_ms, float spotability);
     float prs_target_fading_accuracy(int32_t now_ms, int32_t accuracy_time_ms, float accuracy);
     void prs_target_limit_error(const PrsVec3* pos_error, float error, PrsVec3* out);
+    void prs_target_extrapolated_aiming_pos(const float position[3], const float speed[3], float time_from_seen,
+                                            float out[3]);
+
+    void prs_make_destroyed_vertex(const float pos[3], float y_offset, int32_t seed, float coef,
+                                   const float random_table[1024], float out[3]);
+    void prs_make_tree_destroyed_vertex(const float pos[3], float y_offset, int32_t seed, float coef,
+                                        const float random_table[1024], float out[3]);
+    uint32_t prs_clip_land_keep_flags(uint32_t clip, uint32_t land_mask, uint32_t land_keep);
 
 #ifdef __cplusplus
 } // extern "C"

@@ -647,3 +647,21 @@ pub extern "C" fn prs_sensor_unimportance(
         Vector3::new(to_x, to_y, to_z),
     )
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoadListCell {
+    pub x: i32,
+    pub z: i32,
+}
+
+#[no_mangle]
+pub extern "C" fn prs_select_road_list_cell(
+    x: f32,
+    z: f32,
+    inv_land_grid: f32,
+    land_range_mask: i32,
+) -> RoadListCell {
+    let (cx, cz) = terrain::select_road_list_cell(x, z, inv_land_grid, land_range_mask);
+    RoadListCell { x: cx, z: cz }
+}

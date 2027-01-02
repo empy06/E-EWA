@@ -1254,6 +1254,24 @@ pub fn road_heur(from: Vector3, to: Vector3) -> f32 {
     (f64::from((to - from).size()) * 0.5_f64) as f32
 }
 
+/// Exact port of the cell selection and clamping in `RoadNet::SelectRoadList` (`Roads.cpp`).
+#[inline]
+pub fn select_road_list_cell(x: f32, z: f32, inv_land_grid: f32, land_range_mask: i32) -> (i32, i32) {
+    let mut xx = to_int_floor(x * inv_land_grid);
+    let mut zz = to_int_floor(z * inv_land_grid);
+    if xx < 0 {
+        xx = 0;
+    } else if xx > land_range_mask {
+        xx = land_range_mask;
+    }
+    if zz < 0 {
+        zz = 0;
+    } else if zz > land_range_mask {
+        zz = land_range_mask;
+    }
+    (xx, zz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1718,5 +1736,21 @@ mod tests {
         assert!(sensor_unimportance(f32::NAN, z, z).is_nan());
         // Infinity distance doubles twice.
         assert_eq!(sensor_unimportance(1.0, z, Vector3::new(f32::INFINITY, 0.0, 0.0)), 8.0);
+    }
+
+    #[test]
+    fn select_road_list_cell_edges() {
+        // In range.
+        assert_eq!(select_road_list_cell(125.0, 275.0, 1.0 / 50.0, 255), (2, 5));
+        // Negative coordinates clamped to 0.
+        assert_eq!(select_road_list_cell(-100.0, -0.1, 1.0 / 50.0, 255), (0, 0));
+        // Beyond mask clamped to land_range_mask.
+        assert_eq!(select_road_list_cell(99999.0, 12800.0, 1.0 / 50.0, 255), (255, 255));
+        // Mixed out-of-range axes.
+        assert_eq!(select_road_list_cell(-50.0, 50000.0, 1.0 / 50.0, 255), (0, 255));
+        // toIntFloor(x) = toInt(x - 0.5) uses round-ties-to-even:
+        // odd integer 255.0 -> 254.5 -> 254; even integer 254.0 -> 253.5 -> 254; 256.0 -> 255.5 -> 256 clamped to 255.
+        assert_eq!(select_road_list_cell(255.0 * 64.0, 254.0 * 64.0, 1.0 / 64.0, 255), (254, 254));
+        assert_eq!(select_road_list_cell(256.0 * 64.0, 255.1 * 64.0, 1.0 / 64.0, 255), (255, 255));
     }
 }

@@ -72,6 +72,10 @@ extern "C"
     void prs_ai_rotate_arcade_xz(float pos_x, float pos_z, float angle_deg, float center_x, float center_z, float alpha,
                                  float* out_x, float* out_z, float* out_angle_deg);
 
+    typedef void (*PrsAiCellCallback)(void* ctx, int32_t cx, int32_t cz);
+    void prs_ai_locker_position_cells(float pos_x, float pos_z, float radius, float oper_item_grid,
+                                      float inv_oper_item_grid, void* ctx, PrsAiCellCallback callback);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

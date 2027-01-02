@@ -41,6 +41,9 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 
 #include <Poseidon/AI/Path/AIDefs.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameAi.h>
+#endif
 #pragma warning(disable : 4355)
 
 namespace Poseidon
@@ -125,6 +128,11 @@ void AILocker::UnlockItem(int x, int z, bool soldier)
 
 void AILocker::LockPosition(Vector3Val pos, float radius, bool soldier, float size)
 {
+#if POSEIDON_USE_RUST
+    auto lockCb = [](void* ctx, int32_t cx, int32_t cz) { static_cast<AILocker*>(ctx)->LockItem(cx, cz, true); };
+    prs_ai_locker_position_cells(pos.X(), pos.Z(), radius, OperItemGrid, InvOperItemGrid, this, lockCb);
+    int xx, x, zz, z;
+#else
     int LockRange = toIntCeil(radius * InvOperItemGrid);
     if (LockRange < 0)
     {
@@ -145,6 +153,7 @@ void AILocker::LockPosition(Vector3Val pos, float radius, bool soldier, float si
             }
         }
     }
+#endif
 
     AI_ERROR(GRoadNet);
     x = toIntFloor(pos.X() * InvLandGrid);
@@ -215,6 +224,10 @@ void AILocker::LockPosition(Vector3Val pos, float radius, bool soldier, float si
 
 void AILocker::UnlockPosition(Vector3Val pos, float radius, bool soldier)
 {
+#if POSEIDON_USE_RUST
+    auto unlockCb = [](void* ctx, int32_t cx, int32_t cz) { static_cast<AILocker*>(ctx)->UnlockItem(cx, cz, true); };
+    prs_ai_locker_position_cells(pos.X(), pos.Z(), radius, OperItemGrid, InvOperItemGrid, this, unlockCb);
+#else
     int LockRange = toIntCeil(radius * InvOperItemGrid);
     if (LockRange < 0)
     {
@@ -235,6 +248,7 @@ void AILocker::UnlockPosition(Vector3Val pos, float radius, bool soldier)
             }
         }
     }
+#endif
     int i, n = _fields.Size();
     for (i = 0; i < n; i++)
     {

@@ -244,6 +244,13 @@ extern "C"
 
     float prs_ui_game_settings_clamp_preferred_view_distance(float distance);
 
+    bool prs_ui_controls_is_kbm_code(int32_t packed_code, int32_t device_mask, int32_t device_keyboard,
+                                     int32_t device_mouse);
+    size_t prs_ui_controls_normalize_modifier_list(int32_t* mods, size_t current_len, size_t target_len, size_t cap);
+    bool prs_ui_controls_has_any_modifier(const int32_t* mods, size_t len);
+    const char* prs_ui_context_controls_prefix(int32_t ctx);
+    bool prs_ui_context_controls_should_seed_defaults(int32_t version);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
