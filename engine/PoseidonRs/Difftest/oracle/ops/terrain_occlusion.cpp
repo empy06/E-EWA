@@ -264,7 +264,8 @@ ORACLE_OP(terrain_occlusion)
             case 10:
             {
                 occ.RenderProjectedPoly(poly);
-                // Re-read shadow via SampleCoverage at each pixel to inspect exact Z-buffer bytes.
+                // Re-read into a separate vector via SampleCoverage so shadow stays dedicated to op 8/9/11.
+                std::vector<Poseidon::OccZType> readback(shadow.size());
                 for (int x = 0; x < w; x++)
                 {
                     for (int y = 0; y < h; y++)
@@ -282,11 +283,11 @@ ORACLE_OP(terrain_occlusion)
                                 lo = mid + 1;
                             }
                         }
-                        shadow[static_cast<size_t>(x) * static_cast<size_t>(h) + static_cast<size_t>(y)] =
+                        readback[static_cast<size_t>(x) * static_cast<size_t>(h) + static_cast<size_t>(y)] =
                             static_cast<Poseidon::OccZType>(lo);
                     }
                 }
-                DumpBuffer(out, key + ".buf", shadow);
+                DumpBuffer(out, key + ".buf", readback);
                 break;
             }
             case 11:

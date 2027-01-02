@@ -254,7 +254,9 @@ pub unsafe extern "C" fn prs_occ_render_projected_poly(
     verts: *const f32,
     n: usize,
 ) {
-    let len = w.saturating_mul(h);
+    let Some(len) = w.checked_mul(h) else {
+        return;
+    };
     if len == 0 || data.is_null() {
         return;
     }
@@ -280,7 +282,9 @@ pub unsafe extern "C" fn prs_occ_render_tri(
     vlp: *const f32,
     vrp: *const f32,
 ) {
-    let len = w.saturating_mul(h);
+    let Some(len) = w.checked_mul(h) else {
+        return;
+    };
     if len == 0 || data.is_null() || vip.is_null() || vlp.is_null() || vrp.is_null() {
         return;
     }
@@ -310,7 +314,9 @@ pub unsafe extern "C" fn prs_occ_test_rect(
     if col.is_null() || rect_w == 0 || rect_h == 0 || buf_h == 0 {
         return false;
     }
-    let span = (rect_w - 1).saturating_mul(buf_h).saturating_add(rect_h);
+    let Some(span) = (rect_w - 1).checked_mul(buf_h).and_then(|v| v.checked_add(rect_h)) else {
+        return false;
+    };
     // SAFETY: promised by the caller.
     let slice = unsafe { std::slice::from_raw_parts(col, span) };
     terrain::occ_test_rect(slice, buf_h, 0, rect_w, rect_h, max_z)
@@ -335,7 +341,9 @@ pub unsafe extern "C" fn prs_occ_test_projected_bbox(
     max_y: f32,
     max_z: f32,
 ) -> bool {
-    let len = w.saturating_mul(h);
+    let Some(len) = w.checked_mul(h) else {
+        return false;
+    };
     if len == 0 || data.is_null() {
         return false;
     }
@@ -368,7 +376,9 @@ pub unsafe extern "C" fn prs_occ_test_point(
     py: f32,
     pz: f32,
 ) -> bool {
-    let len = w.saturating_mul(h);
+    let Some(len) = w.checked_mul(h) else {
+        return false;
+    };
     if len == 0 || data.is_null() {
         return false;
     }
@@ -393,7 +403,9 @@ pub unsafe extern "C" fn prs_occ_sample_coverage(
     size_y: i32,
     nearest_z: i8,
 ) -> f32 {
-    let len = w.saturating_mul(h);
+    let Some(len) = w.checked_mul(h) else {
+        return 0.0;
+    };
     if len == 0 || data.is_null() {
         return 0.0;
     }
