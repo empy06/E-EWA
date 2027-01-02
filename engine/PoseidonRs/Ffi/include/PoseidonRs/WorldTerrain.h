@@ -1,0 +1,35 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* OcclusionPoly pure math (engine/PoseidonRs/World/src/terrain.rs). */
+bool prs_occ_poly_clip_plane(const float* src_verts, size_t src_n, float nx, float ny, float nz, float d,
+                             float* dst_verts, size_t dst_cap, size_t* dst_n);
+void prs_occ_poly_clip(float* verts, size_t* n, size_t cap, float c_near, float c_far, uint32_t clip_flags);
+void prs_occ_poly_perspective(float* verts, size_t n);
+void prs_occ_poly_transform(float* verts, size_t n, const float* m);
+void prs_occ_poly_sum_xy_volume(const float* verts, size_t n, float* volume, float* cov);
+void prs_occ_poly_sum_cross_products(const float* verts, size_t n, float* sum);
+void prs_occ_poly_sum_positions(const float* verts, size_t n, float* sum, int32_t* count);
+
+/* Occlusion Z-buffer math (signed 8-bit, column-major x * h + y). */
+void prs_occ_clear(int8_t* data, size_t len);
+void prs_occ_render_span(int8_t* col, size_t buf_len, size_t y_beg, size_t height, int8_t z);
+void prs_occ_render_projected_poly(int8_t* data, size_t w, size_t h, float w2, float h2, const float* verts, size_t n);
+void prs_occ_render_tri(int8_t* data, size_t w, size_t h, float w2, float h2, const float* vip, const float* vlp,
+                        const float* vrp);
+bool prs_occ_test_rect(const int8_t* col, size_t buf_h, size_t rect_w, size_t rect_h, int8_t max_z);
+bool prs_occ_test_projected_bbox(const int8_t* data, size_t w, size_t h, float w2, float h2, float min_x, float min_y,
+                                 float min_z, float max_x, float max_y, float max_z);
+bool prs_occ_test_point(const int8_t* data, size_t w, size_t h, float w2, float h2, float px, float py, float pz);
+float prs_occ_sample_coverage(const int8_t* data, size_t w, size_t h, int32_t x, int32_t y, int32_t size_x,
+                              int32_t size_y, int8_t nearest_z);
+
+#ifdef __cplusplus
+}
+#endif

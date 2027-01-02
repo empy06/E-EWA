@@ -27,6 +27,7 @@ mod rtm;
 mod stringtable;
 mod text;
 mod wave;
+mod world_terrain;
 mod wrp;
 
 pub use fs::*;
@@ -41,6 +42,7 @@ pub use rtm::*;
 pub use stringtable::*;
 pub use text::*;
 pub use wave::*;
+pub use world_terrain::*;
 pub use wrp::*;
 
 pub type WriteFn = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);

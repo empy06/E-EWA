@@ -1,1 +1,934 @@
-//! Terrain and geography leaf math.
+//! Terrain and geography leaf math: `OcclusionPoly` and `Occlusion` Z-buffer operations.
+//!
+//! Ported from `engine/Poseidon/World/Terrain/Occlusion.{hpp,cpp}` with matching `f32` operation
+//! order, 16.16 fixed-point arithmetic (`Fixed`), and signed `i8` column-major Z-buffer layout.
+
+/// Maximum number of vertices in an [`OcclusionPoly`] (matches `Poseidon::MaxPoly`).
+pub const MAX_POLY: usize = 192;
+
+/// Signed 8-bit occlusion Z representing the far plane (`0x7f`).
+pub const OCC_Z_FAR: i8 = 0x7f;
+
+/// Signed 8-bit occlusion Z representing the near plane (`-0x80`).
+pub const OCC_Z_NEAR: i8 = -0x80;
+
+/// Fill byte written by `Occlusion::Clear` for signed 8-bit occlusions (`0x80`).
+pub const OCC_Z_FAR_FILL_BYTE: u8 = 0x80;
+
+/// Frustum clip flags matching `Poseidon::ClipFlags` in `Core/Types.hpp`.
+pub const CLIP_FRONT: u32 = 1;
+pub const CLIP_BACK: u32 = 2;
+pub const CLIP_LEFT: u32 = 4;
+pub const CLIP_RIGHT: u32 = 8;
+pub const CLIP_BOTTOM: u32 = 16;
+pub const CLIP_TOP: u32 = 32;
+
+/// `2^(-1/3)` constant used by `OcclusionPoly::SumXYVolume`.
+const RO: f32 = 0.793_700_5;
+
+/// `Poseidon::toInt(float)` — round to nearest, ties to even, saturating to `[i32::MIN, i32::MAX]`.
+#[inline]
+pub fn to_int(fval: f32) -> i32 {
+    let r = fval.round_ties_even();
+    if r >= 2_147_483_648.0 {
+        i32::MAX
+    } else if r < -2_147_483_648.0 {
+        i32::MIN
+    } else {
+        r as i32
+    }
+}
+
+/// `Poseidon::toIntFloor(x)` = `toInt(x - 0.5f)`.
+#[inline]
+pub fn to_int_floor(x: f32) -> i32 {
+    to_int(x - 0.5)
+}
+
+/// `Poseidon::toIntCeil(x)` = `toInt(x + 0.5f)`.
+#[inline]
+pub fn to_int_ceil(x: f32) -> i32 {
+    to_int(x + 0.5)
+}
+
+/// `FloatToOccZ(float)` for signed 8-bit `OccZType`.
+#[inline]
+pub fn float_to_occ_z(x: f32) -> i8 {
+    let xi = i64::from(OCC_Z_FAR) - i64::from(to_int(x * 0.25));
+    xi.clamp(i64::from(OCC_Z_NEAR), i64::from(OCC_Z_FAR)) as i8
+}
+
+/// 16.16 signed fixed-point number matching `Poseidon::Foundation::Fixed`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+struct Fixed(i32);
+
+impl Fixed {
+    const ZERO: Self = Self(0);
+
+    #[inline]
+    fn from_int(i: i32) -> Self {
+        Self((i as u32).wrapping_shl(16) as i32)
+    }
+
+    #[inline]
+    fn from_f32(f: f32) -> Self {
+        Self(to_int(f * 65536.0))
+    }
+
+    #[inline]
+    fn to_int_ceil(self) -> i32 {
+        self.0.wrapping_add(0xffff) >> 16
+    }
+
+    #[inline]
+    fn to_f32(self) -> f32 {
+        (self.0 as f32) * (1.0_f32 / 65536.0_f32)
+    }
+
+    #[inline]
+    fn add(self, rhs: Self) -> Self {
+        Self(self.0.wrapping_add(rhs.0))
+    }
+
+    #[inline]
+    fn sub(self, rhs: Self) -> Self {
+        Self(self.0.wrapping_sub(rhs.0))
+    }
+
+    #[inline]
+    fn mul(self, rhs: Self) -> Self {
+        Self(((i64::from(self.0) * i64::from(rhs.0)) >> 16) as i32)
+    }
+
+    #[inline]
+    fn invert(self) -> f32 {
+        if self.0 != 0 {
+            1.0_f32 / self.to_f32()
+        } else {
+            0.0_f32
+        }
+    }
+}
+
+#[inline]
+fn calc_zh_delta(beg: Fixed, end: Fixed, inv_dist: f32) -> Fixed {
+    Fixed::from_f32(end.sub(beg).to_f32() * inv_dist)
+}
+
+#[derive(Copy, Clone, Debug)]
+struct HPoint {
+    x: Fixed,
+    y: Fixed,
+}
+
+impl HPoint {
+    #[inline]
+    fn from_screen(v: [f32; 3], w2: f32, h2: f32) -> Self {
+        Self { x: Fixed::from_f32(v[0] * w2 + w2), y: Fixed::from_f32(v[1] * h2 + h2) }
+    }
+}
+
+#[inline]
+fn v_add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+#[inline]
+fn v_sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+#[inline]
+fn v_mul_s(a: [f32; 3], s: f32) -> [f32; 3] {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+#[inline]
+fn v_dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (a[0] * b[0] + a[1] * b[1]) + a[2] * b[2]
+}
+
+#[inline]
+fn v_cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+#[inline]
+fn sum_xy_volume_tri(
+    sum_volume: &mut f32,
+    sum_cov: &mut [f32; 3],
+    mut a: [f32; 3],
+    mut b: [f32; 3],
+    mut c: [f32; 3],
+) {
+    let mut sign = 1.0_f32;
+    if a[2] > b[2] {
+        core::mem::swap(&mut a, &mut b);
+        sign = -sign;
+    }
+    if b[2] > c[2] {
+        core::mem::swap(&mut b, &mut c);
+        sign = -sign;
+        if a[2] > b[2] {
+            core::mem::swap(&mut a, &mut b);
+            sign = -sign;
+        }
+    }
+
+    let ba_x = b[0] - a[0];
+    let ba_y = b[1] - a[1];
+    let ca_x = c[0] - a[0];
+    let ca_y = c[1] - a[1];
+    let xy_area = (ba_x * ca_y - ba_y * ca_x) * sign;
+
+    // A segment
+    let a_xy = [a[0], a[1], 0.0];
+    let b_xy = [b[0], b[1], 0.0];
+    let c_xy = [c[0], c[1], 0.0];
+    let t_a = v_add(
+        v_mul_s(v_add(v_add(a_xy, b_xy), c_xy), 1.0_f32 / 3.0_f32),
+        [0.0, 0.0, a[2] * 0.5_f32],
+    );
+    let v_a = xy_area * 0.5_f32 * a[2];
+
+    // B segment
+    let b_sum = v_add(v_add(v_add(b, [c[0], c[1], b[2]]), [b[0], b[1], a[2]]), [c[0], c[1], a[2]]);
+    let t_b = v_add(v_mul_s(a, 1.0_f32 - RO), v_mul_s(b_sum, RO * (1.0_f32 / 4.0_f32)));
+    let v_b = xy_area * (1.0_f32 / 3.0_f32) * (b[2] - a[2]);
+
+    // C segment
+    let c_sum = v_add(v_add(b, [c[0], c[1], b[2]]), c);
+    let t_c = v_add(v_mul_s(a, 1.0_f32 - RO), v_mul_s(c_sum, RO * (1.0_f32 / 3.0_f32)));
+    let v_c = xy_area * (1.0_f32 / 6.0_f32) * (c[2] - b[2]);
+
+    *sum_volume += (v_a + v_b) + v_c;
+    let cov_add = v_add(v_add(v_mul_s(t_a, v_a), v_mul_s(t_b, v_b)), v_mul_s(t_c, v_c));
+    *sum_cov = v_add(*sum_cov, cov_add);
+}
+
+/// Pure-math port of `Poseidon::OcclusionPoly`.
+#[derive(Clone, Debug)]
+pub struct OcclusionPoly {
+    n: usize,
+    v: [[f32; 3]; MAX_POLY],
+}
+
+impl Default for OcclusionPoly {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OcclusionPoly {
+    pub const fn new() -> Self {
+        Self { n: 0, v: [[0.0; 3]; MAX_POLY] }
+    }
+
+    pub fn from_slice(verts: &[[f32; 3]]) -> Self {
+        let mut poly = Self::new();
+        let count = verts.len().min(MAX_POLY);
+        poly.v[..count].copy_from_slice(&verts[..count]);
+        poly.n = count;
+        poly
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.n
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.n == 0
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.n = 0;
+    }
+
+    #[inline]
+    pub fn vertices(&self) -> &[[f32; 3]] {
+        &self.v[..self.n]
+    }
+
+    #[inline]
+    pub fn get(&self, index: usize) -> [f32; 3] {
+        self.v[index]
+    }
+
+    #[inline]
+    pub fn add(&mut self, vert: [f32; 3]) {
+        if self.n < MAX_POLY {
+            self.v[self.n] = vert;
+            self.n += 1;
+        }
+    }
+
+    /// Clip polygon against a single half-space `normal . p + d >= 0`.
+    /// Returns `true` if the polygon changed (or had fewer than 3 vertices).
+    pub fn clip_plane(&self, res: &mut OcclusionPoly, normal: [f32; 3], d: f32) -> bool {
+        res.n = 0;
+        if self.n < 3 {
+            return true;
+        }
+
+        let mut p_idx = self.n - 1;
+        let mut p_out = v_dot(normal, self.v[p_idx]) + d < 0.0;
+        let mut change = false;
+
+        for i in 0..self.n {
+            let a_v = self.v[i];
+            let a_out = v_dot(normal, a_v) + d < 0.0;
+            if a_out != p_out {
+                let in_v = a_v;
+                let out_v = self.v[p_idx];
+                let t = (v_dot(in_v, normal) + d) / v_dot(normal, v_sub(in_v, out_v));
+                res.add(v_add(in_v, v_mul_s(v_sub(out_v, in_v), t)));
+                change = true;
+            }
+            if !a_out {
+                res.add(a_v);
+            } else {
+                change = true;
+            }
+            p_idx = i;
+            p_out = a_out;
+        }
+
+        if res.n < 3 {
+            res.n = 0;
+        }
+        change
+    }
+
+    /// Clip polygon against up to 6 view-frustum planes selected by `clip_flags`.
+    pub fn clip(&mut self, c_near: f32, c_far: f32, clip_flags: u32) {
+        let mut temp = OcclusionPoly::new();
+        let mut src_is_self = true;
+
+        let planes = [
+            (CLIP_FRONT, [0.0, 0.0, 1.0], -c_near),
+            (CLIP_BACK, [0.0, 0.0, -1.0], c_far),
+            (CLIP_LEFT, [1.0, 0.0, 1.0], 0.0),
+            (CLIP_RIGHT, [-1.0, 0.0, 1.0], 0.0),
+            (CLIP_TOP, [0.0, 1.0, 1.0], 0.0),
+            (CLIP_BOTTOM, [0.0, -1.0, 1.0], 0.0),
+        ];
+
+        for (flag, normal, d) in planes {
+            if (clip_flags & flag) != 0 {
+                let changed = if src_is_self {
+                    self.clip_plane(&mut temp, normal, d)
+                } else {
+                    temp.clip_plane(self, normal, d)
+                };
+                if changed {
+                    src_is_self = !src_is_self;
+                }
+            }
+        }
+
+        if !src_is_self {
+            self.n = temp.n;
+            self.v[..temp.n].copy_from_slice(&temp.v[..temp.n]);
+        }
+    }
+
+    /// Divide `x` and `y` of each vertex by `z` (leaving `z` unchanged).
+    pub fn perspective(&mut self) {
+        for v in &mut self.v[..self.n] {
+            let inv_z = 1.0_f32 / v[2];
+            v[0] *= inv_z;
+            v[1] *= inv_z;
+        }
+    }
+
+    /// Apply affine 3x4 row-major matrix `[m00, m01, m02, tx, m10, ..., tz]` (`FastTransform`).
+    pub fn transform(&mut self, m: &[f32; 12]) {
+        for v in &mut self.v[..self.n] {
+            let [x, y, z] = *v;
+            let r0 = ((m[0] * x + m[1] * y) + m[2] * z) + m[3];
+            let r1 = ((m[4] * x + m[5] * y) + m[6] * z) + m[7];
+            let r2 = ((m[8] * x + m[9] * y) + m[10] * z) + m[11];
+            *v = [r0, r1, r2];
+        }
+    }
+
+    /// Accumulate signed volume and center-of-volume between polygon fan and XY plane.
+    pub fn sum_xy_volume(&self, volume: &mut f32, cov: &mut [f32; 3]) {
+        if self.n < 3 {
+            return;
+        }
+        let ip = self.v[0];
+        for i in 2..self.n {
+            let lp = self.v[i - 1];
+            let rp = self.v[i];
+            sum_xy_volume_tri(volume, cov, ip, lp, rp);
+        }
+    }
+
+    /// Accumulate cross products of triangle fan edges relative to vertex 0.
+    pub fn sum_cross_products(&self, sum: &mut [f32; 3]) {
+        if self.n < 3 {
+            return;
+        }
+        let ip = self.v[0];
+        for i in 2..self.n {
+            let lp = self.v[i - 1];
+            let rp = self.v[i];
+            let lmi = v_sub(lp, ip);
+            let rmi = v_sub(rp, ip);
+            *sum = v_add(*sum, v_cross(lmi, rmi));
+        }
+    }
+
+    /// Accumulate vertex positions and vertex count.
+    pub fn sum_positions(&self, sum: &mut [f32; 3], count: &mut i32) {
+        for &v in &self.v[..self.n] {
+            *sum = v_add(*sum, v);
+            *count = count.wrapping_add(1);
+        }
+    }
+}
+
+/// Fill an occlusion Z-buffer with `OCC_Z_NEAR` (`0x80` fill byte).
+#[inline]
+pub fn occ_clear(data: &mut [i8]) {
+    data.fill(OCC_Z_FAR_FILL_BYTE as i8);
+}
+
+/// Render a vertical span within a single column slice.
+#[inline]
+pub fn occ_render_span(col: &mut [i8], y_beg: usize, height: usize, z: i8) {
+    if y_beg >= col.len() || height == 0 {
+        return;
+    }
+    let end = y_beg.saturating_add(height).min(col.len());
+    for cell in &mut col[y_beg..end] {
+        if *cell < z {
+            *cell = z;
+        }
+    }
+}
+
+/// Rasterize a projected convex polygon into a column-major signed-8-bit occlusion buffer.
+pub fn occ_render_projected_poly(
+    data: &mut [i8],
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+    poly: &OcclusionPoly,
+) {
+    let n = poly.len();
+    if n < 3 || w == 0 || h == 0 || data.len() < w.saturating_mul(h) {
+        return;
+    }
+
+    let mut far_z = 0.0_f32;
+    let mut left_i = 0usize;
+    let mut left_x = 1e10_f32;
+    for i in 0..n {
+        let v = poly.get(i);
+        if far_z < v[2] {
+            far_z = v[2];
+        }
+        if left_x > v[0] {
+            left_x = v[0];
+            left_i = i;
+        }
+    }
+
+    let mut t_nxt = if left_i == 0 { n - 1 } else { left_i - 1 };
+    let mut b_nxt = if left_i + 1 >= n { 0 } else { left_i + 1 };
+
+    let min_z_occ = float_to_occ_z(far_z);
+
+    let mut tp = HPoint::from_screen(poly.get(left_i), w2, h2);
+    let mut bp = tp;
+    let mut tnp = HPoint::from_screen(poly.get(t_nxt), w2, h2);
+    let mut bnp = HPoint::from_screen(poly.get(b_nxt), w2, h2);
+
+    let mut y_t = Fixed::ZERO;
+    let mut dx_t = Fixed::ZERO;
+    let mut y_b = Fixed::ZERO;
+    let mut dx_b = Fixed::ZERO;
+
+    let mut cur_c = tp.x.to_int_ceil();
+    let mut vert_rest = (n as i32) - 2;
+    let mut recalc_t = true;
+    let mut recalc_b = true;
+    let h_i32 = h as i32;
+
+    while vert_rest >= 0 {
+        let nxt_ct = tnp.x.to_int_ceil();
+        let nxt_cb = bnp.x.to_int_ceil();
+
+        if nxt_ct > cur_c && recalc_t {
+            recalc_t = false;
+            let skip = Fixed::from_int(cur_c).sub(tp.x);
+            let inv_d = tnp.x.sub(tp.x).invert();
+            dx_t = calc_zh_delta(tp.y, tnp.y, inv_d);
+            y_t = tp.y.add(skip.mul(dx_t));
+        }
+
+        if nxt_cb > cur_c && recalc_b {
+            recalc_b = false;
+            let skip = Fixed::from_int(cur_c).sub(bp.x);
+            let inv_d = bnp.x.sub(bp.x).invert();
+            dx_b = calc_zh_delta(bp.y, bnp.y, inv_d);
+            y_b = bp.y.add(skip.mul(dx_b));
+        }
+
+        let mut rest_t = nxt_ct.wrapping_sub(cur_c);
+        let mut rest_b = nxt_cb.wrapping_sub(cur_c);
+        let mut rest_total = h_i32.wrapping_sub(cur_c);
+
+        let mut rest_sure = rest_t;
+        if rest_sure > rest_b {
+            rest_sure = rest_b;
+        }
+        if rest_sure > rest_total {
+            rest_sure = rest_total;
+        }
+
+        if rest_sure > 0 {
+            for _ in 0..rest_sure {
+                if cur_c >= 0 && (cur_c as usize) < w {
+                    let mut beg = y_b.to_int_ceil();
+                    let mut end = y_t.to_int_ceil();
+                    if beg < 0 {
+                        beg = 0;
+                    }
+                    if end > h_i32 {
+                        end = h_i32;
+                    }
+                    if end > beg {
+                        let col_start = (cur_c as usize) * h;
+                        occ_render_span(
+                            &mut data[col_start..col_start + h],
+                            beg as usize,
+                            (end - beg) as usize,
+                            min_z_occ,
+                        );
+                    }
+                }
+                cur_c = cur_c.wrapping_add(1);
+                y_t = y_t.add(dx_t);
+                y_b = y_b.add(dx_b);
+            }
+        }
+
+        rest_t = rest_t.wrapping_sub(rest_sure);
+        rest_b = rest_b.wrapping_sub(rest_sure);
+        rest_total = rest_total.wrapping_sub(rest_sure);
+
+        if rest_total <= 0 {
+            break;
+        }
+
+        if rest_t == 0 {
+            tp = tnp;
+            t_nxt = if t_nxt == 0 { n - 1 } else { t_nxt - 1 };
+            vert_rest -= 1;
+            tnp = HPoint::from_screen(poly.get(t_nxt), w2, h2);
+            recalc_t = true;
+        }
+
+        if rest_b == 0 {
+            bp = bnp;
+            b_nxt = if b_nxt + 1 >= n { 0 } else { b_nxt + 1 };
+            vert_rest -= 1;
+            bnp = HPoint::from_screen(poly.get(b_nxt), w2, h2);
+            recalc_b = true;
+        }
+    }
+}
+
+/// Rasterize a single projected triangle into a column-major occlusion buffer.
+#[allow(clippy::too_many_arguments)]
+pub fn occ_render_tri(
+    data: &mut [i8],
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+    vip: [f32; 3],
+    vlp: [f32; 3],
+    vrp: [f32; 3],
+) {
+    let poly = OcclusionPoly::from_slice(&[vip, vlp, vrp]);
+    occ_render_projected_poly(data, w, h, w2, h2, &poly);
+}
+
+/// Test a `rect_w x rect_h` sub-rectangle in a column-major buffer with stride `buf_h`.
+/// Returns `true` if any cell in the rectangle has value `<= max_z`.
+pub fn occ_test_rect(
+    data: &[i8],
+    buf_h: usize,
+    start_offset: usize,
+    rect_w: usize,
+    rect_h: usize,
+    max_z: i8,
+) -> bool {
+    if rect_w == 0 || rect_h == 0 || buf_h == 0 {
+        return false;
+    }
+    let mut offset = start_offset;
+    for _ in 0..rect_w {
+        if offset >= data.len() {
+            return false;
+        }
+        let end = offset.saturating_add(rect_h).min(data.len());
+        for &z in &data[offset..end] {
+            if z <= max_z {
+                return true;
+            }
+        }
+        offset = offset.saturating_add(buf_h);
+    }
+    false
+}
+
+/// Test a projected screen-space bounding box against the occlusion buffer.
+#[allow(clippy::too_many_arguments)]
+pub fn occ_test_projected_bbox(
+    data: &[i8],
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+    min: [f32; 3],
+    max: [f32; 3],
+) -> bool {
+    if w == 0 || h == 0 || data.len() < w.saturating_mul(h) {
+        return false;
+    }
+    let wf = w as f32;
+    let hf = h as f32;
+    let min_fx = (min[0] * w2 + w2).clamp(0.0, wf);
+    let max_fx = (max[0] * w2 + w2).clamp(0.0, wf);
+    let min_fy = (min[1] * h2 + h2).clamp(0.0, hf);
+    let max_fy = (max[1] * h2 + h2).clamp(0.0, hf);
+
+    let minx = to_int_floor(min_fx);
+    let miny = to_int_floor(min_fy);
+    let maxx = to_int_ceil(max_fx);
+    let maxy = to_int_ceil(max_fy);
+
+    let xw = maxx.wrapping_sub(minx);
+    let yh = maxy.wrapping_sub(miny);
+    if yh <= 0 || xw <= 0 {
+        return false;
+    }
+
+    let nearest_z = float_to_occ_z(min[2]);
+    let start_x = (minx.max(0) as usize).min(w);
+    let start_y = (miny.max(0) as usize).min(h);
+    let rect_w = (xw as usize).min(w.saturating_sub(start_x));
+    let rect_h = (yh as usize).min(h.saturating_sub(start_y));
+    let start_offset = start_x * h + start_y;
+
+    occ_test_rect(data, h, start_offset, rect_w, rect_h, nearest_z)
+}
+
+/// Test a clip-space point against the occlusion buffer.
+pub fn occ_test_point(data: &[i8], w: usize, h: usize, w2: f32, h2: f32, pos: [f32; 3]) -> bool {
+    if pos[2] <= 0.0 || pos[0].abs() > pos[2] || pos[1].abs() > pos[2] {
+        return false;
+    }
+    if w == 0 || h == 0 || data.len() < w.saturating_mul(h) {
+        return false;
+    }
+    let inv_z = 1.0_f32 / pos[2];
+    let x = to_int(pos[0] * inv_z * w2 + w2);
+    let y = to_int(pos[1] * inv_z * h2 + h2);
+    if x < 0 || x >= w as i32 || y < 0 || y >= h as i32 {
+        return false;
+    }
+    let nearest_z = float_to_occ_z(pos[2]);
+    let z = data[(x as usize) * h + (y as usize)];
+    nearest_z >= z
+}
+
+/// Sample fraction of pixels in `[x - size_x, x + size_x] x [y - size_y, y + size_y]`
+/// (clamped to `[0, w-1] x [0, h-1]`) that are visible (`nearest_z >= z`).
+#[allow(clippy::too_many_arguments)]
+pub fn occ_sample_coverage(
+    data: &[i8],
+    w: usize,
+    h: usize,
+    x: i32,
+    y: i32,
+    size_x: i32,
+    size_y: i32,
+    nearest_z: i8,
+) -> f32 {
+    if w == 0 || h == 0 || data.len() < w.saturating_mul(h) {
+        return 0.0;
+    }
+    let x_min = x.saturating_sub(size_x).max(0);
+    let x_max = x.saturating_add(size_x).min((w as i32) - 1);
+    let y_min = y.saturating_sub(size_y).max(0);
+    let y_max = y.saturating_add(size_y).min((h as i32) - 1);
+
+    let mut visible = 0i32;
+    let mut total = 0i32;
+    let mut xx = x_min;
+    while xx <= x_max {
+        let col_base = (xx as usize) * h;
+        let mut yy = y_min;
+        while yy <= y_max {
+            total += 1;
+            let z = data[col_base + (yy as usize)];
+            if nearest_z >= z {
+                visible += 1;
+            }
+            yy += 1;
+        }
+        xx += 1;
+    }
+
+    if visible <= 0 {
+        0.0
+    } else {
+        (visible as f32) * 1.0_f32 / (total as f32)
+    }
+}
+
+/// Owned wrapper around a column-major occlusion Z-buffer (`Poseidon::Occlusion`).
+#[derive(Clone, Debug)]
+pub struct Occlusion {
+    data: Vec<i8>,
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+}
+
+impl Occlusion {
+    pub fn new(w: usize, h: usize) -> Self {
+        let mut occ = Self { data: vec![0; w * h], w, h, w2: (w / 2) as f32, h2: (h / 2) as f32 };
+        occ.clear();
+        occ
+    }
+
+    #[inline]
+    pub fn width(&self) -> usize {
+        self.w
+    }
+
+    #[inline]
+    pub fn height(&self) -> usize {
+        self.h
+    }
+
+    #[inline]
+    pub fn data(&self) -> &[i8] {
+        &self.data
+    }
+
+    #[inline]
+    pub fn data_mut(&mut self) -> &mut [i8] {
+        &mut self.data
+    }
+
+    #[inline]
+    pub fn get(&self, x: usize, y: usize) -> i8 {
+        self.data[x * self.h + y]
+    }
+
+    #[inline]
+    pub fn set(&mut self, x: usize, y: usize, val: i8) {
+        self.data[x * self.h + y] = val;
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        occ_clear(&mut self.data);
+    }
+
+    #[inline]
+    pub fn render_span(&mut self, x: usize, y_beg: usize, height: usize, z: i8) {
+        if x < self.w {
+            let start = x * self.h;
+            occ_render_span(&mut self.data[start..start + self.h], y_beg, height, z);
+        }
+    }
+
+    #[inline]
+    pub fn render_tri(&mut self, vip: [f32; 3], vlp: [f32; 3], vrp: [f32; 3]) {
+        occ_render_tri(&mut self.data, self.w, self.h, self.w2, self.h2, vip, vlp, vrp);
+    }
+
+    #[inline]
+    pub fn render_projected_poly(&mut self, poly: &OcclusionPoly) {
+        occ_render_projected_poly(&mut self.data, self.w, self.h, self.w2, self.h2, poly);
+    }
+
+    #[inline]
+    pub fn test_rect(&self, x: usize, y: usize, rect_w: usize, rect_h: usize, max_z: i8) -> bool {
+        occ_test_rect(&self.data, self.h, x * self.h + y, rect_w, rect_h, max_z)
+    }
+
+    #[inline]
+    pub fn test_projected_bbox(&self, min: [f32; 3], max: [f32; 3]) -> bool {
+        occ_test_projected_bbox(&self.data, self.w, self.h, self.w2, self.h2, min, max)
+    }
+
+    #[inline]
+    pub fn test_point(&self, pos: [f32; 3]) -> bool {
+        occ_test_point(&self.data, self.w, self.h, self.w2, self.h2, pos)
+    }
+
+    #[inline]
+    pub fn sample_coverage(&self, x: i32, y: i32, size_x: i32, size_y: i32, nearest_z: i8) -> f32 {
+        occ_sample_coverage(&self.data, self.w, self.h, x, y, size_x, size_y, nearest_z)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poly_degenerate_and_max_clamping() {
+        let mut p = OcclusionPoly::new();
+        p.add([0.0, 0.0, 1.0]);
+        p.add([1.0, 0.0, 1.0]);
+        let mut out = OcclusionPoly::new();
+        assert!(p.clip_plane(&mut out, [0.0, 0.0, 1.0], 0.0));
+        assert_eq!(out.len(), 0);
+
+        let mut vol = 0.0_f32;
+        let mut cov = [0.0_f32; 3];
+        p.sum_xy_volume(&mut vol, &mut cov);
+        assert_eq!(vol, 0.0);
+        assert_eq!(cov, [0.0, 0.0, 0.0]);
+
+        let mut cross = [0.0_f32; 3];
+        p.sum_cross_products(&mut cross);
+        assert_eq!(cross, [0.0, 0.0, 0.0]);
+
+        // Clamping at MAX_POLY.
+        let mut big = OcclusionPoly::new();
+        for i in 0..(MAX_POLY + 16) {
+            big.add([i as f32, 0.0, 1.0]);
+        }
+        assert_eq!(big.len(), MAX_POLY);
+    }
+
+    #[test]
+    fn poly_clip_perspective_transform_and_sums() {
+        let mut p = OcclusionPoly::from_slice(&[
+            [-2.0, -2.0, 0.5],
+            [2.0, -2.0, 0.5],
+            [2.0, 2.0, 2.0],
+            [-2.0, 2.0, 2.0],
+        ]);
+        p.clip(1.0, 10.0, CLIP_FRONT | CLIP_BACK | CLIP_LEFT | CLIP_RIGHT | CLIP_TOP | CLIP_BOTTOM);
+        assert!(p.len() >= 3);
+        for v in p.vertices() {
+            assert!(v[2] >= 1.0 - 1e-4 && v[2] <= 10.0 + 1e-4);
+        }
+
+        let mut q =
+            OcclusionPoly::from_slice(&[[2.0, 4.0, 2.0], [-4.0, 2.0, 4.0], [0.0, -3.0, 3.0]]);
+        q.perspective();
+        assert_eq!(q.get(0), [1.0, 2.0, 2.0]);
+        assert_eq!(q.get(1), [-1.0, 0.5, 4.0]);
+        assert_eq!(q.get(2), [0.0, -1.0, 3.0]);
+
+        let m = [
+            2.0, 0.0, 0.0, 10.0, //
+            0.0, 3.0, 0.0, -5.0, //
+            0.0, 0.0, 1.0, 7.0,
+        ];
+        q.transform(&m);
+        assert_eq!(q.get(0), [12.0, 1.0, 9.0]);
+
+        let tri = OcclusionPoly::from_slice(&[[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]]);
+        let mut vol = 0.0_f32;
+        let mut cov = [0.0_f32; 3];
+        tri.sum_xy_volume(&mut vol, &mut cov);
+        assert!((vol - 0.5).abs() < 1e-5);
+        assert!((cov[2] - 0.25).abs() < 1e-5);
+
+        let mut cross = [0.0_f32; 3];
+        tri.sum_cross_products(&mut cross);
+        assert_eq!(cross, [0.0, 0.0, 1.0]);
+
+        let mut sum = [0.0_f32; 3];
+        let mut count = 0i32;
+        tri.sum_positions(&mut sum, &mut count);
+        assert_eq!(sum, [1.0, 1.0, 3.0]);
+        assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn occ_column_major_span_rect_and_oob() {
+        let mut occ = Occlusion::new(8, 6);
+        assert_eq!(occ.get(0, 0), OCC_Z_NEAR);
+        assert_eq!(occ.get(7, 5), OCC_Z_NEAR);
+
+        occ.render_span(2, 1, 3, 10);
+        // Column-major index: x * h + y.
+        assert_eq!(occ.data()[2 * 6 + 1], 10);
+        assert_eq!(occ.data()[2 * 6 + 3], 10);
+        assert_eq!(occ.data()[2 * 6 + 4], OCC_Z_NEAR);
+
+        // Smaller z must not overwrite larger z.
+        occ.render_span(2, 1, 3, 5);
+        assert_eq!(occ.get(2, 2), 10);
+
+        // Out-of-bounds spans are safely ignored/clamped.
+        occ.render_span(100, 0, 5, 50);
+        occ.render_span(3, 5, 10, 20);
+        assert_eq!(occ.get(3, 5), 20);
+
+        // test_rect returns true if any cell <= max_z.
+        assert!(!occ.test_rect(2, 1, 1, 3, 9));
+        assert!(occ.test_rect(2, 1, 1, 3, 10));
+        assert!(!occ.test_rect(2, 1, 0, 3, 127));
+        assert!(!occ.test_rect(99, 0, 2, 2, 127));
+    }
+
+    #[test]
+    fn occ_render_tri_zero_area_and_negative_z() {
+        let mut occ = Occlusion::new(16, 16);
+        // Zero-area collinear triangle should not panic and should not corrupt buffer.
+        occ.render_tri([0.0, 0.0, 10.0], [0.5, 0.5, 10.0], [0.25, 0.25, 10.0]);
+
+        // Valid triangle (winding so yT >= yB) covering center.
+        occ.render_tri([-0.5, -0.5, 40.0], [0.5, 0.0, 40.0], [-0.5, 0.5, 40.0]);
+        let z_center = occ.get(8, 8);
+        assert_eq!(z_center, float_to_occ_z(40.0));
+
+        // Closer point is visible; farther point is occluded.
+        assert!(occ.test_point([0.0, 0.0, 20.0]));
+        assert!(!occ.test_point([0.0, 0.0, 200.0]));
+        // Negative Z is always occluded.
+        assert!(!occ.test_point([0.0, 0.0, -5.0]));
+        // Outside frustum is always false.
+        assert!(!occ.test_point([5.0, 0.0, 2.0]));
+
+        // BBox test around center.
+        assert!(occ.test_projected_bbox([-0.1, -0.1, 20.0], [0.1, 0.1, 20.0]));
+        assert!(!occ.test_projected_bbox([-0.1, -0.1, 200.0], [0.1, 0.1, 200.0]));
+
+        // Sample coverage clamped at boundary.
+        let cov = occ.sample_coverage(0, 0, 2, 2, OCC_Z_FAR);
+        assert_eq!(cov, 1.0);
+        let cov_empty = occ.sample_coverage(100, 100, 1, 1, OCC_Z_FAR);
+        assert_eq!(cov_empty, 0.0);
+    }
+
+    #[test]
+    fn float_to_occ_z_clamps() {
+        assert_eq!(float_to_occ_z(0.0), OCC_Z_FAR);
+        assert_eq!(float_to_occ_z(4.0), OCC_Z_FAR - 1);
+        assert_eq!(float_to_occ_z(10000.0), OCC_Z_NEAR);
+        assert_eq!(float_to_occ_z(-10000.0), OCC_Z_FAR);
+    }
+}
