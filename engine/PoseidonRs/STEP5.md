@@ -4,9 +4,10 @@ How the fifth step of the port is divided, and how each piece is checked. [PORTI
 for every step, [STEP3.md](STEP3.md) covers stateful modules across the C++/Rust boundary, and [STEP4.md](STEP4.md)
 covers threads, network timing, and untrusted inputs.
 
-**State:** Round 0 (`Random`) and Round 1 (W1 `OcclusionPoly`/`Occlusion`, W2 `RemoteInterp`/`ClothObject`,
-W3 `LockField`/`FileCache` policy/`AddonRegistry`) are ported, compared bit-for-bit against C++, and connected
-under `POSEIDON_USE_RUST`. Next is Round 2 (Scene & Detection, Weapons & ballistics, Infantry & vehicles leaf math).
+**State:** Round 0 (`Random`), Round 1 (W1 `OcclusionPoly`/`Occlusion`, W2 `RemoteInterp`/`ClothObject`,
+W3 `LockField`/`FileCache` policy/`AddonRegistry`), and Round 2 (W4 `AlphaSort`/`SurfaceDraw`/`Object2DMapping`/`Indicator`/`Detector`/`Target`,
+W5 `RecoilFunction`/`Dammage`, W6 `GearBox`/`ManLipInfo`/`TankNetworkStabilization`) are ported, compared bit-for-bit against C++,
+and connected under `POSEIDON_USE_RUST`. Next is Round 3 (AI, Game & scripting leaf math).
 
 ## What the ~310,500 lines are
 
@@ -39,9 +40,9 @@ scripting, UI, and world replication.
 | **W1** Terrain & Geography | `World/Terrain/{TerrainProfile, Roads, Visibility, Occlusion, Geography, Landscape}` pure math/queries | `World::terrain` (leaf `OcclusionPoly`/`Occlusion` done) | 1 |
 | **W2** Simulation leaves | `World/Simulation/{FrameInv, RemoteInterp, Collisions, EnvTracker, Cloth}` | `World::sim` (`RemoteInterp`, `ClothObject` done) | 1 |
 | **W3** Add-ons & FileServer | `Asset/Addon`, `IO/FileServer`, `LockCache` | `Core::{addon, file_cache, lock_cache}` (helpers done) | 1 |
-| **W4** Scene & Detection | Spatial queries, object hierarchy, target detection, line-of-sight | `World::scene`, `World::detection` | 2 |
-| **W5** Weapons & damage | Ballistics, projectiles, damage calculation, ammo/magazines | `World::weapons` | 2 |
-| **W6** Infantry & Vehicles | Entity state, locomotion, turrets, crew/seats, physics step | `World::entities` | 2 |
+| **W4** Scene & Detection | Spatial queries, object hierarchy, target detection, line-of-sight | `World::{scene, detection}` (`AlphaSort`, `SurfaceDraw`, `Object2DMapping`, `Indicator`, `Detector`, `Target` leaves done) | 2 |
+| **W5** Weapons & damage | Ballistics, projectiles, damage calculation, ammo/magazines | `World::weapons` (`RecoilFunction`, `Dammage` leaves done) | 2 |
+| **W6** Infantry & Vehicles | Entity state, locomotion, turrets, crew/seats, physics step | `World::entities` (`GearBox`, `ManLipInfo`, `TankNetworkStabilization` leaves done) | 2 |
 | **W7** AI | `AICenter`, `AIGroup`, `AISubgroup` FSM, `AIUnit`, `AIRadio`, `ArcadeTemplate` | `Game::ai` | 3 |
 | **W8** Game & Scripting | Mission state, triggers, waypoints, ~1,000 SQF/SQS commands (connects Step 2 `Script`) | `Game::mission`, `Script` host bindings | 3 |
 | **W9** UI | Menus, HUD, map, campaign/mission screens, options | `Ui` | 4 |
@@ -100,3 +101,20 @@ an independent reviewer checks it against C++ and all verification passes.
 | **W3** | Interface | `engine/PoseidonRs/Ffi/src/addon_fs.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/AddonFs.h` |
 | **W3** | C++ switch | `engine/Poseidon/Asset/Addon/AddonSystem.cpp`, `engine/Poseidon/IO/FileServer.cpp`, `engine/Poseidon/IO/LockCache.cpp` |
 | **W3** | Comparison | `engine/PoseidonRs/Difftest/src/ops/addon_fs.rs`, `engine/PoseidonRs/Difftest/oracle/ops/addon_fs.cpp` |
+
+## Files of Round 2 (W4, W5, W6)
+
+| Piece | Layer | Path |
+|---|---|---|
+| **W4** | Rust | `engine/PoseidonRs/World/src/scene.rs`, `engine/PoseidonRs/World/src/detection.rs` (`poseidon-world`) |
+| **W4** | Interface | `engine/PoseidonRs/Ffi/src/world_scene.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/WorldScene.h` |
+| **W4** | C++ switch | `engine/Poseidon/World/Scene/Indicator.cpp`, `engine/Poseidon/World/Scene/Object2DMapping.hpp`, `engine/Poseidon/World/Detection/Detector.cpp`, `engine/Poseidon/World/Detection/Target.cpp` |
+| **W4** | Comparison | `engine/PoseidonRs/Difftest/src/ops/scene_detection.rs`, `engine/PoseidonRs/Difftest/oracle/ops/scene_detection.cpp` |
+| **W5** | Rust | `engine/PoseidonRs/World/src/weapons.rs` (`poseidon-world`) |
+| **W5** | Interface | `engine/PoseidonRs/Ffi/src/world_weapons.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/WorldWeapons.h` |
+| **W5** | C++ switch | `engine/Poseidon/World/Entities/Weapons/Recoil.cpp`, `engine/Poseidon/World/Entities/Weapons/Dammage.cpp` |
+| **W5** | Comparison | `engine/PoseidonRs/Difftest/src/ops/weapons_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/weapons_leaf.cpp` |
+| **W6** | Rust | `engine/PoseidonRs/World/src/entities.rs` (`poseidon-world`) |
+| **W6** | Interface | `engine/PoseidonRs/Ffi/src/world_entities.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/WorldEntities.h` |
+| **W6** | C++ switch | `engine/Poseidon/World/Entities/Vehicles/GearBox.cpp`, `engine/Poseidon/World/Entities/Infantry/Head.cpp` |
+| **W6** | Comparison | `engine/PoseidonRs/Difftest/src/ops/entities_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/entities_leaf.cpp` |

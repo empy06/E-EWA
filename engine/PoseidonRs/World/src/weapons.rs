@@ -73,6 +73,37 @@ pub fn recoil_make_item(prev_time: Option<f32>, time: f32, offset: f32, angle: f
     RecoilItem { time: t, mat }
 }
 
+/// `b = a * b` computed in place row-by-row, matching `Matrix4P::SetMultiply(a, b)` when `this == &b`
+/// in `engine/Poseidon/Foundation/Math/Math3DP.cpp`.
+#[inline]
+fn mat4_set_multiply_in_place_rhs(a: Matrix4, b: &mut Matrix4) {
+    let a_cols = [
+        [a.orientation.aside.x, a.orientation.aside.y, a.orientation.aside.z],
+        [a.orientation.up.x, a.orientation.up.y, a.orientation.up.z],
+        [a.orientation.direction.x, a.orientation.direction.y, a.orientation.direction.z],
+    ];
+    let mut b_cols = [
+        [b.orientation.aside.x, b.orientation.aside.y, b.orientation.aside.z],
+        [b.orientation.up.x, b.orientation.up.y, b.orientation.up.z],
+        [b.orientation.direction.x, b.orientation.direction.y, b.orientation.direction.z],
+    ];
+    for i in 0..3 {
+        for b_col in &mut b_cols {
+            b_col[i] = a_cols[0][i] * b_col[0] + a_cols[1][i] * b_col[1] + a_cols[2][i] * b_col[2];
+        }
+    }
+    let a_pos = [a.position.x, a.position.y, a.position.z];
+    let mut b_pos = [b.position.x, b.position.y, b.position.z];
+    for i in 0..3 {
+        b_pos[i] =
+            a_cols[0][i] * b_pos[0] + a_cols[1][i] * b_pos[1] + a_cols[2][i] * b_pos[2] + a_pos[i];
+    }
+    b.orientation.aside = Vector3::new(b_cols[0][0], b_cols[0][1], b_cols[0][2]);
+    b.orientation.up = Vector3::new(b_cols[1][0], b_cols[1][1], b_cols[1][2]);
+    b.orientation.direction = Vector3::new(b_cols[2][0], b_cols[2][1], b_cols[2][2]);
+    b.position = Vector3::new(b_pos[0], b_pos[1], b_pos[2]);
+}
+
 /// Apply recoil queue interpolation at `time` to `mat` with blend `factor`,
 /// matching `RecoilFunction::ApplyRecoil(float, Matrix4&, float)`.
 pub fn recoil_apply(queue: &[RecoilItem], time: f32, mat: &mut Matrix4, factor: f32) {
@@ -100,7 +131,7 @@ pub fn recoil_apply(queue: &[RecoilItem], time: f32, mat: &mut Matrix4, factor: 
         let rhs = mat4_mul_f32(*mat, 1.0_f32 - factor);
         *mat = mat4_add(lhs, rhs);
     } else {
-        *mat = res * *mat;
+        mat4_set_multiply_in_place_rhs(res, mat);
     }
 }
 

@@ -105,7 +105,7 @@ struct TestLipInfo : public ManLipInfo
     }
 };
 
-void RunGearBox(Cursor& cur, Dump& out)
+void RunGearBox(Cursor& cur, Oracle::Dump& out)
 {
     int32_t count = 0;
     if (!cur.ReadI32(count) || count < 2 || count > 16)
@@ -187,7 +187,7 @@ void RunGearBox(Cursor& cur, Dump& out)
     Glob.time = savedTime;
 }
 
-void RunLip(Cursor& cur, Dump& out)
+void RunLip(Cursor& cur, Oracle::Dump& out)
 {
     int32_t count = 0;
     if (!cur.ReadI32(count) || count < 0 || count > 32)
@@ -249,7 +249,7 @@ void RunLip(Cursor& cur, Dump& out)
     Glob.time = savedTime;
 }
 
-void RunTank(Cursor& cur, Dump& out)
+void RunTank(Cursor& cur, Oracle::Dump& out)
 {
     uint8_t sending = 0;
     uint8_t localCrew = 0;
@@ -265,7 +265,9 @@ void RunTank(Cursor& cur, Dump& out)
     {
         return;
     }
-    Matrix4 turret(turretOri, turretPos);
+    Matrix4 turret;
+    turret.SetOrientation(turretOri);
+    turret.SetPosition(turretPos);
     const bool transfer = ShouldTransferNetworkTankTurretState(sending != 0, localCrew != 0);
     const Matrix3 frame = BuildCommanderTankTurretStabilizationFrame(onMain != 0, body, turret);
     out.Int("transfer", transfer ? 1 : 0);
