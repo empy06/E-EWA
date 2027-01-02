@@ -86,8 +86,8 @@ OperDoor* OperMap::FindDoor(int x, int z, Object* house)
         doors[d].house_id = reinterpret_cast<uintptr_t>(static_cast<Object*>(_doors[d].house));
         doors[d].exit = _doors[d].exit;
     }
-    const int32_t idx = prs_oper_find_door_house(doors.Data(), static_cast<size_t>(count), x, z,
-                                                 reinterpret_cast<uintptr_t>(house));
+    const int32_t idx =
+        prs_oper_find_door_house(doors.Data(), static_cast<size_t>(count), x, z, reinterpret_cast<uintptr_t>(house));
     return idx >= 0 ? &_doors[idx] : nullptr;
 #else
     for (int d = 0; d < _doors.Size(); d++)

@@ -9,8 +9,10 @@ W3 `LockField`/`FileCache` policy/`AddonRegistry`), Round 2 (W4 `AlphaSort`/`Sur
 W5 `RecoilFunction`/`Dammage`, W6 `GearBox`/`ManLipInfo`/`TankNetworkStabilization`), Round 3 (W7 `Path`/`AIStatsCampaign` score leaves,
 W8 `OperHeuristic`/`AI::CalcDirection`/`ASOHeuristicFunction`/`TitleEffectTimed`/`SplitTitleLines`/`SubtitleShadowOffset`/`MissionInfo` leaves),
 and Round 4 (W9 `MainMenuLayout`/`PresentationRects`/`ProgressBarWidget`/`MeterWidget` leaves,
-W10 `NetworkObject::CalculateErrorCoef`/`CalculateMinMaxAvg`/`NetworkFileTransfer` segment math/`RemoteExecTargetSelector` binary codec)
-are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 5 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
+W10 `NetworkObject::CalculateErrorCoef`/`CalculateMinMaxAvg`/`NetworkFileTransfer` segment math/`RemoteExecTargetSelector` binary codec),
+and Round 5 (World `Geography`/`Visibility`/`EnvTracker`/`TankOrCar` leaves, Game `OperMapDoor`/`MissionTemplateCatalog` leaves,
+UI `HtmlTextWrap`/`OptionsScrollList`/`GamepadConfig`/`AudioConfig` leaves, and Network `NetTransportMessageAge`/`NetTransportPlayerValidationPolicy`/`NetTransportSessionPolicy` leaves)
+are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 6 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
 
 ## What the ~310,500 lines are
 
@@ -147,3 +149,20 @@ an independent reviewer checks it against C++ and all verification passes.
 | **W10** | Interface | `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
 | **W10** | C++ switch | `engine/Poseidon/Network/Network.cpp`, `engine/Poseidon/Network/NetworkServerSimulate.cpp`, `engine/Poseidon/Network/NetworkFileTransfer.hpp`, `engine/Poseidon/Network/NetworkScriptValueCodec.cpp` |
 | **W10** | Comparison | `engine/PoseidonRs/Difftest/src/ops/net_world_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/net_world_leaf.cpp` |
+
+## Files of Round 5 (World, Game, UI, World networking)
+
+| Slice | Layer | Path |
+|---|---|---|
+| **World** | Rust | `engine/PoseidonRs/World/src/{terrain,sim,entities}.rs` (`poseidon-world`) |
+| **World** | Interface | `engine/PoseidonRs/Ffi/src/{world_terrain,world_sim,world_entities}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{WorldTerrain,WorldSim,WorldEntities}.h` |
+| **World** | C++ switch | `engine/Poseidon/World/Terrain/Geography.cpp`, `engine/Poseidon/World/Terrain/Visibility.cpp`, `engine/Poseidon/World/Simulation/EnvTracker.cpp`, `engine/Poseidon/World/Entities/Vehicles/TankOrCar.cpp` |
+| **World** | Comparison | `engine/PoseidonRs/Difftest/src/ops/world_r5.rs`, `engine/PoseidonRs/Difftest/oracle/ops/world_r5.cpp` |
+| **Game** | Rust | `engine/PoseidonRs/Game/src/mission.rs` (`poseidon-game`) |
+| **Game** | Interface | `engine/PoseidonRs/Ffi/src/game_mission.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/GameMission.h` |
+| **Game** | C++ switch | `engine/Poseidon/Game/OperMapDoor.cpp`, `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp` |
+| **Game** | Comparison | `engine/PoseidonRs/Difftest/src/ops/game_r5.rs`, `engine/PoseidonRs/Difftest/oracle/ops/game_r5.cpp` |
+| **UI & Net** | Rust | `engine/PoseidonRs/Ui/src/{lib,text,scroll_list,config}.rs` (`poseidon-ui`), `engine/PoseidonRs/Net/src/world.rs` (`poseidon-net`) |
+| **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
+| **UI & Net** | C++ switch | `engine/Poseidon/UI/Controls/HtmlTextWrap.hpp`, `engine/Poseidon/UI/Options/OptionsScrollList.cpp`, `engine/Poseidon/UI/Settings/{GamepadConfig,AudioConfig}.cpp`, `engine/Poseidon/Network/{NetTransportMessageAge,NetTransportPlayerValidationPolicy}.hpp`, `engine/Poseidon/Network/NetTransportSessionPolicy.cpp` |
+| **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r5.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r5.cpp` |

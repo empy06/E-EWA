@@ -251,9 +251,11 @@ ORACLE_OP(game_r5)
                 out.Int(k + ".n", n);
                 for (int i = 0; i < n; i++)
                 {
-                    out.Int(k + "." + std::to_string(i) + ".h", static_cast<int64_t>(path[static_cast<size_t>(i)].house));
+                    out.Int(k + "." + std::to_string(i) + ".h",
+                            static_cast<int64_t>(path[static_cast<size_t>(i)].house));
                     out.Int(k + "." + std::to_string(i) + ".f", path[static_cast<size_t>(i)].from);
-                    out.Int(k + "." + std::to_string(i) + ".k", static_cast<int64_t>(path[static_cast<size_t>(i)].origIdx));
+                    out.Int(k + "." + std::to_string(i) + ".k",
+                            static_cast<int64_t>(path[static_cast<size_t>(i)].origIdx));
                 }
             }
             break;
@@ -296,13 +298,16 @@ ORACLE_OP(game_r5)
                 const bool multiplayer = (mp & 1) != 0;
                 const size_t stripLen = value.size() >= suffix.size() ? value.size() - suffix.size() : 0;
                 const RString root = GetMissionTemplateRoot(multiplayer);
-                const RString base = GetMissionTemplateBasePath(multiplayer, RString(templ.c_str()), RString(world.c_str()));
+                const RString base =
+                    GetMissionTemplateBasePath(multiplayer, RString(templ.c_str()), RString(world.c_str()));
 
                 const std::string k = "m" + std::to_string(c);
                 out.Int(k + ".ew", RefEndsWithIgnoreCase(value.c_str(), suffix.c_str()) ? 1 : 0);
                 out.Int(k + ".sl", static_cast<int64_t>(stripLen));
-                out.Text(k + ".rt", std::string_view(static_cast<const char*>(root), static_cast<size_t>(root.GetLength())));
-                out.Text(k + ".bp", std::string_view(static_cast<const char*>(base), static_cast<size_t>(base.GetLength())));
+                out.Text(k + ".rt",
+                         std::string_view(static_cast<const char*>(root), static_cast<size_t>(root.GetLength())));
+                out.Text(k + ".bp",
+                         std::string_view(static_cast<const char*>(base), static_cast<size_t>(base.GetLength())));
             }
             break;
         }

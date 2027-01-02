@@ -169,7 +169,21 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     }
 
     // Seed 5: NetTransportPlayerValidationPolicy (tag 4).
-    let val_cases: [(i32, i32, i32, &[u8], &[u8], &[u8], i32, i32, &[u8], &[u8], &[u8], i32); 5] = [
+    type ValidationCase = (
+        i32,
+        i32,
+        i32,
+        &'static [u8],
+        &'static [u8],
+        &'static [u8],
+        i32,
+        i32,
+        &'static [u8],
+        &'static [u8],
+        &'static [u8],
+        i32,
+    );
+    let val_cases: [ValidationCase; 5] = [
         (100, 110, 1, b"ModA", b"V1", b"secret", 100, 110, b"moda", b"v1", b"secret", 32),
         (100, 110, 0, b"", b"v1", b"", 100, 99, b"", b"v1", b"", 32),
         (100, 105, 0, b"", b"v1", b"", 106, 120, b"", b"v1", b"", 32),
@@ -270,15 +284,15 @@ fn run_scroll(cur: &mut Cursor<'_>, out: &mut Dump) {
     };
     let disabled = disabled_u != 0;
     let marquee = marquee_u != 0;
-    let kind = RowKind::from_i32(kind_i).unwrap_or(RowKind::Stepper);
+    let kind_opt = RowKind::from_i32(kind_i);
     let outsz = outsz_i.clamp(1, 256) as usize;
     let inner = inner.clamp(0, 128);
 
     out.int("slot", slot_for_control_idc(idc));
-    out.int("focus", i64::from(can_row_receive_focus(kind)));
-    out.int("adjust", i64::from(can_row_adjust_value(kind, disabled)));
-    out.int("action", i64::from(can_row_invoke_action(kind, disabled)));
-    out.int("binding", i64::from(can_row_open_binding(kind, disabled)));
+    out.int("focus", i64::from(kind_opt.map_or(true, can_row_receive_focus)));
+    out.int("adjust", i64::from(kind_opt.is_some_and(|k| can_row_adjust_value(k, disabled))));
+    out.int("action", i64::from(kind_opt.is_some_and(|k| can_row_invoke_action(k, disabled))));
+    out.int("binding", i64::from(kind_opt.is_some_and(|k| can_row_open_binding(k, disabled))));
     let len = utf8_length(text);
     out.int("utf8_len", len);
     out.int("marquee_off", marquee_offset(elapsed, len, inner));

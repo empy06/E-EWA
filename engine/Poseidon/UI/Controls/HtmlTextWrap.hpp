@@ -11,7 +11,6 @@
 
 #define HTML_WRAP_ISSPACE(c) ((c) >= 0 && (c) <= 32)
 
-
 namespace Poseidon
 {
 namespace HtmlTextWrap
@@ -51,9 +50,7 @@ inline std::vector<int> ComputeWrapBreaks(RString text, float lineWidth, Measure
         return (*c->fn)(ch);
     };
     auto pushCb = [](int32_t offset, void* userData)
-    {
-        static_cast<Ctx*>(userData)->breaks->push_back(static_cast<int>(offset));
-    };
+    { static_cast<Ctx*>(userData)->breaks->push_back(static_cast<int>(offset)); };
     prs_ui_compute_wrap_breaks(text.Data(), static_cast<size_t>(text.GetLength()), lineWidth, measureCb, pushCb, &ctx);
     return breaks;
 #else
@@ -110,4 +107,4 @@ inline std::vector<int> ComputeWrapBreaks(RString text, float lineWidth, Measure
 
 } // namespace HtmlTextWrap
 
-}  // namespace Poseidon
+} // namespace Poseidon

@@ -34,8 +34,7 @@ bool EndsWithIgnoreCase(const char* value, const char* suffix)
 RString StripSuffix(RString value, const char* suffix)
 {
 #if POSEIDON_USE_RUST
-    const size_t keep =
-        prs_strip_suffix_len(static_cast<size_t>(value.GetLength()), strlen(suffix));
+    const size_t keep = prs_strip_suffix_len(static_cast<size_t>(value.GetLength()), strlen(suffix));
     return value.Substring(0, static_cast<int>(keep));
 #else
     return value.Substring(0, value.GetLength() - (int)strlen(suffix));
@@ -101,8 +100,8 @@ RString GetMissionTemplateBasePath(bool multiplayer, RString templ, RString worl
     std::string buf(total, '\0');
     if (total > 0)
     {
-        prs_mission_template_base_path(multiplayer, tData, tLen, wData, wLen,
-                                       reinterpret_cast<uint8_t*>(buf.data()), total);
+        prs_mission_template_base_path(multiplayer, tData, tLen, wData, wLen, reinterpret_cast<uint8_t*>(buf.data()),
+                                       total);
     }
     return RString(buf.c_str());
 #else
