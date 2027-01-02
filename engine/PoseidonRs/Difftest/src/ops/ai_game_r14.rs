@@ -75,12 +75,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     {
         let mut b = Vec::new();
         push_u8(&mut b, 0);
-        let q: &[(u64, u64, u8, u8)] = &[
-            (10, 1, 0, 1),
-            (20, 2, 0, 0),
-            (10, 1, 1, 1),
-            (30, 3, 0, 1),
-        ];
+        let q: &[(u64, u64, u8, u8)] =
+            &[(10, 1, 0, 1), (20, 2, 0, 0), (10, 1, 1, 1), (30, 3, 0, 1)];
         push_i32(&mut b, q.len() as i32);
         for &(id, ty, er, en) in q {
             push_u64(&mut b, id);
@@ -167,11 +163,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     {
         let mut b = Vec::new();
         push_u8(&mut b, 3);
-        let centers: &[(i32, i32, i32, i32, f32, f32)] = &[
-            (0, 0, 0, 0, 50.0, 3.125),
-            (2, 3, 1, 4, 50.0, 3.125),
-            (12, 34, 15, 7, 50.0, 3.125),
-        ];
+        let centers: &[(i32, i32, i32, i32, f32, f32)] =
+            &[(0, 0, 0, 0, 50.0, 3.125), (2, 3, 1, 4, 50.0, 3.125), (12, 34, 15, 7, 50.0, 3.125)];
         push_i32(&mut b, centers.len() as i32);
         for &(fx, fz, ix, iz, lg, oig) in centers {
             push_i32(&mut b, fx);

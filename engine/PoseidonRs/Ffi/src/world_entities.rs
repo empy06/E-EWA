@@ -489,8 +489,9 @@ pub unsafe extern "C" fn prs_world_tank_add_friction(
     if force.is_null() || friction.is_null() || out.is_null() {
         return;
     }
-    // SAFETY: caller promises `force` and `friction` hold 3 readable floats and `out` holds 3 writable floats.
+    // SAFETY: caller promises `force` holds 3 readable floats.
     let f = unsafe { *(force as *const [f32; 3]) };
+    // SAFETY: caller promises `friction` holds 3 readable floats.
     let fr = unsafe { *(friction as *const [f32; 3]) };
     let res = entities::tank_add_friction(f, fr);
     // SAFETY: caller promises `out` holds 3 writable floats.

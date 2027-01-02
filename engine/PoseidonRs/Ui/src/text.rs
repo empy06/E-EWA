@@ -347,7 +347,15 @@ pub fn is_supported_language_alias_match(language: &[u8], alias: &[u8]) -> bool 
     if len == 0 || language.len() < len {
         return false;
     }
-    if !language[..len].eq_ignore_ascii_case(alias) {
+    let lhs = match language[..len].iter().position(|&b| b == 0) {
+        Some(n) => &language[..n],
+        None => &language[..len],
+    };
+    let rhs = match alias.iter().position(|&b| b == 0) {
+        Some(n) => &alias[..n],
+        None => alias,
+    };
+    if !lhs.eq_ignore_ascii_case(rhs) {
         return false;
     }
     language.len() == len || matches!(language[len], b'_' | b'.' | b'@' | b'-')
@@ -577,6 +585,8 @@ mod tests {
         assert!(!is_supported_language_alias_match(b"eng", b"en"));
         assert!(!is_supported_language_alias_match(b"fr_FR", b"en"));
         assert!(!is_supported_language_alias_match(b"en/US", b"en"));
+        assert!(is_supported_language_alias_match(b"en\0xx", b"EN\0yy"));
+        assert!(!is_supported_language_alias_match(b"en\0xx", b"fr\0yy"));
 
         // DetectSystemLanguage (POSIX): case-sensitive + '_', '.', '@' or EOS (no '-').
         assert!(!is_posix_locale_alias_match(b"en", b""));

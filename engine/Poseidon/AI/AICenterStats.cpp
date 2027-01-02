@@ -868,10 +868,10 @@ void AIMap::AddChange(bool erase, bool enemy, const AITargetInfo& info)
             keys[i].erase = c.erase;
             keys[i].enemy = c.enemy;
         }
-        const int32_t match = prs_ai_map_find_cancel_change(
-            keys.Data(), static_cast<size_t>(count), erase, enemy,
-            static_cast<uint64_t>(reinterpret_cast<uintptr_t>(info._idExact.GetLink())),
-            static_cast<uint64_t>(reinterpret_cast<uintptr_t>(info._type)));
+        const int32_t match =
+            prs_ai_map_find_cancel_change(keys.Data(), static_cast<size_t>(count), erase, enemy,
+                                          static_cast<uint64_t>(reinterpret_cast<uintptr_t>(info._idExact.GetLink())),
+                                          static_cast<uint64_t>(reinterpret_cast<uintptr_t>(info._type)));
         if (match >= 0)
         {
             _changesQueue.Delete(match);

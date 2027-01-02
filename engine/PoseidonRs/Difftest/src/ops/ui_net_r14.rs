@@ -145,14 +145,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     }
 
     // Seed group 3: NetTransportPlayerMonitor ShouldNetTransportDestroyDroppedPlayer.
-    let monitor_cases: &[(i32, i32, bool)] = &[
-        (5, 1, true),
-        (1, 1, true),
-        (5, 1, false),
-        (1, 1, false),
-        (0, 0, true),
-        (-1, 0, true),
-    ];
+    let monitor_cases: &[(i32, i32, bool)] =
+        &[(5, 1, true), (1, 1, true), (5, 1, false), (1, 1, false), (0, 0, true), (-1, 0, true)];
     for &(player, bot_id, dropped) in monitor_cases {
         let mut b = Vec::new();
         push_u8(&mut b, 3);
@@ -193,13 +187,8 @@ fn run_fragment_action(cur: &mut Cursor<'_>, out: &mut Dump) {
 }
 
 fn run_player_allocation(cur: &mut Cursor<'_>, out: &mut Dump) {
-    let (
-        Some(unique_id),
-        Some(unique_to_try),
-        Some(player),
-        Some(max_players),
-        Some(user_count),
-    ) = (cur.read_i32(), cur.read_i32(), cur.read_i32(), cur.read_i32(), cur.read_u32())
+    let (Some(unique_id), Some(unique_to_try), Some(player), Some(max_players), Some(user_count)) =
+        (cur.read_i32(), cur.read_i32(), cur.read_i32(), cur.read_i32(), cur.read_u32())
     else {
         return;
     };

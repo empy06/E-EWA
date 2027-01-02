@@ -2610,7 +2610,10 @@ mod tests {
         let close = MSG_CLOSING_FLAG as u32;
         let urgent = MSG_URGENT_FLAG as u32;
 
-        assert_eq!(classify_net_transport_fragment_action(0), NetTransportFragmentAction::PassThrough);
+        assert_eq!(
+            classify_net_transport_fragment_action(0),
+            NetTransportFragmentAction::PassThrough
+        );
         assert_eq!(
             classify_net_transport_fragment_action(urgent | close),
             NetTransportFragmentAction::PassThrough

@@ -309,8 +309,8 @@ ORACLE_OP(ai_game_r14)
             {
                 int32_t fx = 0, fz = 0, ix = 0, iz = 0;
                 float lg = 0.0F, oig = 0.0F;
-                if (!cur.ReadI32(fx) || !cur.ReadI32(fz) || !cur.ReadI32(ix) || !cur.ReadI32(iz) ||
-                    !cur.ReadF32(lg) || !cur.ReadF32(oig))
+                if (!cur.ReadI32(fx) || !cur.ReadI32(fz) || !cur.ReadI32(ix) || !cur.ReadI32(iz) || !cur.ReadF32(lg) ||
+                    !cur.ReadF32(oig))
                 {
                     return;
                 }

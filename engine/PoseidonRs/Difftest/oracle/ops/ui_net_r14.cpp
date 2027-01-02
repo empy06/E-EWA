@@ -148,11 +148,11 @@ void RunPlayerAllocation(Cursor& cur, Oracle::Dump& out)
     {
         return;
     }
-    const int32_t playerEnd = static_cast<int32_t>(static_cast<uint32_t>(uniqueId) + static_cast<uint32_t>(uniqueToTry));
+    const int32_t playerEnd =
+        static_cast<int32_t>(static_cast<uint32_t>(uniqueId) + static_cast<uint32_t>(uniqueToTry));
     out.Int("player_end", playerEnd);
-    out.Int("result",
-            (player == playerEnd || OracleIsSessionFull(maxPlayers, userCount)) ? kConnectResultSessionFull
-                                                                                : kConnectResultOk);
+    out.Int("result", (player == playerEnd || OracleIsSessionFull(maxPlayers, userCount)) ? kConnectResultSessionFull
+                                                                                          : kConnectResultOk);
 }
 
 void RunPlayerMonitor(Cursor& cur, Oracle::Dump& out)
