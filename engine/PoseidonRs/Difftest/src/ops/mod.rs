@@ -13,6 +13,7 @@ mod detect;
 mod entities_leaf;
 mod font;
 mod fs;
+mod game_leaf;
 mod gl33;
 mod input;
 mod lzss;
@@ -123,6 +124,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         service::OPS,
         sim_leaf::OPS,
         entities_leaf::OPS,
+        game_leaf::OPS,
         voice_net::OPS,
     ]
     .into_iter()

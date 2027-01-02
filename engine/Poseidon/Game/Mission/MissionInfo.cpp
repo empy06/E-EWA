@@ -5,6 +5,9 @@
 #include <Poseidon/World/Detection/Detector.hpp>
 #include <stdio.h>
 #include <Poseidon/Foundation/Types/LLinks.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameMission.h>
+#endif
 
 using namespace Poseidon;
 namespace Poseidon
@@ -22,8 +25,23 @@ bool IsActive()
     return GWorld != nullptr && GWorld->GetRealPlayer() != nullptr;
 }
 
-std::vector<std::string> EndingsFromSensorFlags(bool /*hasLoose*/, const bool hasEnd[6])
+std::vector<std::string> EndingsFromSensorFlags(bool hasLoose, const bool hasEnd[6])
 {
+#if POSEIDON_USE_RUST
+    const uint8_t mask = prs_endings_from_sensor_flags(hasLoose, hasEnd);
+    std::vector<std::string> out;
+    for (int i = 0; i < 6; i++)
+    {
+        if ((mask & (1u << i)) != 0)
+        {
+            char name[8];
+            snprintf(name, sizeof(name), "end%d", i + 1);
+            out.emplace_back(name);
+        }
+    }
+    return out;
+#else
+    (void)hasLoose;
     // ASTLoose is reserved for the universal "lose" outcome wired by
     // the cheat layer — it does not represent a script-defined ending
     // in the same sense as ASTEnd1..6 (every mission can lose by
@@ -40,6 +58,7 @@ std::vector<std::string> EndingsFromSensorFlags(bool /*hasLoose*/, const bool ha
         }
     }
     return out;
+#endif
 }
 
 std::vector<std::string> AvailableEndings()

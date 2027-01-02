@@ -1749,6 +1749,7 @@ dependencies = [
  "poseidon-audio",
  "poseidon-core",
  "poseidon-formats",
+ "poseidon-game",
  "poseidon-input",
  "poseidon-net",
  "poseidon-render",
@@ -1764,6 +1765,7 @@ dependencies = [
  "poseidon-audio",
  "poseidon-core",
  "poseidon-formats",
+ "poseidon-game",
  "poseidon-input",
  "poseidon-net",
  "poseidon-render",
@@ -1777,6 +1779,13 @@ dependencies = [
  "poseidon-core",
  "stacker",
  "tempfile",
+]
+
+[[package]]
+name = "poseidon-game"
+version = "0.1.0"
+dependencies = [
+ "poseidon-core",
 ]
 
 [[package]]

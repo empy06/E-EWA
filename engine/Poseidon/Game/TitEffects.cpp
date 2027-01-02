@@ -22,6 +22,9 @@
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameMission.h>
+#endif
 
 using Poseidon::Foundation::EnumName;
 
@@ -75,13 +78,48 @@ class TitleEffectTimed : public TitleEffect
     void Prolong(float time) override;
 };
 
+#if POSEIDON_USE_RUST
+namespace
+{
+inline PrsTitleEffectTimed PackTitleEffectTimed(float speed, float timeToLive, float fadeInTime, float fadeInTotal,
+                                                float fadeOutTime, float fadeOutTotal, float alpha)
+{
+    return {speed, timeToLive, fadeInTime, fadeInTotal, fadeOutTime, fadeOutTotal, alpha};
+}
+inline void UnpackTitleEffectTimed(const PrsTitleEffectTimed& s, float& speed, float& timeToLive, float& fadeInTime,
+                                   float& fadeInTotal, float& fadeOutTime, float& fadeOutTotal, float& alpha)
+{
+    speed = s.speed;
+    timeToLive = s.time_to_live;
+    fadeInTime = s.fade_in_time;
+    fadeInTotal = s.fade_in_total;
+    fadeOutTime = s.fade_out_time;
+    fadeOutTotal = s.fade_out_total;
+    alpha = s.alpha;
+}
+} // namespace
+#endif
+
 void TitleEffectTimed::Terminate()
 {
+#if POSEIDON_USE_RUST
+    PrsTitleEffectTimed s =
+        PackTitleEffectTimed(_speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+    prs_title_effect_timed_terminate(&s);
+    UnpackTitleEffectTimed(s, _speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+#else
     _timeToLive = 0;
+#endif
 }
 
 void TitleEffectTimed::Prolong(float time)
 {
+#if POSEIDON_USE_RUST
+    PrsTitleEffectTimed s =
+        PackTitleEffectTimed(_speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+    prs_title_effect_timed_prolong(&s, time);
+    UnpackTitleEffectTimed(s, _speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+#else
     if (_timeToLive > time)
     {
         return; // no need to prolong
@@ -97,28 +135,47 @@ void TitleEffectTimed::Prolong(float time)
         saturateMax(_alpha, 0.2);
         _fadeOutTotal = _fadeOutTime / _alpha;
     }
+#endif
 }
 
 TitleEffectTimed::TitleEffectTimed()
 {
+#if POSEIDON_USE_RUST
+    PrsTitleEffectTimed s;
+    prs_title_effect_timed_init(&s);
+    UnpackTitleEffectTimed(s, _speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+#else
     _speed = 1;
 
     _timeToLive = 0;
     _fadeInTime = 0;
     _fadeOutTime = 0;
     _alpha = 0;
+#endif
 }
 
 void TitleEffectTimed::SetTimes(float fadeIn, float live, float fadeOut)
 {
+#if POSEIDON_USE_RUST
+    PrsTitleEffectTimed s =
+        PackTitleEffectTimed(_speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+    prs_title_effect_timed_set_times(&s, fadeIn, live, fadeOut);
+    UnpackTitleEffectTimed(s, _speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+#else
     _fadeInTime = _fadeInTotal = fadeIn;
     _fadeOutTime = _fadeOutTotal = fadeOut;
     _timeToLive = live;
     _alpha = 0;
+#endif
 }
 
 bool TitleEffectTimed::IsTerminated() const
 {
+#if POSEIDON_USE_RUST
+    const PrsTitleEffectTimed s =
+        PackTitleEffectTimed(_speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+    return prs_title_effect_timed_is_terminated(&s);
+#else
     if (_fadeInTime > 0)
     {
         return false;
@@ -132,12 +189,19 @@ bool TitleEffectTimed::IsTerminated() const
         return false;
     }
     return true;
+#endif
 }
 
 void TitleEffectTimed::Simulate(float deltaT)
 {
     PoseidonAssert(deltaT >= 0);
 
+#if POSEIDON_USE_RUST
+    PrsTitleEffectTimed s =
+        PackTitleEffectTimed(_speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+    prs_title_effect_timed_simulate(&s, deltaT);
+    UnpackTitleEffectTimed(s, _speed, _timeToLive, _fadeInTime, _fadeInTotal, _fadeOutTime, _fadeOutTotal, _alpha);
+#else
     deltaT /= _speed;
     if (_fadeInTime > 0)
     {
@@ -155,6 +219,7 @@ void TitleEffectTimed::Simulate(float deltaT)
         _alpha = _fadeOutTime / _fadeOutTotal;
     }
     saturate(_alpha, 0, 1);
+#endif
 }
 
 class TitleEffectBasic : public TitleEffectTimed
@@ -234,6 +299,25 @@ void TitleEffectBasic::Init(float time)
 void SplitTitleLines(RString text, AutoArray<RString>& out)
 {
     out.Clear();
+#if POSEIDON_USE_RUST
+    const int len = text.GetLength();
+    if (len > 0)
+    {
+        const uint8_t* data = reinterpret_cast<const uint8_t*>(static_cast<const char*>(text));
+        const size_t count = prs_split_title_lines(data, static_cast<size_t>(len), nullptr, 0);
+        AutoArray<PrsByteSpan> spans;
+        spans.Resize(static_cast<int>(count));
+        if (count > 0)
+        {
+            prs_split_title_lines(data, static_cast<size_t>(len), spans.Data(), count);
+            for (size_t i = 0; i < count; i++)
+            {
+                const PrsByteSpan& sp = spans[static_cast<int>(i)];
+                out.Add(text.Substring(static_cast<int>(sp.start), static_cast<int>(sp.end)));
+            }
+        }
+    }
+#else
     if (text.GetLength() > 0)
     {
         const char* start = text;
@@ -246,14 +330,21 @@ void SplitTitleLines(RString text, AutoArray<RString>& out)
         }
         out.Add(text.Substring(start - text, INT_MAX));
     }
+#endif
 }
 
 TitleShadowOffset SubtitleShadowOffset(int width2D, int height2D)
 {
+#if POSEIDON_USE_RUST
+    TitleShadowOffset out = {0.0f, 0.0f};
+    prs_subtitle_shadow_offset(width2D, height2D, &out.x, &out.y);
+    return out;
+#else
     // Equal pixel drop on both axes: offsetX*width2D == offsetY*height2D.
     const float offsetY = 0.002f;
     const float offsetX = width2D > 0 ? offsetY * float(height2D) / float(width2D) : offsetY;
     return {offsetX, offsetY};
+#endif
 }
 
 void TitleEffectBasic::Init(RString text)

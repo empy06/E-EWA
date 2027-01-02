@@ -17,6 +17,7 @@ pub mod render;
 
 mod addon_fs;
 mod fs;
+mod game_mission;
 mod lzss;
 mod p3d;
 mod paa;
@@ -37,6 +38,7 @@ mod wrp;
 
 pub use addon_fs::*;
 pub use fs::*;
+pub use game_mission::*;
 pub use lzss::*;
 pub use p3d::*;
 pub use paa::*;
