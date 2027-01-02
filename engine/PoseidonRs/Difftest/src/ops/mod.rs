@@ -15,6 +15,7 @@ mod entities_leaf;
 mod font;
 mod fs;
 mod game_leaf;
+mod game_r5;
 mod gl33;
 mod input;
 mod lzss;
@@ -129,6 +130,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         entities_leaf::OPS,
         ai_leaf::OPS,
         game_leaf::OPS,
+        game_r5::OPS,
         ui_leaf::OPS,
         voice_net::OPS,
         net_world_leaf::OPS,

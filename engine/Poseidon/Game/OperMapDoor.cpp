@@ -28,6 +28,9 @@ using namespace Poseidon::Dev;
 #include <Poseidon/World/Entities/Vehicles/House.hpp>
 
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameMission.h>
+#endif
 
 using Poseidon::Foundation::MemAllocD;
 using Poseidon::Foundation::MemAllocSS;
@@ -36,6 +39,24 @@ using Poseidon::Foundation::MStorage;
 #define USE_NEW_ASTAR 1
 OperDoor* OperMap::FindDoor(int x, int z)
 {
+#if POSEIDON_USE_RUST
+    const int count = _doors.Size();
+    if (count <= 0)
+    {
+        return nullptr;
+    }
+    AutoArray<PrsOperDoor> doors;
+    doors.Resize(count);
+    for (int d = 0; d < count; d++)
+    {
+        doors[d].x = _doors[d].x;
+        doors[d].z = _doors[d].z;
+        doors[d].house_id = reinterpret_cast<uintptr_t>(static_cast<Object*>(_doors[d].house));
+        doors[d].exit = _doors[d].exit;
+    }
+    const int32_t idx = prs_oper_find_door(doors.Data(), static_cast<size_t>(count), x, z);
+    return idx >= 0 ? &_doors[idx] : nullptr;
+#else
     for (int d = 0; d < _doors.Size(); d++)
     {
         OperDoor& door = _doors[d];
@@ -45,10 +66,30 @@ OperDoor* OperMap::FindDoor(int x, int z)
         }
     }
     return nullptr;
+#endif
 }
 
 OperDoor* OperMap::FindDoor(int x, int z, Object* house)
 {
+#if POSEIDON_USE_RUST
+    const int count = _doors.Size();
+    if (count <= 0)
+    {
+        return nullptr;
+    }
+    AutoArray<PrsOperDoor> doors;
+    doors.Resize(count);
+    for (int d = 0; d < count; d++)
+    {
+        doors[d].x = _doors[d].x;
+        doors[d].z = _doors[d].z;
+        doors[d].house_id = reinterpret_cast<uintptr_t>(static_cast<Object*>(_doors[d].house));
+        doors[d].exit = _doors[d].exit;
+    }
+    const int32_t idx = prs_oper_find_door_house(doors.Data(), static_cast<size_t>(count), x, z,
+                                                 reinterpret_cast<uintptr_t>(house));
+    return idx >= 0 ? &_doors[idx] : nullptr;
+#else
     for (int d = 0; d < _doors.Size(); d++)
     {
         OperDoor& door = _doors[d];
@@ -58,10 +99,37 @@ OperDoor* OperMap::FindDoor(int x, int z, Object* house)
         }
     }
     return nullptr;
+#endif
 }
 
 bool OperMap::FindDoor(OperInfo& info, int xs, int zs, int xe, int ze)
 {
+#if POSEIDON_USE_RUST
+    const int count = _doors.Size();
+    if (count <= 0)
+    {
+        return false;
+    }
+    AutoArray<PrsOperDoor> doors;
+    doors.Resize(count);
+    for (int d = 0; d < count; d++)
+    {
+        doors[d].x = _doors[d].x;
+        doors[d].z = _doors[d].z;
+        doors[d].house_id = reinterpret_cast<uintptr_t>(static_cast<Object*>(_doors[d].house));
+        doors[d].exit = _doors[d].exit;
+    }
+    int32_t d1 = -1;
+    int32_t d2 = -1;
+    if (!prs_oper_find_door_pair(doors.Data(), static_cast<size_t>(count), xs, zs, xe, ze, &d1, &d2))
+    {
+        return false;
+    }
+    info.house = _doors[d1].house;
+    info.from = _doors[d1].exit;
+    info.to = _doors[d2].exit;
+    return true;
+#else
     for (int d = 0; d < _doors.Size(); d++)
     {
         OperDoor& door1 = _doors[d];
@@ -82,10 +150,34 @@ bool OperMap::FindDoor(OperInfo& info, int xs, int zs, int xe, int ze)
         return true;
     }
     return false;
+#endif
 }
 
 Object* OperMap::FindDoor(int xs, int zs, int xe, int ze)
 {
+#if POSEIDON_USE_RUST
+    const int count = _doors.Size();
+    if (count <= 0)
+    {
+        return nullptr;
+    }
+    AutoArray<PrsOperDoor> doors;
+    doors.Resize(count);
+    for (int d = 0; d < count; d++)
+    {
+        doors[d].x = _doors[d].x;
+        doors[d].z = _doors[d].z;
+        doors[d].house_id = reinterpret_cast<uintptr_t>(static_cast<Object*>(_doors[d].house));
+        doors[d].exit = _doors[d].exit;
+    }
+    int32_t d1 = -1;
+    int32_t d2 = -1;
+    if (!prs_oper_find_door_pair(doors.Data(), static_cast<size_t>(count), xs, zs, xe, ze, &d1, &d2))
+    {
+        return nullptr;
+    }
+    return _doors[d1].house;
+#else
     for (int d = 0; d < _doors.Size(); d++)
     {
         OperDoor& door1 = _doors[d];
@@ -103,6 +195,7 @@ Object* OperMap::FindDoor(int xs, int zs, int xe, int ze)
         return door1.house;
     }
     return nullptr;
+#endif
 }
 
 #define DIAG 0
@@ -143,6 +236,28 @@ int OperMap::ResultPath(AIUnit* unit)
     }
 
     // avoid more steps inside one building
+#if POSEIDON_USE_RUST
+    {
+        AutoArray<PrsOperPathStep> steps;
+        AutoArray<size_t> kept;
+        steps.Resize(n);
+        kept.Resize(n);
+        for (int i = 0; i < n; i++)
+        {
+            steps[i].house_id = reinterpret_cast<uintptr_t>(static_cast<Object*>(_path[i].house));
+            steps[i].from = _path[i].from;
+        }
+        const size_t newLen = prs_oper_collapse_path_steps_indexed(steps.Data(), static_cast<size_t>(n), kept.Data());
+        for (size_t i = 0; i < newLen; i++)
+        {
+            OperInfo info = _path[static_cast<int>(kept[static_cast<int>(i)])];
+            info.from = steps[static_cast<int>(i)].from;
+            _path[static_cast<int>(i)] = info;
+        }
+        _path.Resize(static_cast<int>(newLen));
+        n = static_cast<int>(newLen);
+    }
+#else
     for (int i = 1; i < n; i++)
     {
         OperInfo& last = _path[i - 1];
@@ -156,6 +271,7 @@ int OperMap::ResultPath(AIUnit* unit)
             _path.Delete(i);
         }
     }
+#endif
 #if DIAG
     LOG_DEBUG(Script, "After optimization: length = {}", _path.Size());
     for (int i = 0; i < _path.Size(); i++)
