@@ -7,6 +7,9 @@
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Math/V3Quads.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldScene.h>
+#endif
 
 namespace Poseidon::Foundation
 {
@@ -20,6 +23,23 @@ void Shape::MakeDestroyed(float yOffset, Vector3Par bCenter, int seed, float coe
     for (i = 0; i < NPos(); i++)
     {
         V3& pos = SetPos(i);
+#if POSEIDON_USE_RUST
+        const int iSeed = toIntFloor(pos[0] + pos[1] + pos[2]) & (0x3ff + seed);
+        float randTable[1024] = {};
+        randTable[static_cast<unsigned int>(iSeed) & 0x3ffu] = GRandGen.RandomValue(iSeed);
+        randTable[(static_cast<unsigned int>(iSeed) + 1u) & 0x3ffu] = GRandGen.RandomValue(iSeed + 1);
+        randTable[(static_cast<unsigned int>(iSeed) + 2u) & 0x3ffu] = GRandGen.RandomValue(iSeed + 2);
+        randTable[(static_cast<unsigned int>(iSeed) + 3u) & 0x3ffu] = GRandGen.RandomValue(iSeed + 3);
+        const float inPos[3] = {pos[0], pos[1], pos[2]};
+        float outPos[3] = {};
+        prs_make_destroyed_vertex(inPos, yOffset, seed, coef, randTable, outPos);
+        pos[0] = outPos[0];
+        pos[1] = outPos[1];
+        pos[2] = outPos[2];
+        ClipFlags clip = Clip(i);
+        clip = static_cast<ClipFlags>(prs_clip_land_keep_flags(clip, ClipLandMask, ClipLandKeep));
+        SetClip(i, clip);
+#else
         float yFactor = pos[1] + yOffset; // old Y coordinate
         saturateMax(yFactor, 0.1);
         int iSeed = toIntFloor(pos[0] + pos[1] + pos[2]) & 0x3ff + seed;
@@ -33,6 +53,7 @@ void Shape::MakeDestroyed(float yOffset, Vector3Par bCenter, int seed, float coe
         clip &= ~ClipLandMask;
         clip |= ClipLandKeep;
         SetClip(i, clip);
+#endif
     }
     CalculateHints();
     ClearOriginalPos();
@@ -47,6 +68,24 @@ void Shape::MakeTreeDestroyed(float yOffset, Vector3Par bCenter, int seed, float
     for (i = 0; i < NPos(); i++)
     {
         V3& pos = SetPos(i);
+#if POSEIDON_USE_RUST
+        const int iSeed = toIntFloor(pos[0] + pos[1] + pos[2]) & (0x3ff + seed);
+        float randTable[1024] = {};
+        randTable[static_cast<unsigned int>(iSeed) & 0x3ffu] = GRandGen.RandomValue(iSeed);
+        randTable[(static_cast<unsigned int>(iSeed) + 1u) & 0x3ffu] = GRandGen.RandomValue(iSeed + 1);
+        randTable[(static_cast<unsigned int>(iSeed) + 2u) & 0x3ffu] = GRandGen.RandomValue(iSeed + 2);
+        randTable[(static_cast<unsigned int>(iSeed) + 3u) & 0x3ffu] = GRandGen.RandomValue(iSeed + 3);
+        randTable[(static_cast<unsigned int>(iSeed) + 4u) & 0x3ffu] = GRandGen.RandomValue(iSeed + 4);
+        const float inPos[3] = {pos[0], pos[1], pos[2]};
+        float outPos[3] = {};
+        prs_make_tree_destroyed_vertex(inPos, yOffset, seed, coef, randTable, outPos);
+        pos[0] = outPos[0];
+        pos[1] = outPos[1];
+        pos[2] = outPos[2];
+        ClipFlags clip = Clip(i);
+        clip = static_cast<ClipFlags>(prs_clip_land_keep_flags(clip, ClipLandMask, ClipLandKeep));
+        SetClip(i, clip);
+#else
         float yFactor = pos[1] + yOffset; // old Y coordinate
         saturateMax(yFactor, 0.1);
         int iSeed = toIntFloor(pos[0] + pos[1] + pos[2]) & 0x3ff + seed;
@@ -61,6 +100,7 @@ void Shape::MakeTreeDestroyed(float yOffset, Vector3Par bCenter, int seed, float
         clip &= ~ClipLandMask;
         clip |= ClipLandKeep;
         SetClip(i, clip);
+#endif
     }
     CalculateHints();
     ClearOriginalPos();

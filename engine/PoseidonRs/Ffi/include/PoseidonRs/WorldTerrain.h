@@ -97,6 +97,14 @@ extern "C"
     float prs_road_cost(float fx, float fy, float fz, float tx, float ty, float tz);
     float prs_road_heur(float fx, float fy, float fz, float tx, float ty, float tz);
 
+    typedef struct PrsRoadListCell
+    {
+        int32_t x;
+        int32_t z;
+    } PrsRoadListCell;
+
+    PrsRoadListCell prs_select_road_list_cell(float x, float z, float inv_land_grid, int32_t land_range_mask);
+
 #ifdef __cplusplus
 }
 #endif

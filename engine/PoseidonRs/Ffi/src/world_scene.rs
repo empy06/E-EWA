@@ -158,3 +158,71 @@ pub unsafe extern "C" fn prs_target_limit_error(
     // SAFETY: `out` is non-null and caller promises it is writable.
     unsafe { out.write(limited) };
 }
+
+/// # Safety
+/// `pos`, `random_table` (1024 floats), and `out` must be valid and properly aligned.
+#[no_mangle]
+pub unsafe extern "C" fn prs_make_destroyed_vertex(
+    pos: *const [f32; 3],
+    y_offset: f32,
+    seed: i32,
+    coef: f32,
+    random_table: *const f32,
+    out: *mut [f32; 3],
+) {
+    if pos.is_null() || random_table.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `random_table` holds 1024 readable `f32` elements.
+    let table: &[f32; 1024] = unsafe { &*random_table.cast::<[f32; 1024]>() };
+    // SAFETY: caller promises `pos` is valid and `out` is writable.
+    let res = scene::make_destroyed_vertex(unsafe { *pos }, y_offset, seed, coef, table);
+    unsafe { out.write(res) };
+}
+
+/// # Safety
+/// `pos`, `random_table` (1024 floats), and `out` must be valid and properly aligned.
+#[no_mangle]
+pub unsafe extern "C" fn prs_make_tree_destroyed_vertex(
+    pos: *const [f32; 3],
+    y_offset: f32,
+    seed: i32,
+    coef: f32,
+    random_table: *const f32,
+    out: *mut [f32; 3],
+) {
+    if pos.is_null() || random_table.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `random_table` holds 1024 readable `f32` elements.
+    let table: &[f32; 1024] = unsafe { &*random_table.cast::<[f32; 1024]>() };
+    // SAFETY: caller promises `pos` is valid and `out` is writable.
+    let res = scene::make_tree_destroyed_vertex(unsafe { *pos }, y_offset, seed, coef, table);
+    unsafe { out.write(res) };
+}
+
+#[no_mangle]
+pub extern "C" fn prs_clip_land_keep_flags(clip: u32, land_mask: u32, land_keep: u32) -> u32 {
+    scene::clip_land_keep_flags(clip, land_mask, land_keep)
+}
+
+/// # Safety
+/// `position`, `speed`, and `out` must be valid and properly aligned.
+#[no_mangle]
+pub unsafe extern "C" fn prs_target_extrapolated_aiming_pos(
+    position: *const [f32; 3],
+    speed: *const [f32; 3],
+    time_from_seen: f32,
+    out: *mut [f32; 3],
+) {
+    if position.is_null() || speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `position` and `speed` are valid and `out` is writable.
+    let res = detection::target_extrapolated_aiming_pos(
+        unsafe { *position },
+        unsafe { *speed },
+        time_from_seen,
+    );
+    unsafe { out.write(res) };
+}

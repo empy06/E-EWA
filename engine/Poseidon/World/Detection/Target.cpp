@@ -180,8 +180,16 @@ Vector3 Target::ExactAimingPosition() const
         }
     }
     float timeFromSeen = Glob.time.Diff(lastSeen);
+#if POSEIDON_USE_RUST
+    const float inPos[3] = {position.X(), position.Y(), position.Z()};
+    const float inSpeed[3] = {speed.X(), speed.Y(), speed.Z()};
+    float outPos[3] = {};
+    prs_target_extrapolated_aiming_pos(inPos, inSpeed, timeFromSeen, outPos);
+    return Vector3(outPos[0], outPos[1], outPos[2]);
+#else
     saturateMin(timeFromSeen, 10);
     return position + speed * timeFromSeen;
+#endif
 }
 
 static bool IsCombatUnit(EntityAI* veh)

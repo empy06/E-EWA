@@ -67,6 +67,11 @@ bool RoadLink::IsInside(Vector3Val pos, float size) const
 
 inline RoadList& RoadNet::SelectRoadList(float x, float z)
 {
+#if POSEIDON_USE_RUST
+    const PrsRoadListCell cell = prs_select_road_list_cell(x, z, InvLandGrid, LandRangeMask);
+    PoseidonAssert(InRange(cell.x, cell.z));
+    return _roads(cell.x, cell.z);
+#else
     int xx = toIntFloor(x * InvLandGrid);
     int zz = toIntFloor(z * InvLandGrid);
     if (!InRange(xx, zz))
@@ -91,6 +96,7 @@ inline RoadList& RoadNet::SelectRoadList(float x, float z)
         PoseidonAssert(InRange(xx, zz));
     }
     return _roads(xx, zz);
+#endif
 }
 
 // build road net information
