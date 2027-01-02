@@ -196,8 +196,7 @@ ORACLE_OP(world_r13)
         case 1:
         {
             float sx = 0.0f, sy = 0.0f, sz = 0.0f, coef = 0.0f, alt = 0.0f;
-            if (!cur.ReadF32(sx) || !cur.ReadF32(sy) || !cur.ReadF32(sz) || !cur.ReadF32(coef) ||
-                !cur.ReadF32(alt))
+            if (!cur.ReadF32(sx) || !cur.ReadF32(sy) || !cur.ReadF32(sz) || !cur.ReadF32(coef) || !cur.ReadF32(alt))
             {
                 return;
             }

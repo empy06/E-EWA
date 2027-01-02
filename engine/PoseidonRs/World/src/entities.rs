@@ -556,11 +556,7 @@ pub fn helicopter_rotor_up_force(speed: [f32; 3], coef: f32, alt: f32) -> [f32; 
     }
 
     let mut fwd_coef = (f64::from(speed[2]) * (1.0_f64 / 20.0_f64)) as f32;
-    if fwd_coef < -1.0_f32 {
-        fwd_coef = -1.0_f32;
-    } else if fwd_coef > 1.0_f32 {
-        fwd_coef = 1.0_f32;
-    }
+    fwd_coef = fwd_coef.clamp(-1.0_f32, 1.0_f32);
     force[2] = (f64::from(force[2]) + f64::from(force[1]) * 0.1_f64 * f64::from(fwd_coef)) as f32;
 
     const ALT_FULL_FORCE: f32 = 1000.0_f32;
@@ -601,7 +597,7 @@ pub fn airplane_up_force(speed: f32, mut aoa: f32, max_speed: f32) -> f32 {
     let f_speed = (f64::from(MAX_I) * (f64::from(speed) * 0.7_f64 / f64::from(max_speed))) as f32;
     let i_low = crate::terrain::to_int_floor(f_speed);
     let frac = f_speed - i_low as f32;
-    if i_low >= MAX_I || i_low < 0 {
+    if !(0..MAX_I).contains(&i_low) {
         return 0.0_f32;
     }
     let f_low = MAX_G[i_low as usize];

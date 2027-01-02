@@ -415,21 +415,15 @@ pub fn oper_result_path_clamp_costs(
         max_cost_per_m = max_limit;
     }
 
-    let mut last_pos = poseidon_core::math::Vector3::new(
-        positions[0][0],
-        positions[0][1],
-        positions[0][2],
-    );
+    let mut last_pos =
+        poseidon_core::math::Vector3::new(positions[0][0], positions[0][1], positions[0][2]);
     let mut last_src_cost = costs[0];
     let mut last_dst_cost = 0.0_f32;
     let mut high_count = 0_usize;
 
     for i in 1..n {
-        let pos = poseidon_core::math::Vector3::new(
-            positions[i][0],
-            positions[i][1],
-            positions[i][2],
-        );
+        let pos =
+            poseidon_core::math::Vector3::new(positions[i][0], positions[i][1], positions[i][2]);
         let src_cost = costs[i];
         let dist = pos.distance(last_pos);
 
@@ -447,7 +441,7 @@ pub fn oper_result_path_clamp_costs(
             diff_cost = max_cost;
         }
 
-        last_dst_cost = last_dst_cost + diff_cost;
+        last_dst_cost += diff_cost;
         costs[i] = last_dst_cost;
         last_pos = pos;
         last_src_cost = src_cost;
@@ -1753,12 +1747,7 @@ mod tests {
         assert_eq!(single, [5.0_f32]);
 
         // Clamp low (diffCost < minCost), pass-through, clamp high with high-cost callback.
-        let positions = [
-            [0.0, 0.0, 0.0],
-            [10.0, 0.0, 0.0],
-            [20.0, 0.0, 0.0],
-            [30.0, 0.0, 0.0],
-        ];
+        let positions = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [20.0, 0.0, 0.0], [30.0, 0.0, 0.0]];
         // min_cost_per_m = 0.2 -> max_cost_per_m = min(4.0, 3.6) = 3.6
         // seg 1 (dist 10): min=2, max=36; diff=0.5 -> clamped to 2.0
         // seg 2 (dist 10): min=2, max=36; diff=10.0 -> kept at 10.0 (dst=12.0)

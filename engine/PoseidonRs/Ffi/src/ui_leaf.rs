@@ -21,15 +21,14 @@ use poseidon_ui::{
     normalize_audio_volumes, normalize_display_monitor_and_mode,
     normalize_display_refresh_and_aspect, normalize_display_resolution, normalize_gamepad_config,
     normalize_graphics_config, normalize_mission_relative_path, normalize_modifier_list,
-    normalize_mouse_config, parse_codepage, parse_rect_kind,
-    pick_graphics_preset_from_ram, progress_fill_rect, progress_percent, ratio_for_clamp,
-    ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy, resolve_rect,
-    resolve_settings, resolve_view_distances, sanitize_ratio, should_seed_context_defaults,
-    slot_for_control_idc, suggest_dimensions, trailing_slash_byte, utf8_codepoint_bytes,
-    utf8_length, AspectSettings, DisplayStartupOverrideRequest, DisplayStartupOverrides,
-    DisplayStyle, GraphicsConfigFields, LiveControls, MainMenuControlRect, MouseConfigTuning,
-    PolicyInput, PolicyResult, PresentationRect, Preset, RectKind, RowKind, UltrawideClamp,
-    ViewDistanceLimits, ViewDistances,
+    normalize_mouse_config, parse_codepage, parse_rect_kind, pick_graphics_preset_from_ram,
+    progress_fill_rect, progress_percent, ratio_for_clamp, ratio_from_dimensions, rect_kind_name,
+    resolve_live, resolve_policy, resolve_rect, resolve_settings, resolve_view_distances,
+    sanitize_ratio, should_seed_context_defaults, slot_for_control_idc, suggest_dimensions,
+    trailing_slash_byte, utf8_codepoint_bytes, utf8_length, AspectSettings,
+    DisplayStartupOverrideRequest, DisplayStartupOverrides, DisplayStyle, GraphicsConfigFields,
+    LiveControls, MainMenuControlRect, MouseConfigTuning, PolicyInput, PolicyResult,
+    PresentationRect, Preset, RectKind, RowKind, UltrawideClamp, ViewDistanceLimits, ViewDistances,
 };
 
 #[repr(C)]
@@ -1313,11 +1312,7 @@ pub unsafe extern "C" fn prs_format_group_unit_label(
 /// # Safety
 /// `s` must be readable for `len` bytes when `len > 0` (or null).
 #[no_mangle]
-pub unsafe extern "C" fn prs_ui_parse_codepage(
-    s: *const c_char,
-    len: usize,
-    fallback: i32,
-) -> i32 {
+pub unsafe extern "C" fn prs_ui_parse_codepage(s: *const c_char, len: usize, fallback: i32) -> i32 {
     if s.is_null() || len == 0 {
         return fallback;
     }

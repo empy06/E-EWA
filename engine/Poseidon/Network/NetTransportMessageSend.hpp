@@ -48,10 +48,8 @@ bool SendNetTransportMessageFragments(int bufferSize, int maxMessage, unsigned16
     };
     SendCtx ctx{&sendChunk};
     return prs_net_transport_message_fragments(
-        bufferSize, maxMessage, baseFlags,
-        [](void* rawCtx, int32_t packetSize, uint16_t packetFlags) -> bool
-        { return (*static_cast<SendCtx*>(rawCtx)->fn)(packetSize, packetFlags); },
-        &ctx);
+        bufferSize, maxMessage, baseFlags, [](void* rawCtx, int32_t packetSize, uint16_t packetFlags) -> bool
+        { return (*static_cast<SendCtx*>(rawCtx)->fn)(packetSize, packetFlags); }, &ctx);
 #else
     int remaining = bufferSize;
     const unsigned16 fragmentFlags = baseFlags | MSG_PART_FLAG;
@@ -490,10 +488,9 @@ TrySendNetTransportToSingleUser(UserMapT& users, int player, ChannelRef& channel
 #endif
     if ((flags & MSG_VIM_FLAG) && bufferSize > maxGuaranteedPayload)
     {
-        result.success =
-            TrySendNetTransportGuaranteedBuffer(outMessage, bufferSize, maxMessage, flags, payload,
-                                                std::forward<CreateMessage>(createMessage),
-                                                std::forward<DispatchGuaranteed>(dispatchGuaranteed));
+        result.success = TrySendNetTransportGuaranteedBuffer(outMessage, bufferSize, maxMessage, flags, payload,
+                                                             std::forward<CreateMessage>(createMessage),
+                                                             std::forward<DispatchGuaranteed>(dispatchGuaranteed));
         return result;
     }
 

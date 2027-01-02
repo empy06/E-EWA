@@ -197,13 +197,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
     let Some(tag) = cur.read_u8() else { return };
     match tag {
         0 => {
-            let (Some(sx), Some(sy), Some(sz), Some(rotor_eff), Some(large)) = (
-                cur.read_f32(),
-                cur.read_f32(),
-                cur.read_f32(),
-                cur.read_f32(),
-                cur.read_u8(),
-            ) else {
+            let (Some(sx), Some(sy), Some(sz), Some(rotor_eff), Some(large)) =
+                (cur.read_f32(), cur.read_f32(), cur.read_f32(), cur.read_f32(), cur.read_u8())
+            else {
                 return;
             };
             let res = helicopter_body_friction([sx, sy, sz], rotor_eff, large != 0);
@@ -212,13 +208,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
             push_f32_hex(out, "z", res[2]);
         }
         1 => {
-            let (Some(sx), Some(sy), Some(sz), Some(coef), Some(alt)) = (
-                cur.read_f32(),
-                cur.read_f32(),
-                cur.read_f32(),
-                cur.read_f32(),
-                cur.read_f32(),
-            ) else {
+            let (Some(sx), Some(sy), Some(sz), Some(coef), Some(alt)) =
+                (cur.read_f32(), cur.read_f32(), cur.read_f32(), cur.read_f32(), cur.read_f32())
+            else {
                 return;
             };
             let res = helicopter_rotor_up_force([sx, sy, sz], coef, alt);

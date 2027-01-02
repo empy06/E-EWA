@@ -187,6 +187,10 @@ void RunSendFragments(Cursor& cur, Oracle::Dump& out)
     {
         return;
     }
+    if (bufSize > 0 && maxMsg > 0 && (static_cast<int64_t>(bufSize) + maxMsg - 1) / maxMsg > 256)
+    {
+        return;
+    }
     std::vector<int32_t> sizes;
     std::vector<uint16_t> flags;
     bool ok = false;

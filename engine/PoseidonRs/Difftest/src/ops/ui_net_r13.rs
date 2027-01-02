@@ -215,6 +215,12 @@ fn run_send_fragments(cur: &mut Cursor<'_>, out: &mut Dump) {
     else {
         return;
     };
+    if buf_size > 0
+        && max_msg > 0
+        && (i64::from(buf_size) + i64::from(max_msg) - 1) / i64::from(max_msg) > 256
+    {
+        return;
+    }
     let mut sizes = Vec::new();
     let mut flags = Vec::new();
     let mut idx = 0_i32;

@@ -129,7 +129,8 @@ std::string NormalizeMissionRelativePath(const std::string& path)
     std::string normalized(path.size(), '\0');
     if (path.empty())
         return normalized;
-    const size_t n = prs_ui_normalize_mission_relative_path(path.data(), path.size(), normalized.data(), path.size() + 1);
+    const size_t n =
+        prs_ui_normalize_mission_relative_path(path.data(), path.size(), normalized.data(), path.size() + 1);
     normalized.resize(n);
     return normalized;
 #else
@@ -445,7 +446,7 @@ void DetectStringtableLanguages(const QFBank& bank, MissionLanguageDetector::Mis
     DetectStringtableLanguages(stream, info);
 }
 
-void DetectHtmlLanguages(RString root, const char* stem, bool MissionLanguageDetector::MissionLanguageFlags::* member,
+void DetectHtmlLanguages(RString root, const char* stem, bool MissionLanguageDetector::MissionLanguageFlags::*member,
                          MissionLanguageDetector::MissionLanguageInfo& info)
 {
     const bool hasGeneric = HasGenericHtml(root, stem);
@@ -458,7 +459,7 @@ void DetectHtmlLanguages(RString root, const char* stem, bool MissionLanguageDet
 }
 
 void DetectHtmlLanguages(const QFBank& bank, const char* stem,
-                         bool MissionLanguageDetector::MissionLanguageFlags::* member,
+                         bool MissionLanguageDetector::MissionLanguageFlags::*member,
                          MissionLanguageDetector::MissionLanguageInfo& info)
 {
     const bool hasGeneric = HasGenericHtml(bank, stem);

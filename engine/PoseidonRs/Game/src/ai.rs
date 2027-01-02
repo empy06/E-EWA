@@ -1367,15 +1367,11 @@ mod tests {
         // Verify exact row-major (i outer, j inner) ordering for r = 2 (50 * 0.02 = 1.0 -> ceil 2).
         let r2 = collect(50, 60, 50.0, land_range, land_mask);
         assert_eq!(r2.len(), 13);
-        assert!(r2
-            .windows(2)
-            .all(|w| w[0].1 < w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
+        assert!(r2.windows(2).all(|w| w[0].1 < w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
 
         // max_range = 125.0 -> 2.5 -> toIntCeil(2.5) = toInt(3.0) = 3 (29 cells).
         let r3 = collect(50, 60, 125.0, land_range, land_mask);
         assert_eq!(r3.len(), 29);
-        assert!(r3
-            .windows(2)
-            .all(|w| w[0].1 < w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
+        assert!(r3.windows(2).all(|w| w[0].1 < w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
     }
 }

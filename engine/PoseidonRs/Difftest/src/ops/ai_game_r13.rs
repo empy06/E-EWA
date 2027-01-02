@@ -98,7 +98,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     {
         let mut b = Vec::new();
         push_u8(&mut b, 1);
-        let cases: &[(&[i32], &[i32], &[u8], i32)] = &[
+        type NextIdxCase<'a> = (&'a [i32], &'a [i32], &'a [u8], i32);
+        let cases: &[NextIdxCase<'_>] = &[
             (&[0, 1, 2, 3, 4], &[0, 0, 0, 0, 0], &[0, 0, 0, 0, 0], 0),
             (&[0, 1, 2, 2, 2], &[0, 0, 0, 1, 2], &[0, 0, 0, 0, 0], 0),
             (&[0, 1, 2, 2, 2], &[0, 0, 0, 1, 2], &[0, 0, 0, 0, 0], 2),
@@ -127,23 +128,16 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     {
         let mut b = Vec::new();
         push_u8(&mut b, 2);
-        let cases: &[(&[[f32; 3]], &[f32], f32)] = &[
+        type ClampCase<'a> = (&'a [[f32; 3]], &'a [f32], f32);
+        let cases: &[ClampCase<'_>] = &[
             (&[[0.0, 0.0, 0.0]], &[5.0], 0.25),
             (
                 &[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [20.0, 0.0, 0.0], [30.0, 0.0, 0.0]],
                 &[0.0, 0.5, 10.5, 200_010.5],
                 0.2,
             ),
-            (
-                &[[0.0, 0.0, 0.0], [3.0, 4.0, 0.0], [3.0, 4.0, 12.0]],
-                &[1.0, 1.0, 100_001.0],
-                0.05,
-            ),
-            (
-                &[[1.0, 2.0, 3.0], [1.0, 2.0, 3.0], [4.5, 6.25, -2.0]],
-                &[0.0, 10.0, 150_000.0],
-                0.1,
-            ),
+            (&[[0.0, 0.0, 0.0], [3.0, 4.0, 0.0], [3.0, 4.0, 12.0]], &[1.0, 1.0, 100_001.0], 0.05),
+            (&[[1.0, 2.0, 3.0], [1.0, 2.0, 3.0], [4.5, 6.25, -2.0]], &[0.0, 10.0, 150_000.0], 0.1),
             (
                 &[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [25.0, 5.0, -5.0]],
                 &[0.0, 500_000.0, 500_001.0],
@@ -226,7 +220,8 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                     h.push(ih);
                 }
                 let Some(last_idx) = cur.read_i32() else { return };
-                let next = mission::oper_result_path_next_index(&xs, &zs, &h, last_idx.max(0) as usize);
+                let next =
+                    mission::oper_result_path_next_index(&xs, &zs, &h, last_idx.max(0) as usize);
                 out.int(&format!("c{i}.next"), next as i64);
             }
         }
@@ -252,12 +247,10 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                     costs.push(c);
                 }
                 let mut flags = Vec::new();
-                let high_count = mission::oper_result_path_clamp_costs(
-                    &pos,
-                    &mut costs,
-                    min_cpm,
-                    |idx| flags.push(idx),
-                );
+                let high_count =
+                    mission::oper_result_path_clamp_costs(&pos, &mut costs, min_cpm, |idx| {
+                        flags.push(idx)
+                    });
                 out.int(&format!("c{i}.high"), high_count as i64);
                 let mut flag_str = String::new();
                 for (k, idx) in flags.iter().enumerate() {

@@ -947,13 +947,12 @@ bool AIMap::ProcessChange()
         BYTE dirty;
     };
     ExposureDirtyCtx dirtyCtx{this, dirty};
-    prs_ai_exposure_dirty_cells(
-        x, z, maxRange, InvLandGrid, LandRange, LandRangeMask, &dirtyCtx,
-        [](void* ctx, int32_t cx, int32_t cz)
-        {
-            ExposureDirtyCtx* c = static_cast<ExposureDirtyCtx*>(ctx);
-            c->map->SetDirty(cx, cz, c->dirty);
-        });
+    prs_ai_exposure_dirty_cells(x, z, maxRange, InvLandGrid, LandRange, LandRangeMask, &dirtyCtx,
+                                [](void* ctx, int32_t cx, int32_t cz)
+                                {
+                                    ExposureDirtyCtx* c = static_cast<ExposureDirtyCtx*>(ctx);
+                                    c->map->SetDirty(cx, cz, c->dirty);
+                                });
     (void)i;
     (void)j;
     (void)r;

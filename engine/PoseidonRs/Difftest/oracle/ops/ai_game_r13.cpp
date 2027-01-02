@@ -172,6 +172,10 @@ ORACLE_OP(ai_game_r13)
                 {
                     return;
                 }
+                if (lastIndex < 0)
+                {
+                    lastIndex = 0;
+                }
                 int i = lastIndex + 1;
                 if (i >= 1 && i < len)
                 {

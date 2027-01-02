@@ -34,8 +34,13 @@ and Round 12 (World `Parachute::BodyFriction`, `SeaGull::BodyFriction`/`WingUpFo
 AI `AITargetInfo::FadingSideAccuracy`/`FadingTypeAccuracy`/`FadingPositionAccuracy`,
 Game `OperField::Rasterize` bounds & overlap rejection,
 UI `MissionHtmlLocalization` printf/path/token helpers & `InGameUIGroupUnitLabel::FormatGroupUnitLabel`,
-and Network `NetTransportPlayerAckResponse` metadata & `NetTransportChannelInfo` metrics conversion)
-are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 13 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
+and Network `NetTransportPlayerAckResponse` metadata & `NetTransportChannelInfo` metrics conversion),
+and Round 13 (World `Helicopter::BodyFriction`/`RotorUpForce`, `Airplane::UpForce`, `Car::Friction`, `Motorcycle::Friction`,
+AI `AIMap::ProcessChange` exposure range & circular dirty-cell enumeration,
+Game `OperMap::ResultPath` straight-line run skipping & cost clamping loop,
+UI `LanguageRegistry::ParseCodepage` & `MissionLanguageDetector` trailing-slash/relative-asset/normalize helpers,
+and Network `NetTransportMessageSend` guaranteed/broadcast flags, max guaranteed payload, and fragment dispatch)
+are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 14 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
 
 ## What the ~310,500 lines are
 
@@ -308,3 +313,20 @@ an independent reviewer checks it against C++ and all verification passes.
 | **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
 | **UI & Net** | C++ switch | `engine/Poseidon/UI/Locale/MissionHtmlLocalization.cpp`, `engine/Poseidon/UI/InGame/InGameUIGroupUnitLabel.hpp`, `engine/Poseidon/Network/{NetTransportPlayerAckResponse,NetTransportChannelInfo}.hpp` |
 | **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r12.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r12.cpp` |
+
+## Files of Round 13 (World, AI, Game, UI, World networking)
+
+| Slice | Layer | Path |
+|---|---|---|
+| **World** | Rust | `engine/PoseidonRs/World/src/entities.rs` (`poseidon-world`) |
+| **World** | Interface | `engine/PoseidonRs/Ffi/src/world_entities.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/WorldEntities.h` |
+| **World** | C++ switch | `engine/Poseidon/World/Entities/Vehicles/Air/{Helicopter,Airplane}.cpp`, `engine/Poseidon/World/Entities/Vehicles/Ground/{Car,Motorcycle}.cpp` |
+| **World** | Comparison | `engine/PoseidonRs/Difftest/src/ops/world_r13.rs`, `engine/PoseidonRs/Difftest/oracle/ops/world_r13.cpp` |
+| **AI & Game** | Rust | `engine/PoseidonRs/Game/src/{ai,mission}.rs` (`poseidon-game`) |
+| **AI & Game** | Interface | `engine/PoseidonRs/Ffi/src/{game_ai,game_mission}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{GameAi,GameMission}.h` |
+| **AI & Game** | C++ switch | `engine/Poseidon/AI/AICenterStats.cpp`, `engine/Poseidon/Game/OperMapDoor.cpp` |
+| **AI & Game** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ai_game_r13.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ai_game_r13.cpp` |
+| **UI & Net** | Rust | `engine/PoseidonRs/Ui/src/{lib,text}.rs` (`poseidon-ui`), `engine/PoseidonRs/Net/src/world.rs` (`poseidon-net`) |
+| **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
+| **UI & Net** | C++ switch | `engine/Poseidon/UI/Locale/{LanguageRegistry,MissionLanguageDetector}.cpp`, `engine/Poseidon/Network/NetTransportMessageSend.hpp` |
+| **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r13.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r13.cpp` |

@@ -431,13 +431,13 @@ int OperMap::ResultPath(AIUnit* unit)
             positions[i * 3 + 2] = path[i]._pos[2];
             costs[i] = path[i]._cost;
         }
-        prs_oper_result_path_clamp_costs(
-            positions.Data(), costs.Data(), static_cast<size_t>(count), veh->GetType()->GetMinCost(), unit,
-            [](void* ctx, size_t)
-            {
-                AIUnit* u = static_cast<AIUnit*>(ctx);
-                LOG_DEBUG(Script, "{}: Cost too high", (const char*)u->GetDebugName());
-            });
+        prs_oper_result_path_clamp_costs(positions.Data(), costs.Data(), static_cast<size_t>(count),
+                                         veh->GetType()->GetMinCost(), unit,
+                                         [](void* ctx, size_t)
+                                         {
+                                             AIUnit* u = static_cast<AIUnit*>(ctx);
+                                             LOG_DEBUG(Script, "{}: Cost too high", (const char*)u->GetDebugName());
+                                         });
         for (int i = 1; i < count; i++)
         {
             path[i]._cost = costs[i];
