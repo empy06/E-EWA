@@ -367,7 +367,8 @@ ORACLE_OP(game_leaf)
                 for (int j = 0; j < lines.Size(); j++)
                 {
                     const char* s = lines[j];
-                    out.Text("l" + std::to_string(i) + "." + std::to_string(j), s, lines[j].GetLength());
+                    out.Text("l" + std::to_string(i) + "." + std::to_string(j),
+                             std::string_view(s, static_cast<size_t>(lines[j].GetLength())));
                 }
             }
             break;

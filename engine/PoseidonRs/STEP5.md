@@ -5,9 +5,10 @@ for every step, [STEP3.md](STEP3.md) covers stateful modules across the C++/Rust
 covers threads, network timing, and untrusted inputs.
 
 **State:** Round 0 (`Random`), Round 1 (W1 `OcclusionPoly`/`Occlusion`, W2 `RemoteInterp`/`ClothObject`,
-W3 `LockField`/`FileCache` policy/`AddonRegistry`), and Round 2 (W4 `AlphaSort`/`SurfaceDraw`/`Object2DMapping`/`Indicator`/`Detector`/`Target`,
-W5 `RecoilFunction`/`Dammage`, W6 `GearBox`/`ManLipInfo`/`TankNetworkStabilization`) are ported, compared bit-for-bit against C++,
-and connected under `POSEIDON_USE_RUST`. Next is Round 3 (AI, Game & scripting leaf math).
+W3 `LockField`/`FileCache` policy/`AddonRegistry`), Round 2 (W4 `AlphaSort`/`SurfaceDraw`/`Object2DMapping`/`Indicator`/`Detector`/`Target`,
+W5 `RecoilFunction`/`Dammage`, W6 `GearBox`/`ManLipInfo`/`TankNetworkStabilization`), and Round 3 (W7 `Path`/`AIStatsCampaign` score leaves,
+W8 `OperHeuristic`/`AI::CalcDirection`/`ASOHeuristicFunction`/`TitleEffectTimed`/`SplitTitleLines`/`SubtitleShadowOffset`/`MissionInfo` leaves)
+are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 4 (UI, World networking leaf math).
 
 ## What the ~310,500 lines are
 
@@ -43,8 +44,8 @@ scripting, UI, and world replication.
 | **W4** Scene & Detection | Spatial queries, object hierarchy, target detection, line-of-sight | `World::{scene, detection}` (`AlphaSort`, `SurfaceDraw`, `Object2DMapping`, `Indicator`, `Detector`, `Target` leaves done) | 2 |
 | **W5** Weapons & damage | Ballistics, projectiles, damage calculation, ammo/magazines | `World::weapons` (`RecoilFunction`, `Dammage` leaves done) | 2 |
 | **W6** Infantry & Vehicles | Entity state, locomotion, turrets, crew/seats, physics step | `World::entities` (`GearBox`, `ManLipInfo`, `TankNetworkStabilization` leaves done) | 2 |
-| **W7** AI | `AICenter`, `AIGroup`, `AISubgroup` FSM, `AIUnit`, `AIRadio`, `ArcadeTemplate` | `Game::ai` | 3 |
-| **W8** Game & Scripting | Mission state, triggers, waypoints, ~1,000 SQF/SQS commands (connects Step 2 `Script`) | `Game::mission`, `Script` host bindings | 3 |
+| **W7** AI | `AICenter`, `AIGroup`, `AISubgroup` FSM, `AIUnit`, `AIRadio`, `ArcadeTemplate` | `Game::ai` (`Path`, `AIStatsCampaign` score leaves done) | 3 |
+| **W8** Game & Scripting | Mission state, triggers, waypoints, ~1,000 SQF/SQS commands (connects Step 2 `Script`) | `Game::mission` (`OperHeuristic`, `CalcDirection`, `ASOHeuristic`, `TitleEffectTimed`, `SplitTitleLines`, `SubtitleShadowOffset`, `MissionInfo` leaves done), `Script` host bindings | 3 |
 | **W9** UI | Menus, HUD, map, campaign/mission screens, options | `Ui` | 4 |
 | **W10** World networking | `NetworkServer*`, `NetworkClient*`, `NetworkMessages`, `NetworkIndices`, `TransferMsg`, `NetworkScriptValueCodec` | `Net::world` | 4 |
 
@@ -118,3 +119,16 @@ an independent reviewer checks it against C++ and all verification passes.
 | **W6** | Interface | `engine/PoseidonRs/Ffi/src/world_entities.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/WorldEntities.h` |
 | **W6** | C++ switch | `engine/Poseidon/World/Entities/Vehicles/GearBox.cpp`, `engine/Poseidon/World/Entities/Infantry/Head.cpp` |
 | **W6** | Comparison | `engine/PoseidonRs/Difftest/src/ops/entities_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/entities_leaf.cpp` |
+
+## Files of Round 3 (W7, W8)
+
+| Piece | Layer | Path |
+|---|---|---|
+| **W7** | Rust | `engine/PoseidonRs/Game/src/ai.rs` (`poseidon-game`) |
+| **W7** | Interface | `engine/PoseidonRs/Ffi/src/game_ai.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/GameAi.h` |
+| **W7** | C++ switch | `engine/Poseidon/AI/Path/PathSteer.cpp`, `engine/Poseidon/AI/AICenterStats.cpp` |
+| **W7** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ai_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ai_leaf.cpp` |
+| **W8** | Rust | `engine/PoseidonRs/Game/src/mission.rs` (`poseidon-game`) |
+| **W8** | Interface | `engine/PoseidonRs/Ffi/src/game_mission.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/GameMission.h` |
+| **W8** | C++ switch | `engine/Poseidon/Game/OperMap.cpp`, `engine/Poseidon/Game/TitEffects.cpp`, `engine/Poseidon/Game/Mission/MissionInfo.cpp` |
+| **W8** | Comparison | `engine/PoseidonRs/Difftest/src/ops/game_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/game_leaf.cpp` |
