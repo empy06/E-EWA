@@ -859,12 +859,8 @@ pub fn avoid_steep_change(val: i32, x: i32, some_change: &mut bool) -> i32 {
         return val;
     }
     const MAX_DIF: i32 = 2;
-    let mut dif = val.wrapping_sub(x);
-    if dif > MAX_DIF {
-        dif = MAX_DIF;
-    } else if dif < -MAX_DIF {
-        dif = -MAX_DIF;
-    }
+    let dif = val.wrapping_sub(x);
+    let dif = dif.clamp(-MAX_DIF, MAX_DIF);
     if dif != 0 {
         *some_change = true;
     }

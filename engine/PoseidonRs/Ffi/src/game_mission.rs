@@ -583,5 +583,6 @@ pub unsafe extern "C" fn prs_aso_iterator_current(
     };
     // SAFETY: caller promises `state` is readable and `out_field` is writable.
     let field = unsafe { (*state).current(slice) };
+    // SAFETY: caller promises `out_field` is valid and writable.
     unsafe { out_field.write(field) };
 }

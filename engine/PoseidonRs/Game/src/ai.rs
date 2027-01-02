@@ -1011,7 +1011,7 @@ mod tests {
         assert_eq!(rank_to_skill(RANK_COLONEL).to_bits(), (6.0_f32 * factor + 0.2_f32).to_bits());
         assert_eq!(rank_to_skill(3).to_bits(), (3.0_f32 * factor + 0.2_f32).to_bits());
         // Negative and above-colonel ranks are NOT clamped in C++.
-        assert_eq!(rank_to_skill(-1).to_bits(), (-1.0_f32 * factor + 0.2_f32).to_bits());
+        assert_eq!(rank_to_skill(-1).to_bits(), (-factor + 0.2_f32).to_bits());
         assert_eq!(rank_to_skill(-5).to_bits(), (-5.0_f32 * factor + 0.2_f32).to_bits());
         assert_eq!(rank_to_skill(10).to_bits(), (10.0_f32 * factor + 0.2_f32).to_bits());
     }

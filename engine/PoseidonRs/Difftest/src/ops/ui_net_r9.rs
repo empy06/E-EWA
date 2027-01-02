@@ -115,7 +115,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     let mut out = Vec::new();
 
     // Seed group 0: DisplayStartupOverrides.
-    let display_cases: &[(u8, Option<i32>, Option<i32>, Option<i32>, i32, i32, i32, i32, i32)] = &[
+    type DisplayCase = (u8, Option<i32>, Option<i32>, Option<i32>, i32, i32, i32, i32, i32);
+    let display_cases: &[DisplayCase] = &[
         (0, None, None, None, 800, 600, DISPLAY_WINDOW_MODE_BORDERLESS, 1920, 1080),
         (
             1,
@@ -199,7 +200,7 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     }
 
     // Seed group 3: WireBounds (all 9 predicates).
-    let wire_cases: &[(
+    type WireCase = (
         i32,
         i32,
         i32,
@@ -215,9 +216,10 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
         i32,
         i32,
         i32,
-        &[u8],
+        &'static [u8],
         i32,
-    )] = &[
+    );
+    let wire_cases: &[WireCase] = &[
         (5, 5, 100, 4, 5, 10, 10, 5, 15, 0, 100, 4, 3, 75, 25, b"_valid_Name1", 16),
         (-1, 5, i32::MAX, 2, i32::MAX, 1, 21, 5, 15, 5, 100, 4, 4, 75, 25, b"1bad", 16),
         (3, 10, 10, 0, 0, 0, u32::MAX - 1, 2, 5, 3, 100, 4, 0, 80, 25, b"toolong", 4),
@@ -368,7 +370,7 @@ fn run_display_startup_overrides(cur: &mut Cursor<'_>, out: &mut Dump) {
 
 fn run_clamp_view_distance(cur: &mut Cursor<'_>, out: &mut Dump) {
     let Some(d) = cur.read_f32() else { return };
-    out.f32("clamped", clamp_preferred_view_distance(d));
+    out.float("clamped", clamp_preferred_view_distance(d));
 }
 
 fn run_token_bucket(cur: &mut Cursor<'_>, out: &mut Dump) {
@@ -389,7 +391,7 @@ fn run_token_bucket(cur: &mut Cursor<'_>, out: &mut Dump) {
         }
     }
     out.int("mask", mask);
-    out.f64("tokens", bucket.tokens);
+    out.int("tokens", bucket.tokens.to_bits() as i64);
     out.int("last_ms", bucket.last_ms as i64);
     out.int("init", i64::from(bucket.initialized));
 }

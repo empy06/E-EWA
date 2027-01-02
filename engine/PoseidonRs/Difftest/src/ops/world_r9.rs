@@ -195,6 +195,14 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
             else {
                 return;
             };
+            // Avoid C++ signed-overflow / abs(INT_MIN) UB in the oracle.
+            if val == i32::MIN || x == i32::MIN {
+                return;
+            }
+            let diff64 = i64::from(val) - i64::from(x);
+            if diff64 > i64::from(i32::MAX) || diff64 < i64::from(i32::MIN) {
+                return;
+            }
             let mut some_change = init != 0;
             let res = avoid_steep_change(val, x, &mut some_change);
             out.int("val", i64::from(res));

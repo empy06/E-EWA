@@ -18,8 +18,11 @@ and Round 7 (World `LandscapeLod`/`ObjRadiusRectangle`, AI `AITimeRelative`/`Exp
 Game `Chat` channel/browse helpers, UI `MouseConfig`/`GraphicsConfig`, and Network `NetTransportClientHandshake`/`NetTransportEnumRequest`/`NetTransportEnumResponse`),
 and Round 8 (World `RoadLink`/`RoadCost`/`RoadHeur`/`RandomSound::SelectSound`, AI `AIPathPlanner` heuristic/distance/best-index,
 Game `ASOCostFunction` step/door/turn-delta helpers, UI `DisplayConfig` legacy migration/windowed-size/normalize helpers,
-and Network `NetTransportPlayerHandshake`/`NetTransportPlayerQueue`)
-are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 9 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
+and Network `NetTransportPlayerHandshake`/`NetTransportPlayerQueue`),
+and Round 9 (World `AvoidSteepChange`/`CmpMountains`/`SensorList::Unimportance` tail/`TrackStep` alpha decay & byte conversion,
+AI `RankToSkill`/arcade XZ+angle rotation, Game stateful `ASOIterator`, UI `DisplayStartupOverrides`/`ClampPreferredViewDistance`,
+and Network `RateLimit::TokenBucket`/`WireBounds` 9 predicates/`NetTransportSessionCatalog` helpers)
+are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 10 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
 
 ## What the ~310,500 lines are
 
@@ -224,3 +227,20 @@ an independent reviewer checks it against C++ and all verification passes.
 | **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
 | **UI & Net** | C++ switch | `engine/Poseidon/UI/Settings/DisplayConfig.cpp`, `engine/Poseidon/Network/{NetTransportPlayerHandshake,NetTransportPlayerQueue}.cpp` |
 | **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r8.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r8.cpp` |
+
+## Files of Round 9 (World, AI, Game, UI, World networking)
+
+| Slice | Layer | Path |
+|---|---|---|
+| **World** | Rust | `engine/PoseidonRs/World/src/{terrain,entities}.rs` (`poseidon-world`) |
+| **World** | Interface | `engine/PoseidonRs/Ffi/src/{world_terrain,world_entities}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{WorldTerrain,WorldEntities}.h` |
+| **World** | C++ switch | `engine/Poseidon/World/Terrain/{Geography,Visibility}.cpp`, `engine/Poseidon/World/Entities/Vehicles/Tracks.cpp` |
+| **World** | Comparison | `engine/PoseidonRs/Difftest/src/ops/world_r9.rs`, `engine/PoseidonRs/Difftest/oracle/ops/world_r9.cpp` |
+| **AI & Game** | Rust | `engine/PoseidonRs/Game/src/{ai,mission}.rs` (`poseidon-game`) |
+| **AI & Game** | Interface | `engine/PoseidonRs/Ffi/src/{game_ai,game_mission}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{GameAi,GameMission}.h` |
+| **AI & Game** | C++ switch | `engine/Poseidon/AI/ArcadeTemplate.cpp`, `engine/Poseidon/Game/OperMap.cpp` |
+| **AI & Game** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ai_game_r9.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ai_game_r9.cpp` |
+| **UI & Net** | Rust | `engine/PoseidonRs/Ui/src/{lib,config}.rs` (`poseidon-ui`), `engine/PoseidonRs/Net/src/world.rs` (`poseidon-net`) |
+| **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
+| **UI & Net** | C++ switch | `engine/Poseidon/UI/Settings/{DisplayStartupOverrides.hpp,GameSettingsConfig.cpp}`, `engine/Poseidon/Network/{RateLimit.hpp,WireBounds.hpp,NetTransportSessionCatalog.cpp}` |
+| **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r9.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r9.cpp` |

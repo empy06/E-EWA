@@ -162,7 +162,7 @@ void RunClampViewDistance(Cursor& cur, Oracle::Dump& out)
     {
         return;
     }
-    out.F32("clamped", ClampPreferredViewDistance(d));
+    out.Float("clamped", ClampPreferredViewDistance(d));
 }
 
 void RunTokenBucket(Cursor& cur, Oracle::Dump& out)
@@ -189,7 +189,9 @@ void RunTokenBucket(Cursor& cur, Oracle::Dump& out)
         }
     }
     out.Int("mask", mask);
-    out.F64("tokens", bucket.tokens);
+    int64_t tokenBits = 0;
+    std::memcpy(&tokenBits, &bucket.tokens, sizeof(tokenBits));
+    out.Int("tokens", tokenBits);
     out.Int("last_ms", static_cast<int64_t>(bucket.lastMs));
     out.Int("init", bucket.initialized ? 1 : 0);
 }

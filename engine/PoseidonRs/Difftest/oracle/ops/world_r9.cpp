@@ -126,6 +126,15 @@ ORACLE_OP(world_r9)
             {
                 return;
             }
+            if (val == INT32_MIN || x == INT32_MIN)
+            {
+                return;
+            }
+            const int64_t diff64 = static_cast<int64_t>(val) - static_cast<int64_t>(x);
+            if (diff64 > INT32_MAX || diff64 < INT32_MIN)
+            {
+                return;
+            }
             bool someChange = init != 0;
             int res = AvoidSteepChangeOracle(val, x, someChange);
             out.Int("val", res);
