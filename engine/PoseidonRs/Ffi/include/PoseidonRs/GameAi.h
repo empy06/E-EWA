@@ -68,6 +68,10 @@ extern "C"
     float prs_path_planner_segment_dist2(const float beg[3], const float end[3], const float pos[3]);
     int32_t prs_path_planner_find_best_index(const float* positions, int32_t count, const float pos[3]);
 
+    float prs_ai_rank_to_skill(int32_t rank);
+    void prs_ai_rotate_arcade_xz(float pos_x, float pos_z, float angle_deg, float center_x, float center_z, float alpha,
+                                 float* out_x, float* out_z, float* out_angle_deg);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

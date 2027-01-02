@@ -88,6 +88,38 @@ extern "C"
                             float turn_cost);
     float prs_aso_door_step_cost(int32_t dx, int32_t dz, float coef, float oper_item_grid, float min_cost);
 
+    typedef struct PrsAsoDoor
+    {
+        uint64_t house_id;
+        int32_t x;
+        int32_t z;
+    } PrsAsoDoor;
+
+    typedef struct PrsAsoIterField
+    {
+        int32_t x;
+        int32_t z;
+        int32_t dir;
+        bool is_door;
+    } PrsAsoIterField;
+
+    typedef struct PrsAsoIteratorState
+    {
+        int32_t x;
+        int32_t z;
+        int32_t index;
+        int32_t door_from;
+        int32_t door_to;
+        bool has_map;
+    } PrsAsoIteratorState;
+
+    void prs_aso_iterator_init(int32_t x, int32_t z, const PrsAsoDoor* doors, size_t door_count, bool has_map,
+                               PrsAsoIteratorState* out_state);
+    bool prs_aso_iterator_valid(const PrsAsoIteratorState* state);
+    void prs_aso_iterator_advance(PrsAsoIteratorState* state, const PrsAsoDoor* doors, size_t door_count);
+    void prs_aso_iterator_current(const PrsAsoIteratorState* state, const PrsAsoDoor* doors, size_t door_count,
+                                  PrsAsoIterField* out_field);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

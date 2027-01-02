@@ -384,3 +384,43 @@ pub unsafe extern "C" fn prs_path_planner_find_best_index(
     };
     ai::path_planner_find_best_index(slice, p)
 }
+
+/// Matches `RankToSkill(int rank)` in `engine/Poseidon/AI/ArcadeTemplate.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_ai_rank_to_skill(rank: i32) -> f32 {
+    ai::rank_to_skill(rank)
+}
+
+/// Matches the shared XZ position and degree-angle rotation in
+/// `ArcadeUnitInfo::Rotate`, `ArcadeSensorInfo::Rotate`, and `ArcadeMarkerInfo::Rotate`
+/// (`engine/Poseidon/AI/ArcadeTemplate.cpp`).
+///
+/// # Safety
+/// Non-null output pointers (`out_x`, `out_z`, `out_angle_deg`) must be valid and writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn prs_ai_rotate_arcade_xz(
+    pos_x: f32,
+    pos_z: f32,
+    angle_deg: f32,
+    center_x: f32,
+    center_z: f32,
+    alpha: f32,
+    out_x: *mut f32,
+    out_z: *mut f32,
+    out_angle_deg: *mut f32,
+) {
+    let res = ai::rotate_arcade_xz(pos_x, pos_z, angle_deg, center_x, center_z, alpha);
+    // SAFETY: caller promises non-null output pointers are valid and writable.
+    unsafe {
+        if !out_x.is_null() {
+            out_x.write(res.x);
+        }
+        if !out_z.is_null() {
+            out_z.write(res.z);
+        }
+        if !out_angle_deg.is_null() {
+            out_angle_deg.write(res.angle_deg);
+        }
+    }
+}

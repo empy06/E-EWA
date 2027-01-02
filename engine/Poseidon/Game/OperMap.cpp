@@ -462,10 +462,18 @@ class ASOIterator
     int _doorFrom;
     int _doorTo;
     OperMap* _map;
+#if POSEIDON_USE_RUST
+    AutoArray<PrsAsoDoor> _rsDoors;
+    PrsAsoIteratorState _rsState;
+#endif
 
   public:
     ASOIterator(const ASOField& field, void* context);
+#if POSEIDON_USE_RUST
+    operator bool() const { return prs_aso_iterator_valid(&_rsState); }
+#else
     operator bool() const { return _index < 8; }
+#endif
     void operator++();
     operator ASOField();
 };
@@ -477,6 +485,24 @@ ASOIterator::ASOIterator(const ASOField& field, void* context)
     _map = reinterpret_cast<OperMap*>(context);
     _doorFrom = 0;
     _doorTo = -1;
+#if POSEIDON_USE_RUST
+    if (_map)
+    {
+        int count = _map->_doors.Size();
+        _rsDoors.Resize(count);
+        for (int i = 0; i < count; i++)
+        {
+            const OperDoor& door = _map->_doors[i];
+            _rsDoors[i].house_id = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(door.house.GetLink()));
+            _rsDoors[i].x = door.x;
+            _rsDoors[i].z = door.z;
+        }
+    }
+    prs_aso_iterator_init(_x, _z, _rsDoors.Data(), static_cast<size_t>(_rsDoors.Size()), _map != nullptr, &_rsState);
+    _index = _rsState.index;
+    _doorFrom = _rsState.door_from;
+    _doorTo = _rsState.door_to;
+#else
     if (_map)
     {
         _index = -1;
@@ -486,10 +512,17 @@ ASOIterator::ASOIterator(const ASOField& field, void* context)
     {
         _index = 0;
     }
+#endif
 }
 
 void ASOIterator::operator++()
 {
+#if POSEIDON_USE_RUST
+    prs_aso_iterator_advance(&_rsState, _rsDoors.Data(), static_cast<size_t>(_rsDoors.Size()));
+    _index = _rsState.index;
+    _doorFrom = _rsState.door_from;
+    _doorTo = _rsState.door_to;
+#else
     if (_index >= 0)
     {
         _index++;
@@ -522,10 +555,16 @@ void ASOIterator::operator++()
         };
         _index = 0;
     }
+#endif
 }
 
 ASOIterator::operator ASOField()
 {
+#if POSEIDON_USE_RUST
+    PrsAsoIterField f{};
+    prs_aso_iterator_current(&_rsState, _rsDoors.Data(), static_cast<size_t>(_rsDoors.Size()), &f);
+    return ASOField(f.x, f.z, f.dir, f.is_door);
+#else
     if (_index >= 0)
     {
         return ASOField(_x + direction_delta[2 * _index][0], _z + direction_delta[2 * _index][1],
@@ -537,6 +576,7 @@ ASOIterator::operator ASOField()
         OperDoor& doorTo = _map->_doors[_doorTo];
         return ASOField(doorTo.x, doorTo.z, 0xee, true);
     }
+#endif
 }
 
 struct ASOOpenListTraits

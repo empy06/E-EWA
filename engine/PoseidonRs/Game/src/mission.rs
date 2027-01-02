@@ -539,6 +539,125 @@ pub fn aso_door_step_cost(dx: i32, dz: i32, coef: f32, oper_item_grid: f32, min_
     ((f64::from(base) * dist) * f64::from(min_cost)) as f32
 }
 
+/// Even-indexed entries of `directions20` in `engine/Poseidon/AI/AIUnit.cpp`,
+/// used by `ASOIterator::operator ASOField()` (`direction_delta[2 * _index]`).
+const ASO_DIRECTIONS_8: [(i32, i32, i32); 8] = [
+    (0, -1, 0),
+    (-1, -1, 2),
+    (-1, 0, 4),
+    (-1, 1, 6),
+    (0, 1, 8),
+    (1, 1, 10),
+    (1, 0, 12),
+    (1, -1, 14),
+];
+
+/// Flat door entry for [`AsoIteratorState`], with `house_id` as an opaque integer
+/// (`0` represents a null `Object*` pointer).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsoDoor {
+    pub house_id: u64,
+    pub x: i32,
+    pub z: i32,
+}
+
+/// Current neighbor field produced by [`AsoIteratorState::current`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsoIterField {
+    pub x: i32,
+    pub z: i32,
+    pub dir: i32,
+    pub is_door: bool,
+}
+
+/// Stateful port of `ASOIterator` in `engine/Poseidon/Game/OperMap.cpp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsoIteratorState {
+    pub x: i32,
+    pub z: i32,
+    pub index: i32,
+    pub door_from: i32,
+    pub door_to: i32,
+    pub has_map: bool,
+}
+
+impl AsoIteratorState {
+    /// Matches `ASOIterator::ASOIterator(const ASOField& field, void* context)`.
+    pub fn new(x: i32, z: i32, doors: &[AsoDoor], has_map: bool) -> Self {
+        let mut state =
+            Self { x, z, index: if has_map { -1 } else { 0 }, door_from: 0, door_to: -1, has_map };
+        if has_map {
+            state.advance(doors);
+        }
+        state
+    }
+
+    /// Matches `ASOIterator::operator bool() const`.
+    pub fn is_valid(&self) -> bool {
+        self.index < 8
+    }
+
+    /// Matches `ASOIterator::operator++()`.
+    pub fn advance(&mut self, doors: &[AsoDoor]) {
+        if self.index >= 0 {
+            self.index += 1;
+            return;
+        }
+        if !self.has_map {
+            self.index = 0;
+            return;
+        }
+        let len = doors.len() as i32;
+        while self.door_from >= 0 && self.door_from < len {
+            let door_from = doors[self.door_from as usize];
+            if door_from.house_id == 0 || door_from.x != self.x || door_from.z != self.z {
+                self.door_from += 1;
+                continue;
+            }
+            loop {
+                self.door_to += 1;
+                if self.door_to >= len {
+                    break;
+                }
+                if self.door_to == self.door_from {
+                    continue;
+                }
+                let door_to = doors[self.door_to as usize];
+                if door_to.house_id == door_from.house_id {
+                    return;
+                }
+            }
+            self.door_from += 1;
+            self.door_to = -1;
+        }
+        self.index = 0;
+    }
+
+    /// Matches `ASOIterator::operator ASOField()`.
+    pub fn current(&self, doors: &[AsoDoor]) -> AsoIterField {
+        if self.index >= 0 {
+            if let Some(&(dx, dz, dir)) = ASO_DIRECTIONS_8.get(self.index as usize) {
+                return AsoIterField {
+                    x: self.x.wrapping_add(dx),
+                    z: self.z.wrapping_add(dz),
+                    dir,
+                    is_door: false,
+                };
+            }
+            return AsoIterField { x: 0, z: 0, dir: 0, is_door: false };
+        }
+        if self.door_to >= 0 {
+            if let Some(door_to) = doors.get(self.door_to as usize) {
+                return AsoIterField { x: door_to.x, z: door_to.z, dir: 0xee, is_door: true };
+            }
+        }
+        AsoIterField { x: 0, z: 0, dir: 0, is_door: false }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -870,5 +989,72 @@ mod tests {
         let expected_11 =
             ((f64::from(2.5_f32 * 3.125_f32) * 2.0_f64.sqrt()) * f64::from(0.4_f32)) as f32;
         assert_eq!(d11.to_bits(), expected_11.to_bits());
+    }
+
+    fn collect_aso(x: i32, z: i32, doors: &[AsoDoor], has_map: bool) -> Vec<AsoIterField> {
+        let mut it = AsoIteratorState::new(x, z, doors, has_map);
+        let mut out = Vec::new();
+        while it.is_valid() {
+            out.push(it.current(doors));
+            it.advance(doors);
+        }
+        out
+    }
+
+    #[test]
+    fn aso_iterator_8_directions_without_map_and_empty_doors() {
+        let expected = vec![
+            AsoIterField { x: 10, z: 19, dir: 0, is_door: false },
+            AsoIterField { x: 9, z: 19, dir: 2, is_door: false },
+            AsoIterField { x: 9, z: 20, dir: 4, is_door: false },
+            AsoIterField { x: 9, z: 21, dir: 6, is_door: false },
+            AsoIterField { x: 10, z: 21, dir: 8, is_door: false },
+            AsoIterField { x: 11, z: 21, dir: 10, is_door: false },
+            AsoIterField { x: 11, z: 20, dir: 12, is_door: false },
+            AsoIterField { x: 11, z: 19, dir: 14, is_door: false },
+        ];
+        // has_map = false ignores doors completely.
+        let doors = [AsoDoor { house_id: 1, x: 10, z: 20 }, AsoDoor { house_id: 1, x: 50, z: 60 }];
+        assert_eq!(collect_aso(10, 20, &doors, false), expected);
+        // has_map = true with empty doors immediately falls through to 8 directions.
+        assert_eq!(collect_aso(10, 20, &[], true), expected);
+    }
+
+    #[test]
+    fn aso_iterator_doors_null_self_and_multiple() {
+        let doors = [
+            // Null house_id == 0 must be skipped even when coordinates match.
+            AsoDoor { house_id: 0, x: 5, z: 5 },
+            AsoDoor { house_id: 0, x: 99, z: 99 },
+            // House 100 has three doors: two matching (5,5) and one at (1,2).
+            AsoDoor { house_id: 100, x: 5, z: 5 },
+            AsoDoor { house_id: 200, x: 5, z: 5 },
+            AsoDoor { house_id: 100, x: 1, z: 2 },
+            AsoDoor { house_id: 200, x: 7, z: 8 },
+            AsoDoor { house_id: 100, x: 5, z: 5 },
+            // Non-matching house with single door at (5,5) yields nothing (self skipped).
+            AsoDoor { house_id: 300, x: 5, z: 5 },
+        ];
+        let fields = collect_aso(5, 5, &doors, true);
+        // Expected doors in order:
+        // From index 2 (house 100, (5,5)): index 4 (1,2), index 6 (5,5)
+        // From index 3 (house 200, (5,5)): index 5 (7,8)
+        // From index 6 (house 100, (5,5)): index 2 (5,5), index 4 (1,2)
+        // From index 7 (house 300, (5,5)): none
+        assert_eq!(
+            &fields[..5],
+            &[
+                AsoIterField { x: 1, z: 2, dir: 0xee, is_door: true },
+                AsoIterField { x: 5, z: 5, dir: 0xee, is_door: true },
+                AsoIterField { x: 7, z: 8, dir: 0xee, is_door: true },
+                AsoIterField { x: 5, z: 5, dir: 0xee, is_door: true },
+                AsoIterField { x: 1, z: 2, dir: 0xee, is_door: true },
+            ]
+        );
+        // Followed by 8 neighbor directions.
+        assert_eq!(fields.len(), 5 + 8);
+        assert!(fields[5..].iter().all(|f| !f.is_door));
+        assert_eq!(fields[5].dir, 0);
+        assert_eq!(fields[12].dir, 14);
     }
 }
