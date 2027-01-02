@@ -13,10 +13,52 @@
 
 #include <Poseidon/Network/Network.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameAi.h>
+#include <vector>
+#endif
 
 namespace Poseidon
 {
 using namespace Foundation;
+
+#if POSEIDON_USE_RUST
+namespace
+{
+struct PathNodeBuf
+{
+    static constexpr int kStackCap = 64;
+    PrsPathNode stack[kStackCap];
+    std::vector<PrsPathNode> heap;
+    const PrsPathNode* data = nullptr;
+    int count = 0;
+
+    explicit PathNodeBuf(const Path& path) : count(path.Size())
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+        PrsPathNode* dst = stack;
+        if (count > kStackCap)
+        {
+            heap.resize(static_cast<size_t>(count));
+            dst = heap.data();
+        }
+        for (int i = 0; i < count; i++)
+        {
+            const OperInfoResult& info = path.Get(i);
+            dst[i].pos[0] = info._pos.X();
+            dst[i].pos[1] = info._pos.Y();
+            dst[i].pos[2] = info._pos.Z();
+            dst[i].cost = info._cost;
+            dst[i].in_house = info._house != nullptr;
+        }
+        data = dst;
+    }
+};
+} // namespace
+#endif
 
 inline float Dist2(const OperInfoResult& info, Vector3Par pos)
 {
@@ -25,6 +67,11 @@ inline float Dist2(const OperInfoResult& info, Vector3Par pos)
 
 int Path::FindNearest(Vector3Par pos) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    const float p[3] = {pos.X(), pos.Y(), pos.Z()};
+    return prs_ai_path_find_nearest(buf.data, buf.count, p);
+#else
     // find nearest point on path
     int minI = -1;
     float minDist2 = 1e10;
@@ -39,10 +86,16 @@ int Path::FindNearest(Vector3Par pos) const
         }
     }
     return minI;
+#endif
 }
 
 float Path::Distance(int index, Vector3Par pos) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    const float p[3] = {pos.X(), pos.Y(), pos.Z()};
+    return prs_ai_path_distance(buf.data, buf.count, index, p);
+#else
     const OperInfoResult& curr = Get(index);
     const OperInfoResult& next = Get(index + 1);
     Vector3 b = curr._pos;
@@ -53,10 +106,16 @@ float Path::Distance(int index, Vector3Par pos) const
     Vector3 nearest = b + t * e;
     float dist2Next = nearest.Distance2(pos);
     return dist2Next;
+#endif
 }
 
 int Path::FindNext(Vector3Par pos) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    const float p[3] = {pos.X(), pos.Y(), pos.Z()};
+    return prs_ai_path_find_next(buf.data, buf.count, p);
+#else
     // find index so that distance of line index-1,index to pos
     // is minimal
     int index = 0;
@@ -70,6 +129,7 @@ int Path::FindNext(Vector3Par pos) const
         }
     }
     return index + 1;
+#endif
 }
 
 inline Vector3Val OperPos(const OperInfoResult& info)
@@ -111,6 +171,11 @@ inline Vector3 NearestPointInfinite(Vector3Par beg, Vector3Par end, Vector3Par p
 
 float Path::CostAtPos(Vector3Par pos) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    const float p[3] = {pos.X(), pos.Y(), pos.Z()};
+    return prs_ai_path_cost_at_pos(buf.data, buf.count, p);
+#else
     if (Size() < 2)
     {
         return Get(Size() - 1)._cost;
@@ -126,10 +191,18 @@ float Path::CostAtPos(Vector3Par pos) const
     float tPrev = NearestPointT(curr._pos, prev._pos, pos);
     saturate(tPrev, 0, 1);
     return curr._cost + (prev._cost - curr._cost) * tPrev;
+#endif
 }
 
 Vector3 Path::NearestPos(Vector3Par pos) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    const float p[3] = {pos.X(), pos.Y(), pos.Z()};
+    float out[3] = {0.0f, 0.0f, 0.0f};
+    prs_ai_path_nearest_pos(buf.data, buf.count, p, out);
+    return Vector3(out[0], out[1], out[2]);
+#else
     if (Size() < 2)
     {
         return Get(Size() - 1)._pos;
@@ -144,10 +217,17 @@ Vector3 Path::NearestPos(Vector3Par pos) const
     const OperInfoResult& prev = Get(index - 1);
 
     return NearestPoint(curr._pos, prev._pos, pos);
+#endif
 }
 
 Vector3 Path::PosAtCost(float cost) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    float out[3] = {0.0f, 0.0f, 0.0f};
+    prs_ai_path_pos_at_cost(buf.data, buf.count, cost, out);
+    return Vector3(out[0], out[1], out[2]);
+#else
     int next;
     int size = Size();
     for (next = 1; next < size; next++)
@@ -178,10 +258,16 @@ Vector3 Path::PosAtCost(float cost) const
     Vector3Val end = nInfo._pos;
 
     return beg * (1 - factor) + end * factor;
+#endif
 }
 
 bool Path::InHouseAtCost(float cost, Vector3Par pos) const
 {
+#if POSEIDON_USE_RUST
+    (void)pos;
+    PathNodeBuf buf(*this);
+    return prs_ai_path_in_house_at_cost(buf.data, buf.count, cost);
+#else
     int next;
     int size = Size();
     if (size <= 0)
@@ -206,10 +292,18 @@ bool Path::InHouseAtCost(float cost, Vector3Par pos) const
     const OperInfoResult& nInfo = Get(next);
 
     return pInfo._house != nullptr && nInfo._house != nullptr;
+#endif
 }
 
 Vector3 Path::PosAtCost(float cost, Vector3Par point) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    const float pt[3] = {point.X(), point.Y(), point.Z()};
+    float out[3] = {0.0f, 0.0f, 0.0f};
+    prs_ai_path_pos_at_cost_point(buf.data, buf.count, cost, pt, out);
+    return Vector3(out[0], out[1], out[2]);
+#else
     int next;
     int size = Size();
     for (next = 1; next < size; next++)
@@ -265,10 +359,15 @@ Vector3 Path::PosAtCost(float cost, Vector3Par point) const
     Vector3 retPoint = NearestPointInfinite(ret, ret + perpFromEB, point);
 
     return retPoint;
+#endif
 }
 
 float Path::SpeedAtCost(float cost) const
 {
+#if POSEIDON_USE_RUST
+    PathNodeBuf buf(*this);
+    return prs_ai_path_speed_at_cost(buf.data, buf.count, cost, GET_UNACCESSIBLE);
+#else
     int next;
     int size = Size();
     for (next = 1; next < size; next++)
@@ -312,6 +411,7 @@ float Path::SpeedAtCost(float cost) const
         return nom * 100;
     }
     return nom / denom;
+#endif
 }
 
 Vector3 Path::Begin() const

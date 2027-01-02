@@ -2,3 +2,5 @@
 //!
 //! Everything here reproduces the observable behaviour of the C++ it replaces.
 //! See `engine/PoseidonRs/STEP5.md`.
+
+pub mod ai;

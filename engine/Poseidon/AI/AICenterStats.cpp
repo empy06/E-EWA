@@ -52,6 +52,9 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Memtype.h>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameAi.h>
+#endif
 
 Person* GetPlayerPerson(EntityAI* vehicle);
 
@@ -98,6 +101,9 @@ void AIStatsCampaign::Update(AIStatsMission& mission)
             float avgScore = ExtParsMission >> "avgScore";
             float maxScore = ExtParsMission >> "maxScore";
 
+#if POSEIDON_USE_RUST
+            int points = prs_ai_campaign_score_points(score, minScore, avgScore, maxScore);
+#else
             int points;
             if (score >= avgScore)
             {
@@ -109,6 +115,7 @@ void AIStatsCampaign::Update(AIStatsMission& mission)
                 points = toInt(3 * (score - avgScore) / (avgScore - minScore));
                 saturateMax(points, -3);
             }
+#endif
             _score += points;
         }
     }
