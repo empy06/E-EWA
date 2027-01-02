@@ -16,6 +16,9 @@
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Types/LLinks.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldTerrain.h>
+#endif
 
 namespace Poseidon
 {
@@ -50,9 +53,13 @@ LSError SensorInfo<VehicleType>::Serialize(ParamArchive& ar)
 
 void SensorUpdate::SetVisibility(float vis)
 {
+#if POSEIDON_USE_RUST
+    vis8 = prs_sensor_set_visibility(vis);
+#else
     int iVis = (int)(vis * 255);
     saturate(iVis, 0, 255);
     vis8 = iVis;
+#endif
 }
 
 void SensorUpdate::Init()

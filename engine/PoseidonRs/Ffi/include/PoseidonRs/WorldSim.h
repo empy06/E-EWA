@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -89,6 +90,20 @@ void prs_cloth_get_position(const PrsClothKnot* knots, int32_t w, int32_t h, flo
 
 void prs_cloth_get_normal(const PrsClothKnot* knots, int32_t w, int32_t h, float x, float y,
                           PrsVec3* out);
+
+typedef struct PrsSurroundObstacle
+{
+    float obj_radius;
+    float dist2;
+} PrsSurroundObstacle;
+
+float prs_surround_tracker_accumulate_step(float total, float obj_radius, float dist2,
+                                           float radius2, float min_obstacle);
+
+float prs_surround_tracker_density(float min_obstacle, float radius,
+                                   const PrsSurroundObstacle* obstacles, size_t count);
+
+bool prs_surround_tracker_should_update(float dist2, float radius);
 
 #ifdef __cplusplus
 } // extern "C"

@@ -12,6 +12,9 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
 
 namespace Poseidon
 {
@@ -83,8 +86,12 @@ void TankOrCarType::InitShape()
 TankOrCar::TankOrCar(VehicleType* name, Person* driver)
     : base(name, driver), _pilotBrake(false), _lastPilotBrake(Glob.time - 60), _freeFallUntil(Glob.time - 60)
 {
+#if POSEIDON_USE_RUST
+    float exhaustSize = prs_tank_exhaust_size(GetMass());
+#else
     float exhaustSize = GetMass() * (1.0 / 16000);
     saturate(exhaustSize, 0.3, 3);
+#endif
     _exhaust.SetSize(exhaustSize);
 }
 
@@ -118,7 +125,11 @@ void TankOrCar::Animate(int level)
     {
         _lastPilotBrake = Glob.time;
     }
+#if POSEIDON_USE_RUST
+    if (prs_tank_brake_lights_on(_lastPilotBrake.toInt(), Glob.time.toInt()))
+#else
     if (_lastPilotBrake > Glob.time - 0.4)
+#endif
     {
         Type()->_brakeLights.Unhide(_shape, level);
     }

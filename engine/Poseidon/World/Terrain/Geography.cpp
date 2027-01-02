@@ -32,11 +32,17 @@ namespace Poseidon
 
 #include <Poseidon/Foundation/Algorithms/Qsort.hpp>
 #include <Poseidon/Foundation/Common/Filenames.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldTerrain.h>
+#endif
 namespace Poseidon
 {
 
 static int CalculateGradient(float gradient)
 {
+#if POSEIDON_USE_RUST
+    return prs_calculate_gradient(gradient);
+#else
     gradient = fabs(gradient);
     if (gradient >= 0.95)
     {
@@ -67,14 +73,19 @@ static int CalculateGradient(float gradient)
         return 1; // most vehicles can go here at 0.8 speed
     }
     return 0; // leveled surfaces - top speed for all
+#endif
 }
 
 // calculate max. gradient of plane gradX,gradZ
 static float MaxGradient(float gradX, float gradZ)
 {
+#if POSEIDON_USE_RUST
+    return prs_max_gradient(gradX, gradZ);
+#else
     // note: this is not exact, max. gradient may lay in arbitrary direction
     float gradXZ = ((gradX + gradZ) * 0.5) * H_SQRT2;
     return floatMax(gradXZ, floatMax(gradX, gradZ));
+#endif
 }
 
 inline ForestPlain* NewForest(const char* name, int id)

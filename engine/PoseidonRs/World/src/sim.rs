@@ -585,6 +585,76 @@ impl ClothObject {
     }
 }
 
+/// Obstacle entry for [`surround_tracker_density`], matching the per-object fields read in
+/// `SurroundTracker::Update` (`engine/Poseidon/World/Simulation/EnvTracker.cpp`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SurroundObstacle {
+    pub obj_radius: f32,
+    pub dist2: f32,
+}
+
+/// Single accumulation step of `SurroundTracker::Update` in
+/// `engine/Poseidon/World/Simulation/EnvTracker.cpp`.
+///
+/// Exact C++ operation order and promotion rules:
+/// - `obj_radius < min_obstacle` or `dist2 > radius2` skips the obstacle.
+/// - `saturateMax(objRadius, minObstacle * 4)` in `f32`.
+/// - `invDist = dist2 > 1 ? InvSqrt(dist2) : 1` in `f32`.
+/// - `total = (f64(total) + f64(objRadius * invDist) * 0.2) as f32`.
+#[inline]
+pub fn surround_tracker_accumulate_step(
+    total: f32,
+    mut obj_radius: f32,
+    dist2: f32,
+    radius2: f32,
+    min_obstacle: f32,
+) -> f32 {
+    if obj_radius < min_obstacle || dist2 > radius2 {
+        return total;
+    }
+    let min_scaled = min_obstacle * 4.0_f32;
+    if obj_radius < min_scaled {
+        obj_radius = min_scaled;
+    }
+    let inv_dist = if dist2 > 1.0_f32 { inv_sqrt(dist2) } else { 1.0_f32 };
+    let rel_size = obj_radius * inv_dist;
+    (f64::from(total) + f64::from(rel_size) * 0.2_f64) as f32
+}
+
+/// Full density accumulation and final `saturateMin(total, 0.90)` clamp matching
+/// `SurroundTracker::Update` in `engine/Poseidon/World/Simulation/EnvTracker.cpp`.
+pub fn surround_tracker_density(
+    min_obstacle: f32,
+    radius: f32,
+    obstacles: &[SurroundObstacle],
+) -> f32 {
+    let radius2 = radius * radius;
+    let mut total = 0.0_f32;
+    for obs in obstacles {
+        total = surround_tracker_accumulate_step(
+            total,
+            obs.obj_radius,
+            obs.dist2,
+            radius2,
+            min_obstacle,
+        );
+    }
+    if total > 0.90_f32 {
+        total = 0.90_f32;
+    }
+    total
+}
+
+/// Movement threshold check matching `SurroundTracker::Track` in
+/// `engine/Poseidon/World/Simulation/EnvTracker.cpp`:
+/// `dist2 > Square(radius * 0.1)`.
+#[inline]
+pub fn surround_tracker_should_update(dist2: f32, radius: f32) -> bool {
+    let thresh = f64::from(radius) * 0.1_f64;
+    f64::from(dist2) > thresh * thresh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,5 +820,37 @@ mod tests {
             assert!(k.norm.x.is_finite() && k.norm.y.is_finite() && k.norm.z.is_finite());
             assert!((k.norm.size() - 1.0).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn surround_tracker_density_and_threshold() {
+        // Empty slice yields 0.
+        assert_eq!(surround_tracker_density(1.0, 20.0, &[]), 0.0);
+
+        // Obstacles below min_obstacle or beyond radius^2 are skipped.
+        let skipped = [
+            SurroundObstacle { obj_radius: 0.5, dist2: 0.0 },
+            SurroundObstacle { obj_radius: 5.0, dist2: 400.01 },
+        ];
+        assert_eq!(surround_tracker_density(1.0, 20.0, &skipped), 0.0);
+
+        // obj_radius is raised to min_obstacle * 4, and dist2 <= 1 uses invDist = 1.
+        let close = [SurroundObstacle { obj_radius: 1.0, dist2: 0.5 }];
+        let d = surround_tracker_density(1.0, 20.0, &close);
+        assert_eq!(d.to_bits(), ((4.0_f64 * 0.2_f64) as f32).to_bits());
+
+        // Density clamps at 0.90f.
+        let many = [
+            SurroundObstacle { obj_radius: 10.0, dist2: 0.0 },
+            SurroundObstacle { obj_radius: 10.0, dist2: 0.0 },
+        ];
+        assert_eq!(surround_tracker_density(1.0, 20.0, &many).to_bits(), 0.90_f32.to_bits());
+
+        // Movement threshold check: dist2 > Square(radius * 0.1).
+        assert!(!surround_tracker_should_update(0.0, 10.0));
+        assert!(!surround_tracker_should_update(1.0, 10.0));
+        assert!(surround_tracker_should_update(1.0001, 10.0));
+        assert!(!surround_tracker_should_update(f32::NAN, 10.0));
+        assert!(!surround_tracker_should_update(1.0, f32::NAN));
     }
 }

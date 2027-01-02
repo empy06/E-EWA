@@ -216,3 +216,13 @@ pub unsafe extern "C" fn prs_build_commander_tank_turret_stabilization_frame(
     // SAFETY: caller promises `out` is valid and writable.
     unsafe { out.write(res) };
 }
+
+#[no_mangle]
+pub extern "C" fn prs_tank_exhaust_size(mass: f32) -> f32 {
+    entities::tank_exhaust_size(mass)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_tank_brake_lights_on(last_pilot_brake_ms: i32, time_ms: i32) -> bool {
+    entities::tank_brake_lights_on(last_pilot_brake_ms, time_ms)
+}

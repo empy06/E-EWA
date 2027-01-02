@@ -788,6 +788,65 @@ impl Occlusion {
     }
 }
 
+/// `HSqrt2` constant from `engine/Poseidon/Foundation/Math/MathDefs.hpp` (`1.4142135624f`).
+pub const H_SQRT2: f32 = core::f32::consts::SQRT_2;
+
+/// Matches `CalculateGradient` in `engine/Poseidon/World/Terrain/Geography.cpp`.
+///
+/// Compares `f64::from(gradient.abs())` against C++ `double` literals so boundary rounding
+/// matches bit-for-bit. NaN falls through to `0`.
+#[inline]
+pub fn calculate_gradient(gradient: f32) -> i32 {
+    let g = f64::from(gradient.abs());
+    if g >= 0.95_f64 {
+        7
+    } else if g >= 0.60_f64 {
+        6
+    } else if g >= 0.40_f64 {
+        5
+    } else if g >= 0.25_f64 {
+        4
+    } else if g >= 0.15_f64 {
+        3
+    } else if g >= 0.10_f64 {
+        2
+    } else if g >= 0.05_f64 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Matches `floatMax(a, b)` (`a > b ? a : b`) in `engine/Poseidon/Foundation/Common/FltOpts.hpp`.
+#[inline]
+fn float_max(a: f32, b: f32) -> f32 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// Matches `MaxGradient` in `engine/Poseidon/World/Terrain/Geography.cpp`.
+///
+/// Exact C++ evaluation order: `gradX + gradZ` in `f32`, then `* 0.5` and `* H_SQRT2` in `f64`,
+/// cast back to `f32`, followed by `floatMax(gradXZ, floatMax(gradX, gradZ))`.
+#[inline]
+pub fn max_gradient(grad_x: f32, grad_z: f32) -> f32 {
+    let grad_xz = ((f64::from(grad_x + grad_z) * 0.5_f64) * f64::from(H_SQRT2)) as f32;
+    float_max(grad_xz, float_max(grad_x, grad_z))
+}
+
+/// Matches `SensorUpdate::SetVisibility` in `engine/Poseidon/World/Terrain/Visibility.cpp`.
+///
+/// DIVERGENCE: C++ evaluates `(int)(vis * 255)` which is UB on NaN or values outside `i32`.
+/// Rust's saturating `as i32` maps NaN to `0`, negative/underflow to `0`, and overflow to `255`.
+#[inline]
+pub fn sensor_set_visibility(vis: f32) -> u8 {
+    let i_vis = (vis * 255.0_f32) as i32;
+    i_vis.clamp(0, 255) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -930,5 +989,47 @@ mod tests {
         assert_eq!(float_to_occ_z(4.0), OCC_Z_FAR - 1);
         assert_eq!(float_to_occ_z(10000.0), OCC_Z_NEAR);
         assert_eq!(float_to_occ_z(-10000.0), OCC_Z_FAR);
+    }
+
+    #[test]
+    fn geography_gradient_and_max() {
+        assert_eq!(calculate_gradient(0.0), 0);
+        assert_eq!(calculate_gradient(-0.0), 0);
+        assert_eq!(calculate_gradient(f32::NAN), 0);
+        assert_eq!(calculate_gradient(0.049), 0);
+        assert_eq!(calculate_gradient(0.05_f64 as f32), 1);
+        assert_eq!(calculate_gradient(-0.05_f64 as f32), 1);
+        assert_eq!(calculate_gradient(0.10_f64 as f32), 2);
+        assert_eq!(calculate_gradient(0.15_f64 as f32), 3);
+        assert_eq!(calculate_gradient(0.25_f64 as f32), 4);
+        assert_eq!(calculate_gradient(0.40_f64 as f32), 5);
+        assert_eq!(calculate_gradient(0.60_f64 as f32), 6);
+        // (0.95_f64 as f32) rounds down to ~0.94999999 < 0.95_f64, matching C++.
+        assert_eq!(calculate_gradient(0.95_f64 as f32), 6);
+        assert_eq!(calculate_gradient(0.951), 7);
+        assert_eq!(calculate_gradient(f32::INFINITY), 7);
+        assert_eq!(calculate_gradient(f32::NEG_INFINITY), 7);
+
+        assert_eq!(max_gradient(0.0, 0.0), 0.0);
+        assert_eq!(max_gradient(1.0, 0.0), 1.0);
+        assert_eq!(max_gradient(0.0, 1.0), 1.0);
+        let diag = max_gradient(1.0, 1.0);
+        assert_eq!(diag.to_bits(), H_SQRT2.to_bits());
+        assert_eq!(max_gradient(f32::NEG_INFINITY, -1.0), -1.0);
+        // floatMax(a, b) returns b on NaN.
+        assert_eq!(max_gradient(f32::NAN, 0.5), 0.5);
+        assert!(max_gradient(0.5, f32::NAN).is_nan());
+    }
+
+    #[test]
+    fn visibility_set_clamps_and_handles_nan() {
+        assert_eq!(sensor_set_visibility(0.0), 0);
+        assert_eq!(sensor_set_visibility(-0.5), 0);
+        assert_eq!(sensor_set_visibility(f32::NAN), 0);
+        assert_eq!(sensor_set_visibility(f32::NEG_INFINITY), 0);
+        assert_eq!(sensor_set_visibility(1.0), 255);
+        assert_eq!(sensor_set_visibility(2.0), 255);
+        assert_eq!(sensor_set_visibility(f32::INFINITY), 255);
+        assert_eq!(sensor_set_visibility(0.5), 127);
     }
 }

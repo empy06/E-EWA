@@ -30,6 +30,11 @@ bool prs_occ_test_point(const int8_t* data, size_t w, size_t h, float w2, float 
 float prs_occ_sample_coverage(const int8_t* data, size_t w, size_t h, int32_t x, int32_t y, int32_t size_x,
                               int32_t size_y, int8_t nearest_z);
 
+/* Geography & visibility leaf math (engine/PoseidonRs/World/src/terrain.rs). */
+int32_t prs_calculate_gradient(float gradient);
+float prs_max_gradient(float grad_x, float grad_z);
+uint8_t prs_sensor_set_visibility(float vis);
+
 #ifdef __cplusplus
 }
 #endif

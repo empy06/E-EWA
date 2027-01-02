@@ -413,3 +413,18 @@ pub unsafe extern "C" fn prs_occ_sample_coverage(
     let buf = unsafe { std::slice::from_raw_parts(data, len) };
     terrain::occ_sample_coverage(buf, w, h, x, y, size_x, size_y, nearest_z)
 }
+
+#[no_mangle]
+pub extern "C" fn prs_calculate_gradient(gradient: f32) -> i32 {
+    terrain::calculate_gradient(gradient)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_max_gradient(grad_x: f32, grad_z: f32) -> f32 {
+    terrain::max_gradient(grad_x, grad_z)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_sensor_set_visibility(vis: f32) -> u8 {
+    terrain::sensor_set_visibility(vis)
+}

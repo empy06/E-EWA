@@ -285,6 +285,24 @@ pub fn build_commander_tank_turret_stabilization_frame(
     }
 }
 
+/// Matches `TankOrCar::TankOrCar` exhaust size calculation in
+/// `engine/Poseidon/World/Entities/Vehicles/TankOrCar.cpp`:
+/// `float exhaustSize = GetMass() * (1.0 / 16000); saturate(exhaustSize, 0.3, 3);`
+#[inline]
+pub fn tank_exhaust_size(mass: f32) -> f32 {
+    let size = (f64::from(mass) * (1.0_f64 / 16000.0_f64)) as f32;
+    size.clamp(0.3_f32, 3.0_f32)
+}
+
+/// Matches `TankOrCar::Animate` brake-light latch window in
+/// `engine/Poseidon/World/Entities/Vehicles/TankOrCar.cpp`:
+/// `_lastPilotBrake > Glob.time - 0.4`
+#[inline]
+pub fn tank_brake_lights_on(last_pilot_brake_ms: i32, time_ms: i32) -> bool {
+    let threshold_ms = time_ms.wrapping_sub(to_large_int(1e3_f32 * 0.4_f32));
+    last_pilot_brake_ms > threshold_ms
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,5 +419,24 @@ mod tests {
             build_commander_tank_turret_stabilization_frame(true, &body, &turret),
             body * turret.orientation
         );
+    }
+
+    #[test]
+    fn tank_exhaust_and_brake_lights() {
+        assert_eq!(tank_exhaust_size(0.0).to_bits(), 0.3_f32.to_bits());
+        assert_eq!(tank_exhaust_size(-5000.0).to_bits(), 0.3_f32.to_bits());
+        assert_eq!(tank_exhaust_size(16000.0).to_bits(), 1.0_f32.to_bits());
+        assert_eq!(tank_exhaust_size(48000.0).to_bits(), 3.0_f32.to_bits());
+        assert_eq!(tank_exhaust_size(100000.0).to_bits(), 3.0_f32.to_bits());
+        assert_eq!(tank_exhaust_size(f32::INFINITY).to_bits(), 3.0_f32.to_bits());
+        assert_eq!(tank_exhaust_size(f32::NEG_INFINITY).to_bits(), 0.3_f32.to_bits());
+        assert!(tank_exhaust_size(f32::NAN).is_nan());
+
+        assert!(tank_brake_lights_on(1000, 1000));
+        assert!(tank_brake_lights_on(601, 1000));
+        assert!(!tank_brake_lights_on(600, 1000));
+        assert!(!tank_brake_lights_on(0, 1000));
+        // Wrapping subtraction matches C++ Time::operator-.
+        assert!(!tank_brake_lights_on(i32::MIN, i32::MIN));
     }
 }

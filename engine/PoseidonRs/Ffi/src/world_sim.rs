@@ -3,6 +3,7 @@
 use poseidon_core::math::{Matrix3, Matrix4, Vector3};
 use poseidon_world::sim::{
     self, ClothKnot, ClothParams, RemoteInterp, RemoteInterpParams, RemoteInterpResult,
+    SurroundObstacle,
 };
 
 /// Advance `RemoteInterp::Step` for one frame.
@@ -168,4 +169,38 @@ pub unsafe extern "C" fn prs_cloth_get_normal(
     let v = sim::cloth_get_normal(knots, w_u, h_u, x, y);
     // SAFETY: caller promises `out` is writable.
     unsafe { out.write(v) };
+}
+
+#[no_mangle]
+pub extern "C" fn prs_surround_tracker_accumulate_step(
+    total: f32,
+    obj_radius: f32,
+    dist2: f32,
+    radius2: f32,
+    min_obstacle: f32,
+) -> f32 {
+    sim::surround_tracker_accumulate_step(total, obj_radius, dist2, radius2, min_obstacle)
+}
+
+/// # Safety
+/// If `count > 0`, `obstacles` must point to at least `count` readable `SurroundObstacle` items.
+#[no_mangle]
+pub unsafe extern "C" fn prs_surround_tracker_density(
+    min_obstacle: f32,
+    radius: f32,
+    obstacles: *const SurroundObstacle,
+    count: usize,
+) -> f32 {
+    let slice = if count == 0 || obstacles.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `obstacles` holds `count` readable elements.
+        unsafe { std::slice::from_raw_parts(obstacles, count) }
+    };
+    sim::surround_tracker_density(min_obstacle, radius, slice)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_surround_tracker_should_update(dist2: f32, radius: f32) -> bool {
+    sim::surround_tracker_should_update(dist2, radius)
 }

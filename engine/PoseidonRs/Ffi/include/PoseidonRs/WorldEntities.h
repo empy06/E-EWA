@@ -41,6 +41,9 @@ extern "C"
                                                              const PrsMat3* new_body_frame,
                                                              const PrsMat4* main_turret_transform, PrsMat3* out);
 
+    float prs_tank_exhaust_size(float mass);
+    bool prs_tank_brake_lights_on(int32_t last_pilot_brake_ms, int32_t time_ms);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

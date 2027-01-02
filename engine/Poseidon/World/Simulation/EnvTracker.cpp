@@ -5,6 +5,9 @@
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldSim.h>
+#endif
 
 namespace Poseidon
 {
@@ -67,22 +70,37 @@ void SurroundTracker::Update(const Object* who, Vector3Par pos, float radius, fl
                     continue;
                 }
 
+#if POSEIDON_USE_RUST
+                total = prs_surround_tracker_accumulate_step(total, objRadius, dist2, radius2, minObstacle);
+#else
                 saturateMax(objRadius, minObstacle * 4);
 
                 float invDist = dist2 > 1 ? InvSqrt(dist2) : 1;
                 float relSize = objRadius * invDist;
                 total += relSize * 0.2;
+#endif
             }
         }
     }
+#if POSEIDON_USE_RUST
+    if (total > 0.90f)
+    {
+        total = 0.90f;
+    }
+#else
     saturateMin(total, 0.90);
+#endif
 
     _value = total;
 }
 
 float SurroundTracker::Track(const Object* who, Vector3Par pos, float radius, float minObstacle)
 {
+#if POSEIDON_USE_RUST
+    if (prs_surround_tracker_should_update(_lastPos.Distance2(pos), radius))
+#else
     if (_lastPos.Distance2(pos) > Square(radius * 0.1))
+#endif
     {
         Update(who, pos, radius, minObstacle);
     }
