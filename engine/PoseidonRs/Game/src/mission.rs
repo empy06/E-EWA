@@ -1,0 +1,379 @@
+//! Game, AI pathfinding heuristic, title effect, and mission ending leaf math.
+//!
+//! Exact bit-for-bit ports of:
+//! - `engine/Poseidon/Game/OperMap.cpp` (`OperHeuristic`, `AI::CalcDirection`,
+//!   `ASOHeuristicFunction::operator()`)
+//! - `engine/Poseidon/Game/TitEffects.cpp` (`TitleEffectTimed`, `SubtitleShadowOffset`,
+//!   `SplitTitleLines`)
+//! - `engine/Poseidon/Game/Mission/MissionInfo.cpp` (`EndingsFromSensorFlags`)
+
+/// Matches `Poseidon::Foundation::HPi` (`H_PI`) in `MathDefs.hpp`.
+pub const H_PI: f32 = std::f32::consts::PI;
+
+/// Matches `Poseidon::Foundation::HSqrt2` (`H_SQRT2`) in `MathDefs.hpp`.
+pub const H_SQRT2: f32 = std::f32::consts::SQRT_2;
+
+/// Matches `::toInt(float)` in `engine/Poseidon/Foundation/Common/FltOpts.hpp`.
+#[inline]
+fn to_int(f: f32) -> i32 {
+    let r = f.round_ties_even();
+    if r >= 2_147_483_648.0_f32 {
+        i32::MAX
+    } else if r < -2_147_483_648.0_f32 {
+        i32::MIN
+    } else {
+        r as i32
+    }
+}
+
+/// Matches `OperHeuristic(float dx, float dz)` in `engine/Poseidon/Game/OperMap.cpp`.
+///
+/// In C++, the `0.5` literal is `double`, so both products and the final sum are
+/// evaluated in `f64` before narrowing back to `f32`.
+pub fn oper_heuristic(dx: f32, dz: f32) -> f32 {
+    let dx = dx.abs();
+    let dz = dz.abs();
+    let sum = dx + dz;
+    let adif = (dx - dz).abs();
+    let min_d2 = sum - adif;
+    let max_d2 = sum + adif;
+    let straight = f64::from(max_d2 - min_d2) * 0.5_f64;
+    let diag = (f64::from(H_SQRT2) * 0.5_f64) * f64::from(min_d2);
+    (straight + diag) as f32
+}
+
+/// Matches `AI::CalcDirection(Vector3 direction)` in `engine/Poseidon/Game/OperMap.cpp`.
+///
+/// Returns one of 16 compass directions (preserving the C++ wrap `> 16` -> `-= 16`,
+/// `< 0` -> `+= 16`, so `16` is kept as `16`).
+pub fn calc_direction(dir: [f32; 3]) -> i32 {
+    let mut angle = dir[0].atan2(dir[2]) + H_PI;
+    angle *= 8.0_f32 / H_PI;
+    let mut d = to_int(angle);
+    if d > 16 {
+        d -= 16;
+    }
+    if d < 0 {
+        d += 16;
+    }
+    d
+}
+
+/// Matches `ASOHeuristicFunction::operator()` in `engine/Poseidon/Game/OperMap.cpp`.
+///
+/// When `xs == xe && zs == ze`, returns `0.0` (matching `ASOField::operator==`, which
+/// compares only `(x, z)` via `u.key`). When `dir == 0xee`, the direction penalty is
+/// skipped.
+pub fn aso_heuristic(
+    xs: i32,
+    zs: i32,
+    dir: i32,
+    xe: i32,
+    ze: i32,
+    coef: f32,
+    turn_cost_1: f32,
+) -> f32 {
+    if xs == xe && zs == ze {
+        return 0.0_f32;
+    }
+
+    let dx = xs.wrapping_sub(xe).wrapping_abs();
+    let dz = zs.wrapping_sub(ze).wrapping_abs();
+    let dif = (dx.wrapping_sub(dz) as f64).abs() as f32;
+    let mut result = coef * (dif + (0.5_f32 * H_SQRT2) * (dx.wrapping_add(dz) as f32 - dif));
+
+    if dir != 0xee {
+        let mut dir_d =
+            calc_direction([xe.wrapping_sub(xs) as f32, 0.0_f32, ze.wrapping_sub(zs) as f32])
+                .wrapping_sub(dir);
+        if dir_d >= 8 {
+            dir_d -= 16;
+        } else if dir_d < -8 {
+            dir_d += 16;
+        }
+        if dir_d != 0 {
+            result += turn_cost_1 * dir_d.wrapping_abs() as f32;
+        }
+    }
+
+    result
+}
+
+/// Mirrors `TitleEffectTimed` in `engine/Poseidon/Game/TitEffects.cpp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TitleEffectTimed {
+    pub speed: f32,
+    pub time_to_live: f32,
+    pub fade_in_time: f32,
+    pub fade_in_total: f32,
+    pub fade_out_time: f32,
+    pub fade_out_total: f32,
+    pub alpha: f32,
+}
+
+impl Default for TitleEffectTimed {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TitleEffectTimed {
+    /// Matches `TitleEffectTimed::TitleEffectTimed()`.
+    pub fn new() -> Self {
+        Self {
+            speed: 1.0_f32,
+            time_to_live: 0.0_f32,
+            fade_in_time: 0.0_f32,
+            fade_in_total: 0.0_f32,
+            fade_out_time: 0.0_f32,
+            fade_out_total: 0.0_f32,
+            alpha: 0.0_f32,
+        }
+    }
+
+    /// Matches `TitleEffectTimed::SetTimes(float fadeIn, float live, float fadeOut)`.
+    pub fn set_times(&mut self, fade_in: f32, live: f32, fade_out: f32) {
+        self.fade_in_time = fade_in;
+        self.fade_in_total = fade_in;
+        self.fade_out_time = fade_out;
+        self.fade_out_total = fade_out;
+        self.time_to_live = live;
+        self.alpha = 0.0_f32;
+    }
+
+    /// Matches `TitleEffectTimed::Simulate(float deltaT)`.
+    pub fn simulate(&mut self, delta_t: f32) {
+        let dt = delta_t / self.speed;
+        if self.fade_in_time > 0.0_f32 {
+            self.fade_in_time -= dt;
+            self.alpha = 1.0_f32 - self.fade_in_time / self.fade_in_total;
+        } else if self.time_to_live > 0.0_f32 {
+            self.time_to_live -= dt;
+            self.alpha = 1.0_f32;
+        } else {
+            self.fade_out_time -= dt;
+            self.alpha = self.fade_out_time / self.fade_out_total;
+        }
+        // Matches `saturate(_alpha, 0, 1)` (preserves NaN).
+        self.alpha = self.alpha.clamp(0.0_f32, 1.0_f32);
+    }
+
+    /// Matches `TitleEffectTimed::IsTerminated()`.
+    pub fn is_terminated(&self) -> bool {
+        if self.fade_in_time > 0.0_f32 {
+            return false;
+        }
+        if self.time_to_live > 0.0_f32 {
+            return false;
+        }
+        if self.fade_out_time > 0.0_f32 {
+            return false;
+        }
+        true
+    }
+
+    /// Matches `TitleEffectTimed::Terminate()`.
+    pub fn terminate(&mut self) {
+        self.time_to_live = 0.0_f32;
+    }
+
+    /// Matches `TitleEffectTimed::Prolong(float time)`.
+    pub fn prolong(&mut self, time: f32) {
+        if self.time_to_live > time {
+            return;
+        }
+        if self.fade_out_time >= self.fade_out_total {
+            self.time_to_live = time;
+        } else if self.fade_out_time < time {
+            self.fade_out_time = time;
+            // Matches `saturateMax(_alpha, 0.2)` calling the `float` overload.
+            if self.alpha < 0.2_f32 {
+                self.alpha = 0.2_f32;
+            }
+            self.fade_out_total = self.fade_out_time / self.alpha;
+        }
+    }
+}
+
+/// Matches `SubtitleShadowOffset(int width2D, int height2D)` in
+/// `engine/Poseidon/Game/TitEffects.cpp`.
+pub fn subtitle_shadow_offset(width_2d: i32, height_2d: i32) -> [f32; 2] {
+    let offset_y = 0.002_f32;
+    let offset_x =
+        if width_2d > 0 { (offset_y * (height_2d as f32)) / (width_2d as f32) } else { offset_y };
+    [offset_x, offset_y]
+}
+
+/// Matches `SplitTitleLines(RString text, AutoArray<RString>& out)` in
+/// `engine/Poseidon/Game/TitEffects.cpp`.
+///
+/// Splits on the literal two-byte marker `b"\\n"` (`0x5C 0x6E`). A raw newline byte
+/// (`0x0A`) is left intact. Returns `(start, end)` byte offset ranges; empty input
+/// returns an empty `Vec`.
+pub fn split_title_lines(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    if bytes.is_empty() {
+        return out;
+    }
+    let mut start = 0;
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'\\' && bytes[i + 1] == b'n' {
+            out.push((start, i));
+            i += 2;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push((start, bytes.len()));
+    out
+}
+
+/// Matches `MissionInfo::EndingsFromSensorFlags(bool, const bool hasEnd[6])` in
+/// `engine/Poseidon/Game/Mission/MissionInfo.cpp`.
+///
+/// Returns a bitmask where bit `i` is set iff `has_end[i]` is `true`.
+/// `has_loose` is intentionally ignored to match C++.
+pub fn endings_from_sensor_flags(_has_loose: bool, has_end: [bool; 6]) -> u8 {
+    let mut mask = 0_u8;
+    for (i, &present) in has_end.iter().enumerate() {
+        if present {
+            mask |= 1_u8 << i;
+        }
+    }
+    mask
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constants_match_cpp_mathdefs() {
+        assert_eq!(H_PI.to_bits(), 0x4049_0fdb);
+        assert_eq!(H_SQRT2.to_bits(), 0x3fb5_04f3);
+    }
+
+    #[test]
+    fn oper_heuristic_cases() {
+        assert_eq!(oper_heuristic(0.0, 0.0), 0.0);
+        assert_eq!(oper_heuristic(3.0, 0.0), 3.0);
+        assert_eq!(oper_heuristic(-3.0, 0.0), 3.0);
+        assert_eq!(oper_heuristic(0.0, -4.5), 4.5);
+        assert_eq!(oper_heuristic(2.0, 2.0), (f64::from(H_SQRT2) * 2.0_f64) as f32);
+        assert_eq!(oper_heuristic(5.0, 2.0), oper_heuristic(-2.0, 5.0));
+        assert_eq!(
+            oper_heuristic(1.0, 4.0).to_bits(),
+            ((3.0_f64 + (f64::from(H_SQRT2) * 0.5_f64) * 2.0_f64) as f32).to_bits()
+        );
+    }
+
+    #[test]
+    fn calc_direction_quadrants_and_wrap() {
+        // (0, 0, -1): atan2(0, -1) = pi -> angle = 2*pi -> 16 (kept as 16, not wrapped).
+        assert_eq!(calc_direction([0.0, 0.0, -1.0]), 16);
+        // (0, 0, +1): atan2(0, 1) = 0 -> angle = pi -> 8.
+        assert_eq!(calc_direction([0.0, 0.0, 1.0]), 8);
+        // (+1, 0, 0): atan2(1, 0) = pi/2 -> 12.
+        assert_eq!(calc_direction([1.0, 0.0, 0.0]), 12);
+        // (-1, 0, 0): atan2(-1, 0) = -pi/2 -> 4.
+        assert_eq!(calc_direction([-1.0, 0.0, 0.0]), 4);
+        // (-0.0, 0, -1): atan2(-0.0, -1) = -pi -> 0.
+        assert_eq!(calc_direction([-0.0, 0.0, -1.0]), 0);
+        // Diagonal (1, 0, 1): atan2(1, 1) = pi/4 -> 10.
+        assert_eq!(calc_direction([1.0, 0.0, 1.0]), 10);
+        // Y component is ignored.
+        assert_eq!(calc_direction([1.0, 999.0, 1.0]), 10);
+    }
+
+    #[test]
+    fn aso_heuristic_cases() {
+        // Same coordinates return 0 regardless of dir.
+        assert_eq!(aso_heuristic(5, 7, 3, 5, 7, 2.0, 1.5), 0.0);
+        assert_eq!(aso_heuristic(5, 7, 0xee, 5, 7, 2.0, 1.5), 0.0);
+        // No direction penalty when dir == 0xee.
+        let h_no_dir = aso_heuristic(0, 0, 0xee, 3, 4, 1.0, 10.0);
+        let expected_base = 1.0_f32 * (1.0_f32 + (0.5_f32 * H_SQRT2) * 6.0_f32);
+        assert_eq!(h_no_dir.to_bits(), expected_base.to_bits());
+        // With direction aligned to (3, 0, 4).
+        let target_dir = calc_direction([3.0, 0.0, 4.0]);
+        assert_eq!(aso_heuristic(0, 0, target_dir, 3, 4, 1.0, 10.0).to_bits(), h_no_dir.to_bits());
+        // With direction off by 2 steps (including wrap around 0/16).
+        let h_turn = aso_heuristic(0, 0, 0, 0, 4, 1.0, 2.5);
+        // calc_direction(0, 0, 4) = 8; dirD = 8 - 0 = 8 -> wrapped to -8 -> abs = 8.
+        let expected_turn = 4.0_f32 + 2.5_f32 * 8.0_f32;
+        assert_eq!(h_turn.to_bits(), expected_turn.to_bits());
+    }
+
+    #[test]
+    fn title_effect_timed_phases() {
+        let mut eff = TitleEffectTimed::new();
+        assert!(eff.is_terminated());
+        eff.set_times(2.0, 3.0, 1.0);
+        assert!(!eff.is_terminated());
+        assert_eq!(eff.alpha, 0.0);
+
+        // Fade in halfway.
+        eff.simulate(1.0);
+        assert_eq!(eff.alpha, 0.5);
+        // Finish fade in.
+        eff.simulate(1.0);
+        assert_eq!(eff.alpha, 1.0);
+        // Prolong while fade-out hasn't started updates time_to_live.
+        eff.prolong(5.0);
+        assert_eq!(eff.time_to_live, 5.0);
+        // Prolong with shorter time is ignored.
+        eff.prolong(2.0);
+        assert_eq!(eff.time_to_live, 5.0);
+        // Terminate clears time_to_live.
+        eff.terminate();
+        assert_eq!(eff.time_to_live, 0.0);
+        // Enter fade out.
+        eff.simulate(0.5);
+        assert_eq!(eff.alpha, 0.5);
+        // Prolong during fade out clamps alpha >= 0.2 and rescales fade_out_total.
+        eff.simulate(0.45);
+        assert!(eff.alpha < 0.2);
+        eff.prolong(2.0);
+        assert_eq!(eff.alpha, 0.2);
+        assert_eq!(eff.fade_out_time, 2.0);
+        assert_eq!(eff.fade_out_total, 2.0_f32 / 0.2_f32);
+        // Drain fade out to termination.
+        eff.simulate(2.0);
+        assert!(eff.is_terminated());
+        assert_eq!(eff.alpha, 0.0);
+    }
+
+    #[test]
+    fn subtitle_shadow_offset_cases() {
+        assert_eq!(subtitle_shadow_offset(1920, 1080), [0.002_f32 * 1080.0 / 1920.0, 0.002_f32]);
+        assert_eq!(subtitle_shadow_offset(0, 1080), [0.002_f32, 0.002_f32]);
+        assert_eq!(subtitle_shadow_offset(-640, 480), [0.002_f32, 0.002_f32]);
+    }
+
+    #[test]
+    fn split_title_lines_cases() {
+        assert!(split_title_lines(b"").is_empty());
+        assert_eq!(split_title_lines(b"hello"), vec![(0, 5)]);
+        assert_eq!(split_title_lines(b"a\\nb"), vec![(0, 1), (3, 4)]);
+        // Raw 0x0A is kept intact.
+        assert_eq!(split_title_lines(b"a\nb\\nc"), vec![(0, 3), (5, 6)]);
+        // Leading, trailing, and consecutive markers.
+        assert_eq!(split_title_lines(b"\\n\\n"), vec![(0, 0), (2, 2), (4, 4)]);
+        // Single trailing backslash.
+        assert_eq!(split_title_lines(b"abc\\"), vec![(0, 4)]);
+    }
+
+    #[test]
+    fn endings_from_sensor_flags_cases() {
+        assert_eq!(endings_from_sensor_flags(false, [false; 6]), 0);
+        assert_eq!(endings_from_sensor_flags(true, [false; 6]), 0);
+        assert_eq!(endings_from_sensor_flags(false, [true; 6]), 0b0011_1111);
+        assert_eq!(
+            endings_from_sensor_flags(true, [true, false, true, false, false, true]),
+            0b0010_0101
+        );
+    }
+}

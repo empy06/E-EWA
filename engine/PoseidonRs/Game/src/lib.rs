@@ -4,3 +4,4 @@
 //! See `engine/PoseidonRs/STEP5.md`.
 
 pub mod ai;
+pub mod mission;

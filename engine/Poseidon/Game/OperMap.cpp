@@ -16,6 +16,9 @@
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Memory/FastAlloc.hpp>
 #include <Poseidon/Foundation/Memory/MemAlloc.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameMission.h>
+#endif
 
 using namespace Poseidon;
 namespace Poseidon
@@ -285,6 +288,10 @@ class ASOHeuristicFunction
     }
     float operator()(const ASOField& field1, const ASOField& field2) const
     {
+#if POSEIDON_USE_RUST
+        return prs_aso_heuristic(field1.u.coord.x, field1.u.coord.z, field1.dir, field2.u.coord.x, field2.u.coord.z,
+                                 _coef, _vehicle->GetCostTurn(1));
+#else
         if (field1 == field2)
         {
             return 0;
@@ -318,6 +325,7 @@ class ASOHeuristicFunction
         }
 
         return result;
+#endif
     }
 };
 
@@ -456,6 +464,9 @@ typedef AStar<ASOField, ASOCostFunction, ASOHeuristicFunction, ASOIterator, ASOC
 
 inline float OperHeuristic(float dx, float dz)
 {
+#if POSEIDON_USE_RUST
+    return prs_oper_heuristic(dx, dz);
+#else
     dx = fabs(dx);
     dz = fabs(dz);
     float sum = dx + dz;
@@ -463,10 +474,15 @@ inline float OperHeuristic(float dx, float dz)
     float minD2 = (sum - adif);
     float maxD2 = (sum + adif);
     return (maxD2 - minD2) * 0.5 + (H_SQRT2 * 0.5) * minD2;
+#endif
 }
 
 int AI::CalcDirection(Vector3 direction)
 {
+#if POSEIDON_USE_RUST
+    const float dir[3] = {direction.X(), direction.Y(), direction.Z()};
+    return prs_calc_direction(dir);
+#else
     // 16 directions (+-8)
 
     float angle = atan2(direction.X(), direction.Z()) + H_PI;
@@ -483,6 +499,7 @@ int AI::CalcDirection(Vector3 direction)
         dir += 16;
     }
     return dir;
+#endif
 }
 
 #if _ENABLE_CHEATS
