@@ -4,8 +4,9 @@ How the fifth step of the port is divided, and how each piece is checked. [PORTI
 for every step, [STEP3.md](STEP3.md) covers stateful modules across the C++/Rust boundary, and [STEP4.md](STEP4.md)
 covers threads, network timing, and untrusted inputs.
 
-**State:** Round 0 (`Random`) is ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`.
-Next is Round 1 (terrain/geography leaf math, simulation leaf math, and addon/file-server helpers).
+**State:** Round 0 (`Random`) and Round 1 (W1 `OcclusionPoly`/`Occlusion`, W2 `RemoteInterp`/`ClothObject`,
+W3 `LockField`/`FileCache` policy/`AddonRegistry`) are ported, compared bit-for-bit against C++, and connected
+under `POSEIDON_USE_RUST`. Next is Round 2 (Scene & Detection, Weapons & ballistics, Infantry & vehicles leaf math).
 
 ## What the ~310,500 lines are
 
@@ -35,9 +36,9 @@ scripting, UI, and world replication.
 | Piece | Scope | Rust target | Round |
 |---|---|---|---|
 | **W0** Random | `engine/Random/{isaac.hpp, randomGen.hpp, randomGen.cpp}`: `QTIsaac<8, u32>`, `RandomTable`, `RandomGenerator` | `Core::random`, `Ffi/src/random.rs` | 0 |
-| **W1** Terrain & Geography | `World/Terrain/{TerrainProfile, Roads, Visibility, Occlusion, Geography, Landscape}` pure math/queries | `World::terrain` (new crate when started) | 1 |
-| **W2** Simulation leaves | `World/Simulation/{FrameInv, RemoteInterp, Collisions, EnvTracker, Cloth}` | `World::sim` | 1 |
-| **W3** Add-ons & FileServer | `Asset/Addon`, `IO/FileServer`, `LockCache` | `Formats::addon` / `Core::file_server` | 1 |
+| **W1** Terrain & Geography | `World/Terrain/{TerrainProfile, Roads, Visibility, Occlusion, Geography, Landscape}` pure math/queries | `World::terrain` (leaf `OcclusionPoly`/`Occlusion` done) | 1 |
+| **W2** Simulation leaves | `World/Simulation/{FrameInv, RemoteInterp, Collisions, EnvTracker, Cloth}` | `World::sim` (`RemoteInterp`, `ClothObject` done) | 1 |
+| **W3** Add-ons & FileServer | `Asset/Addon`, `IO/FileServer`, `LockCache` | `Core::{addon, file_cache, lock_cache}` (helpers done) | 1 |
 | **W4** Scene & Detection | Spatial queries, object hierarchy, target detection, line-of-sight | `World::scene`, `World::detection` | 2 |
 | **W5** Weapons & damage | Ballistics, projectiles, damage calculation, ammo/magazines | `World::weapons` | 2 |
 | **W6** Infantry & Vehicles | Entity state, locomotion, turrets, crew/seats, physics step | `World::entities` | 2 |
@@ -82,3 +83,20 @@ an independent reviewer checks it against C++ and all verification passes.
 | Interface | `engine/PoseidonRs/Ffi/src/random.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/PoseidonRs.h` |
 | C++ switch | `engine/Random/randomGen.hpp` (`RawTable()`), `engine/Random/randomGen.cpp` |
 | Comparison | `engine/PoseidonRs/Difftest/src/ops/random.rs`, `engine/PoseidonRs/Difftest/oracle/ops/random.cpp` |
+
+## Files of Round 1 (W1, W2, W3)
+
+| Piece | Layer | Path |
+|---|---|---|
+| **W1** | Rust | `engine/PoseidonRs/World/src/terrain.rs` (`poseidon-world`) |
+| **W1** | Interface | `engine/PoseidonRs/Ffi/src/world_terrain.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/WorldTerrain.h` |
+| **W1** | C++ switch | `engine/Poseidon/World/Terrain/Occlusion.cpp` |
+| **W1** | Comparison | `engine/PoseidonRs/Difftest/src/ops/terrain_occlusion.rs`, `engine/PoseidonRs/Difftest/oracle/ops/terrain_occlusion.cpp` |
+| **W2** | Rust | `engine/PoseidonRs/World/src/sim.rs` (`poseidon-world`) |
+| **W2** | Interface | `engine/PoseidonRs/Ffi/src/world_sim.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/WorldSim.h` |
+| **W2** | C++ switch | `engine/Poseidon/World/Simulation/RemoteInterp.cpp`, `engine/Poseidon/World/Simulation/Cloth/ClothObject.cpp` |
+| **W2** | Comparison | `engine/PoseidonRs/Difftest/src/ops/sim_leaf.rs`, `engine/PoseidonRs/Difftest/oracle/ops/sim_leaf.cpp` |
+| **W3** | Rust | `engine/PoseidonRs/Core/src/{addon,file_cache,lock_cache}.rs` |
+| **W3** | Interface | `engine/PoseidonRs/Ffi/src/addon_fs.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/AddonFs.h` |
+| **W3** | C++ switch | `engine/Poseidon/Asset/Addon/AddonSystem.cpp`, `engine/Poseidon/IO/FileServer.cpp`, `engine/Poseidon/IO/LockCache.cpp` |
+| **W3** | Comparison | `engine/PoseidonRs/Difftest/src/ops/addon_fs.rs`, `engine/PoseidonRs/Difftest/oracle/ops/addon_fs.cpp` |

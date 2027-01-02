@@ -388,7 +388,8 @@ fn co_run(_: &Path, data: &[u8], out: &mut Dump) {
         return;
     };
 
-    let max_step = if max_step <= 0.0 { 0.02 } else { max_step };
+    let max_step = if !max_step.is_finite() || max_step < 0.005 { 0.02 } else { max_step };
+    let sim_t = if !sim_t.is_finite() { 0.0 } else { sim_t.clamp(-1.0, 0.5) };
     let params = ClothParams {
         x_min,
         y_min,

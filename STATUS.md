@@ -16,7 +16,7 @@ next to it.
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
 | 3. Sound, input and graphics | 65,000 | Ported and connected; the test with the real game is due. The window, the start-up and a few parts that belong to later steps stay C++, see [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Rounds 0, 1 and 2 ported and merged, see [STEP4.md](engine/PoseidonRs/STEP4.md): messages, packets, services, sessions, voice chat and network rules are in Rust; ready for real-game multiplayer testing. 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
-| 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | In progress — design in [STEP5.md](engine/PoseidonRs/STEP5.md), Round 0 (`Random`) ported and connected |
+| 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | In progress — design in [STEP5.md](engine/PoseidonRs/STEP5.md), Rounds 0 (`Random`) and 1 (W1 terrain occlusion, W2 `RemoteInterp`/`ClothObject`, W3 `LockField`/`FileCache`/`AddonRegistry` helpers) ported and connected |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
 
 Step 1 leaves these in C++ until the code that calls them is ported: saved games
@@ -35,9 +35,9 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 | `Core`: start-up, main loop, settings, profiles, mods and their downloads, progress, task pool | 9,800 | Ported in step 6. Its small types go along with their users in step 5 |
 | `Dev`: debug overlay, diagnostics, test harness | 7,000 | Stays C++ until step 5 is done; then only what is still used |
 | `Asset/Probes`: inspection for `PoseidonTools` | 1,900 | With the tools |
-| `Asset/Addon`: loading of add-ons | 900 | Step 5, with the config classes it registers |
+| `Asset/Addon`: loading of add-ons | 900 | Step 5 Round 1: `AddonRegistry` helper ported (`Core::addon`); remaining config loading stays with step 5 |
 | `Asset/Cache` | 400 | Step 3, with shapes and textures (G3, G4) |
-| `IO/FileServer`, `LockCache`, `MapFile`: reading ahead, field locks, symbols for diagnostics | 1,400 | Step 5; `MapFile` with `Dev` |
+| `IO/FileServer`, `LockCache`, `MapFile`: reading ahead, field locks, symbols for diagnostics | 1,400 | Step 5 Round 1: `LockField` and `FileCache` priority/eviction helpers ported (`Core::lock_cache`, `Core::file_cache`); `MapFile` with `Dev` |
 | `PoseidonFormats`: C interface for other programs | 900 | Replaced by the Rust modules once nothing else uses it |
 | `Random` | 600 | Done (Step 5 Round 0): `Core::random` |
 | `Security` | 200 | `XOR1024` is done; `Serial`, a check of old CD keys, is not used and not ported |

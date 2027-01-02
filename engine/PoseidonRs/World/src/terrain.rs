@@ -30,10 +30,10 @@ const RO: f32 = 0.793_700_5;
 #[inline]
 pub fn to_int(fval: f32) -> i32 {
     let r = fval.round_ties_even();
-    if r >= 2_147_483_648.0 {
-        i32::MAX
-    } else if r < -2_147_483_648.0 {
+    if r.is_nan() || r < -2_147_483_648.0 {
         i32::MIN
+    } else if r >= 2_147_483_648.0 {
+        i32::MAX
     } else {
         r as i32
     }
@@ -668,10 +668,10 @@ pub fn occ_sample_coverage(
     if w == 0 || h == 0 || data.len() < w.saturating_mul(h) {
         return 0.0;
     }
-    let x_min = x.saturating_sub(size_x).max(0);
-    let x_max = x.saturating_add(size_x).min((w as i32) - 1);
-    let y_min = y.saturating_sub(size_y).max(0);
-    let y_max = y.saturating_add(size_y).min((h as i32) - 1);
+    let x_min = x.wrapping_sub(size_x).max(0);
+    let x_max = x.wrapping_add(size_x).min((w as i32) - 1);
+    let y_min = y.wrapping_sub(size_y).max(0);
+    let y_max = y.wrapping_add(size_y).min((h as i32) - 1);
 
     let mut visible = 0i32;
     let mut total = 0i32;

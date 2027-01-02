@@ -246,9 +246,8 @@ void OcclusionPoly::Transform(const Matrix4& trans)
         verts[i * 3 + 2] = _v[i].Z();
     }
     const float m[12] = {
-        trans.Get(0, 0), trans.Get(0, 1), trans.Get(0, 2), trans.GetPos(0),
-        trans.Get(1, 0), trans.Get(1, 1), trans.Get(1, 2), trans.GetPos(1),
-        trans.Get(2, 0), trans.Get(2, 1), trans.Get(2, 2), trans.GetPos(2),
+        trans(0, 0), trans(0, 1),         trans(0, 2), trans.Position()[0], trans(1, 0), trans(1, 1),
+        trans(1, 2), trans.Position()[1], trans(2, 0), trans(2, 1),         trans(2, 2), trans.Position()[2],
     };
     prs_occ_poly_transform(verts, static_cast<size_t>(_n), m);
     for (int i = 0; i < _n; i++)
@@ -1031,9 +1030,9 @@ void Occlusion::RenderPoly(const OcclusionPoly& poly, ClipFlags clip)
 bool Occlusion::TestPoint(Vector3Par pos) const
 {
 #if POSEIDON_USE_RUST
-    const bool ret = prs_occ_test_point(reinterpret_cast<const int8_t*>(static_cast<const OccZType*>(_data)),
-                                        static_cast<size_t>(_w), static_cast<size_t>(_h), _w2, _h2, pos.X(), pos.Y(),
-                                        pos.Z());
+    const bool ret =
+        prs_occ_test_point(reinterpret_cast<const int8_t*>(static_cast<const OccZType*>(_data)),
+                           static_cast<size_t>(_w), static_cast<size_t>(_h), _w2, _h2, pos.X(), pos.Y(), pos.Z());
 #if _ENABLE_CHEATS
     if (_debugWin && pos.Z() > 0 && fabs(pos.X()) <= pos.Z() && fabs(pos.Y()) <= pos.Z())
     {

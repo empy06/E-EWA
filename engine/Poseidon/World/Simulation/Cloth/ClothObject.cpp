@@ -309,8 +309,7 @@ void ClothObject::SetKnot(float x, float y, Vector3Par pos, Vector3Par vel, Vect
     std::memcpy(&posC, &pos, sizeof(posC));
     std::memcpy(&velC, &vel, sizeof(velC));
     std::memcpy(&normC, &norm, sizeof(normC));
-    prs_cloth_set_knot(reinterpret_cast<PrsClothKnot*>(&_knots[0]), _knots.W(), _knots.H(), x, y, &posC, &velC,
-                       &normC);
+    prs_cloth_set_knot(reinterpret_cast<PrsClothKnot*>(&_knots[0]), _knots.W(), _knots.H(), x, y, &posC, &velC, &normC);
 #else
     ClothKnot& knot = _knots.Set((int)x, (int)y);
     knot._pos = pos;

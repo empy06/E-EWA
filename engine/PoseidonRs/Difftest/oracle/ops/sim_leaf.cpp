@@ -1,11 +1,23 @@
 #include "Oracle.hpp"
+#include "render_scene.hpp"
 
+#include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
 #include <Poseidon/World/Simulation/Cloth/ClothObject.h>
 #include <Poseidon/World/Simulation/RemoteInterp.hpp>
 
 #include <cstdint>
 #include <cstring>
+#include <memory>
+
+using namespace Poseidon;
+
+namespace Oracle
+{
+ORACLE_EXPOSE(SimAppConfig, &Application::m_configSystem)
+} // namespace Oracle
 
 namespace
 {
@@ -168,8 +180,14 @@ ORACLE_OP(cloth_object)
     if (!cur.ReadVec3(wind) || !cur.ReadVec3(origin) || !cur.ReadVec3(vel))
         return;
 
-    if (maxStep <= 0.0f)
+    if (!((maxStep - maxStep) == 0.0f) || maxStep < 0.005f)
         maxStep = 0.02f;
+    if (!((simT - simT) == 0.0f))
+        simT = 0.0f;
+    else if (simT < -1.0f)
+        simT = -1.0f;
+    else if (simT > 0.5f)
+        simT = 0.5f;
 
     ParamFile cfg;
     cfg.Add("colPoints", w);
@@ -188,7 +206,24 @@ ORACLE_OP(cloth_object)
     out.Int("c00", cloth.IsConstraint(0, 0) ? 1 : 0);
     out.Int("c10", cloth.IsConstraint(1, 0) ? 1 : 0);
 
+    if (!GApp)
+    {
+        GApp = &Oracle::Memory<Application>();
+        GApp->*Get(Oracle::SimAppConfig{}) = std::make_unique<ConfigurationSystem>();
+    }
+    Scene& fakeScene = Oracle::Memory<Scene>();
+    Camera& fakeCam = Oracle::Memory<Camera>();
+    static_cast<Matrix4&>(fakeCam) = m;
+    fakeScene.*Get(Oracle::SceneCamera{}) = &fakeCam;
+    Scene* sceneBefore = GScene;
+    GScene = &fakeScene;
+    const float objectsZBefore = ENGINE_CONFIG.objectsZ;
+    ENGINE_CONFIG.objectsZ = 1000.0f;
+
     cloth.Simulate(m, vel, simT, wind, VZero, SimulateVisibleNear);
+
+    ENGINE_CONFIG.objectsZ = objectsZBefore;
+    GScene = sceneBefore;
 
     const float qs[4][2] = {{0.0f, 0.0f}, {0.5f, 0.5f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
     const char* names[4] = {"0_0", "0.5_0.5", "1_0", "1_1"};

@@ -7,6 +7,8 @@
 #include <cstring>
 #include <vector>
 
+using namespace Poseidon;
+
 namespace
 {
 class Cursor
@@ -76,14 +78,14 @@ class Cursor
         return true;
     }
 
-    bool ReadVec3(Poseidon::Vector3& out)
+    bool ReadVec3(Vector3& out)
     {
         float x = 0.0f, y = 0.0f, z = 0.0f;
         if (!ReadFiniteF32(x) || !ReadFiniteF32(y) || !ReadFiniteF32(z))
         {
             return false;
         }
-        out = Poseidon::Vector3(x, y, z);
+        out = Vector3(x, y, z);
         return true;
     }
 
@@ -98,7 +100,7 @@ void DumpPoly(Oracle::Dump& out, const std::string& prefix, const Poseidon::Occl
     out.Int(prefix + ".n", poly.N());
     for (int i = 0; i < poly.N(); i++)
     {
-        const Poseidon::Vector3 v = poly[i];
+        const Vector3 v = poly[i];
         const std::string vi = prefix + ".v" + std::to_string(i);
         out.Float(vi + ".x", v.X());
         out.Float(vi + ".y", v.Y());
@@ -145,7 +147,7 @@ ORACLE_OP(terrain_occlusion)
                 const int count = std::min<int>(n, Poseidon::MaxPoly);
                 for (int i = 0; i < count; i++)
                 {
-                    Poseidon::Vector3 v;
+                    Vector3 v;
                     if (!cur.ReadVec3(v))
                         return;
                     poly.Add(v);
@@ -155,7 +157,7 @@ ORACLE_OP(terrain_occlusion)
             }
             case 1:
             {
-                Poseidon::Vector3 normal;
+                Vector3 normal;
                 float d = 0.0f;
                 if (!cur.ReadVec3(normal) || !cur.ReadFiniteF32(d))
                     return;
@@ -201,7 +203,7 @@ ORACLE_OP(terrain_occlusion)
                     if (!cur.ReadFiniteF32(m[i]))
                         return;
                 }
-                Poseidon::Matrix4 mat(m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[3], m[7], m[11]);
+                Matrix4 mat(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
                 poly.Transform(mat);
                 DumpPoly(out, key, poly);
                 break;
@@ -209,7 +211,7 @@ ORACLE_OP(terrain_occlusion)
             case 5:
             {
                 float vol = 0.0f;
-                Poseidon::Vector3 cov(0.0f, 0.0f, 0.0f);
+                Vector3 cov(0.0f, 0.0f, 0.0f);
                 poly.SumXYVolume(vol, cov);
                 out.Float(key + ".vol", vol);
                 out.Float(key + ".cov.x", cov.X());
@@ -219,7 +221,7 @@ ORACLE_OP(terrain_occlusion)
             }
             case 6:
             {
-                Poseidon::Vector3 sum(0.0f, 0.0f, 0.0f);
+                Vector3 sum(0.0f, 0.0f, 0.0f);
                 poly.SumCrossProducts(sum);
                 out.Float(key + ".cx", sum.X());
                 out.Float(key + ".cy", sum.Y());
@@ -228,7 +230,7 @@ ORACLE_OP(terrain_occlusion)
             }
             case 7:
             {
-                Poseidon::Vector3 sum(0.0f, 0.0f, 0.0f);
+                Vector3 sum(0.0f, 0.0f, 0.0f);
                 int count = 0;
                 poly.SumPositions(sum, count);
                 out.Float(key + ".sx", sum.X());
@@ -308,7 +310,7 @@ ORACLE_OP(terrain_occlusion)
             }
             case 12:
             {
-                Poseidon::Vector3 minV, maxV;
+                Vector3 minV, maxV;
                 if (!cur.ReadVec3(minV) || !cur.ReadVec3(maxV))
                     return;
                 out.Int(key + ".bbox", occ.TestProjectedBBox(minV, maxV) ? 1 : 0);
@@ -316,7 +318,7 @@ ORACLE_OP(terrain_occlusion)
             }
             case 13:
             {
-                Poseidon::Vector3 pos;
+                Vector3 pos;
                 if (!cur.ReadVec3(pos))
                     return;
                 out.Int(key + ".pt", occ.TestPoint(pos) ? 1 : 0);
