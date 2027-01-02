@@ -18,6 +18,7 @@ poseidon-input = { path = "../Input" }
 poseidon-net = { path = "../Net" }
 poseidon-render = { path = "../Render" }
 poseidon-world = { path = "../World" }
+poseidon-game = { path = "../Game" }
 
 # The only crate in the port that may use unsafe code.
 [lints.rust]

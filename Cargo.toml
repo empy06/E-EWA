@@ -6,6 +6,7 @@ members = [
     "engine/PoseidonRs/Difftest",
     "engine/PoseidonRs/Ffi",
     "engine/PoseidonRs/Formats",
+    "engine/PoseidonRs/Game",
     "engine/PoseidonRs/Input",
     "engine/PoseidonRs/Net",
     "engine/PoseidonRs/Render",
