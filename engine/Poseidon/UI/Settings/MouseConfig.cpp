@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -16,14 +19,34 @@ void MouseConfig::LoadDefaults()
 
 float MouseConfig::MigrateSensitivity(float legacySens, float legacyBaseScale, float newBaseScale)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_mouse_migrate_sensitivity(legacySens, legacyBaseScale, newBaseScale);
+#else
     // Keep newSens * newBaseScale == legacySens * legacyBaseScale.
     if (newBaseScale <= 0.0f)
         return legacySens;
     return legacySens * (legacyBaseScale / newBaseScale);
+#endif
 }
 
 bool MouseConfig::Normalize()
 {
+#if POSEIDON_USE_RUST
+    PoseidonMouseConfigTuning tuning{
+        sensitivityX, sensitivityY,  baseScale,       mouseDpi,      referenceDpi,
+        smoothing,    accelExponent, menuCursorScale, extendedRange,
+    };
+    const bool changed = prs_ui_mouse_normalize(&tuning);
+    sensitivityX = tuning.sensitivity_x;
+    sensitivityY = tuning.sensitivity_y;
+    baseScale = tuning.base_scale;
+    mouseDpi = tuning.mouse_dpi;
+    referenceDpi = tuning.reference_dpi;
+    smoothing = tuning.smoothing;
+    accelExponent = tuning.accel_exponent;
+    menuCursorScale = tuning.menu_cursor_scale;
+    return changed;
+#else
     bool changed = false;
     auto clampF = [&](float& v, float lo, float hi)
     {
@@ -59,6 +82,7 @@ bool MouseConfig::Normalize()
     clampF(menuCursorScale, 0.1f, 4.0f);
 
     return changed;
+#endif
 }
 
 bool MouseConfig::Load(const std::string& path)

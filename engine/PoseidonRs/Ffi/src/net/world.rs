@@ -655,3 +655,170 @@ pub unsafe extern "C" fn poseidon_net_world_parse_terminate_reason(
     let slice = unsafe { std::slice::from_raw_parts(data, length) };
     world::parse_terminate_reason(slice)
 }
+
+// --- NetTransportClientHandshake ---
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_compute_handshake_timeout(now: u64) -> u64 {
+    world::compute_net_transport_handshake_timeout(now)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_compute_handshake_next_retry(now: u64) -> u64 {
+    world::compute_net_transport_handshake_next_retry(now)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_compute_handshake_elapsed_seconds(
+    now: u64,
+    timeout: u64,
+) -> f64 {
+    world::compute_net_transport_handshake_elapsed_seconds(now, timeout)
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_should_continue_handshake_wait(
+    ack_player: i32,
+    now: u64,
+    timeout: u64,
+) -> bool {
+    world::should_continue_net_transport_handshake_wait(ack_player, now, timeout)
+}
+
+/// # Safety
+/// `ack_player` and `player_no` must be valid writable pointers (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_try_apply_ack_player(
+    packet_result: i32,
+    packet_player_no: i32,
+    ack_player: *mut i32,
+    player_no: *mut i32,
+) -> bool {
+    if ack_player.is_null() || player_no.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises both pointers are valid for read/write.
+    unsafe {
+        world::try_apply_net_transport_ack_player(
+            packet_result,
+            packet_player_no,
+            &mut *ack_player,
+            &mut *player_no,
+        )
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_resolve_handshake_result(ack_player: i32) -> i32 {
+    world::resolve_net_transport_handshake_result(ack_player)
+}
+
+// --- NetTransportEnumRequest ---
+
+/// # Safety
+/// `out_ports` must be writable for `out_count` elements (`>= 15`) when non-null.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_enum_port_list(
+    first_port: u16,
+    out_ports: *mut u16,
+    out_count: usize,
+) -> usize {
+    if out_ports.is_null() || out_count < world::NET_TRANSPORT_ENUM_PORTS_TO_TRY {
+        return 0;
+    }
+    let ports = world::build_net_transport_enum_port_list(first_port);
+    // SAFETY: caller promises `out_ports` holds at least `out_count` writable elements.
+    unsafe {
+        std::ptr::copy_nonoverlapping(ports.as_ptr(), out_ports, ports.len());
+    }
+    ports.len()
+}
+
+/// # Safety
+/// `out_bytes` must be writable for at least 8 bytes (or null).
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_enum_request(magic_app: i32, out_bytes: *mut u8) {
+    if out_bytes.is_null() {
+        return;
+    }
+    let pkt = world::build_net_transport_enum_request(magic_app);
+    // SAFETY: caller promises `out_bytes` holds at least 8 writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(pkt.as_ptr(), out_bytes, pkt.len());
+    }
+}
+
+// --- NetTransportEnumResponse ---
+
+/// # Safety
+/// `session_bytes` must be readable and `out_bytes` writable for `SESSION_PACKET_SIZE` (434) bytes.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_build_enum_response(
+    session_bytes: *const u8,
+    magic: u32,
+    request: u32,
+    num_players: i32,
+    out_bytes: *mut u8,
+) {
+    if session_bytes.is_null() || out_bytes.is_null() {
+        return;
+    }
+    // SAFETY: caller promises both pointers hold `SESSION_PACKET_SIZE` bytes.
+    let session = unsafe { &*(session_bytes.cast::<[u8; world::SESSION_PACKET_SIZE]>()) };
+    let built = world::build_net_transport_enum_response(session, magic, request, num_players);
+    // SAFETY: caller promises `out_bytes` holds `SESSION_PACKET_SIZE` writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(built.as_ptr(), out_bytes, built.len());
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_is_enum_response_size(length: usize) -> bool {
+    world::is_net_transport_enum_response_size(length)
+}
+
+/// # Safety
+/// When non-null, `data` must be readable for `length` bytes, `out_packet` writable for
+/// `SESSION_PACKET_SIZE` (434) bytes, `out_mod` writable for `MOD_LENGTH` (80) bytes,
+/// `out_version_tag` writable for `VERSION_TAG_LENGTH` (24) bytes, and `out_equal_mod_required`
+/// writable for one `bool`.
+#[no_mangle]
+pub unsafe extern "C" fn poseidon_net_world_try_parse_enum_response(
+    data: *const u8,
+    length: usize,
+    out_packet: *mut u8,
+    out_mod: *mut c_char,
+    out_version_tag: *mut c_char,
+    out_equal_mod_required: *mut bool,
+) -> bool {
+    if data.is_null()
+        || out_packet.is_null()
+        || out_mod.is_null()
+        || out_version_tag.is_null()
+        || out_equal_mod_required.is_null()
+    {
+        return false;
+    }
+    // SAFETY: caller promises valid readable/writable buffers of the documented sizes.
+    unsafe {
+        let src = std::slice::from_raw_parts(data, length);
+        let pkt = &mut *(out_packet.cast::<[u8; world::SESSION_PACKET_SIZE]>());
+        let mod_buf = &mut *(out_mod.cast::<[u8; world::MOD_LENGTH]>());
+        let vtag_buf = &mut *(out_version_tag.cast::<[u8; world::VERSION_TAG_LENGTH]>());
+        world::try_parse_net_transport_enum_response(
+            src,
+            pkt,
+            mod_buf,
+            vtag_buf,
+            &mut *out_equal_mod_required,
+        )
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn poseidon_net_world_compute_enum_ping_ms(
+    receive_time: u64,
+    request_time: u64,
+) -> u32 {
+    world::compute_net_transport_enum_ping_ms(receive_time, request_time)
+}

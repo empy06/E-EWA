@@ -9,6 +9,9 @@
 //! - `NetTransportSessionPolicy` (`engine/Poseidon/Network/NetTransportSessionPolicy.cpp`)
 //! - `NetTransportSessionPacketState` (`engine/Poseidon/Network/NetTransportSessionPacketState.cpp`)
 //! - `NetTransportTermination` (`engine/Poseidon/Network/NetTransportTermination.cpp`)
+//! - `NetTransportClientHandshake` (`engine/Poseidon/Network/NetTransportClientHandshake.cpp`)
+//! - `NetTransportEnumRequest` (`engine/Poseidon/Network/NetTransportEnumRequest.cpp`)
+//! - `NetTransportEnumResponse` (`engine/Poseidon/Network/NetTransportEnumResponse.cpp`)
 
 /// `NetworkFileTransferSegmentSize` (`NetworkFileTransfer.hpp`).
 pub const NETWORK_FILE_TRANSFER_SEGMENT_SIZE: i32 = 1024;
@@ -558,6 +561,189 @@ pub fn parse_terminate_reason(data: &[u8]) -> u32 {
     u32::from_le_bytes([data[4], data[5], data[6], data[7]])
 }
 
+// --- NetTransportClientHandshake ---
+
+/// `NetTransportAckPlayerTimeoutMs` (`NetTransportClientHandshake.hpp`).
+pub const NET_TRANSPORT_ACK_PLAYER_TIMEOUT_MS: u32 = 8000;
+
+/// `NetTransportCreatePlayerResendMs` (`NetTransportClientHandshake.hpp`).
+pub const NET_TRANSPORT_CREATE_PLAYER_RESEND_MS: u32 = 2000;
+
+/// `NetTransportHandshakePollWaitMs` (`NetTransportClientHandshake.hpp`).
+pub const NET_TRANSPORT_HANDSHAKE_POLL_WAIT_MS: u32 = 100;
+
+/// Mirrors `ComputeNetTransportHandshakeTimeout` (`NetTransportClientHandshake.cpp`).
+#[inline]
+pub fn compute_net_transport_handshake_timeout(now: u64) -> u64 {
+    now.wrapping_add(1000_u64 * NET_TRANSPORT_ACK_PLAYER_TIMEOUT_MS as u64)
+}
+
+/// Mirrors `ComputeNetTransportHandshakeNextRetry` (`NetTransportClientHandshake.cpp`).
+#[inline]
+pub fn compute_net_transport_handshake_next_retry(now: u64) -> u64 {
+    now.wrapping_add(1000_u64 * NET_TRANSPORT_CREATE_PLAYER_RESEND_MS as u64)
+}
+
+/// Mirrors `ComputeNetTransportHandshakeElapsedSeconds` (`NetTransportClientHandshake.cpp`).
+#[inline]
+pub fn compute_net_transport_handshake_elapsed_seconds(now: u64, timeout: u64) -> f64 {
+    let start = timeout.wrapping_sub(1000_u64 * NET_TRANSPORT_ACK_PLAYER_TIMEOUT_MS as u64);
+    1.0e-6_f64 * (now.wrapping_sub(start) as f64)
+}
+
+/// Mirrors `ShouldContinueNetTransportHandshakeWait` (`NetTransportClientHandshake.cpp`).
+#[inline]
+pub fn should_continue_net_transport_handshake_wait(
+    ack_player: i32,
+    now: u64,
+    timeout: u64,
+) -> bool {
+    ack_player == CONNECT_RESULT_NONE && now < timeout
+}
+
+/// Mirrors `TryApplyNetTransportAckPlayer` (`NetTransportClientHandshake.cpp`).
+#[inline]
+pub fn try_apply_net_transport_ack_player(
+    packet_result: i32,
+    packet_player_no: i32,
+    ack_player: &mut i32,
+    player_no: &mut i32,
+) -> bool {
+    if *ack_player != CONNECT_RESULT_NONE {
+        return false;
+    }
+    *player_no = packet_player_no;
+    *ack_player = packet_result;
+    true
+}
+
+/// Mirrors `ResolveNetTransportHandshakeResult` (`NetTransportClientHandshake.cpp`).
+#[inline]
+pub fn resolve_net_transport_handshake_result(ack_player: i32) -> i32 {
+    if ack_player == CONNECT_RESULT_NONE {
+        CONNECT_RESULT_ERROR
+    } else {
+        ack_player
+    }
+}
+
+// --- NetTransportEnumRequest ---
+
+/// `MAGIC_ENUM_REQUEST` (`NetTransportProtocol.hpp`).
+pub const MAGIC_ENUM_REQUEST: u32 = 0xeee1_91ae;
+
+/// `NetTransportEnumPortsToTry` (`NetTransportEnumRequest.hpp`).
+pub const NET_TRANSPORT_ENUM_PORTS_TO_TRY: usize = 15;
+
+/// `NetTransportEnumPortInterval` (`NetTransportEnumRequest.hpp`).
+pub const NET_TRANSPORT_ENUM_PORT_INTERVAL: u16 = 12;
+
+/// `NetTransportMinEnumRetryMs` (`NetTransportEnumRequest.hpp`).
+pub const NET_TRANSPORT_MIN_ENUM_RETRY_MS: u32 = 4000;
+
+/// Mirrors `BuildNetTransportEnumPortList` (`NetTransportEnumRequest.cpp`).
+pub fn build_net_transport_enum_port_list(
+    first_port: u16,
+) -> [u16; NET_TRANSPORT_ENUM_PORTS_TO_TRY] {
+    let mut ports = [0u16; NET_TRANSPORT_ENUM_PORTS_TO_TRY];
+    for (i, slot) in ports.iter_mut().enumerate() {
+        *slot = first_port.wrapping_add((i as u16).wrapping_mul(NET_TRANSPORT_ENUM_PORT_INTERVAL));
+    }
+    ports
+}
+
+/// Mirrors `BuildNetTransportEnumRequest` (`NetTransportEnumRequest.cpp`).
+///
+/// Layout matches packed `EnumPacket { u32 magic; i32 magicApplication; }`.
+pub fn build_net_transport_enum_request(magic_app: i32) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    out[0..4].copy_from_slice(&MAGIC_ENUM_REQUEST.to_le_bytes());
+    out[4..8].copy_from_slice(&magic_app.to_le_bytes());
+    out
+}
+
+// --- NetTransportEnumResponse ---
+
+/// Packed `SessionPacket` version boundaries (`NetTransportProtocol.hpp`).
+pub const SESSION_PACKET_1: usize = 320;
+pub const SESSION_PACKET_2: usize = 328;
+pub const SESSION_PACKET_3: usize = 410;
+pub const SESSION_PACKET_4: usize = 434;
+pub const SESSION_PACKET_SIZE: usize = SESSION_PACKET_4;
+
+const SESSION_OFF_MAGIC: usize = 0;
+const SESSION_OFF_NUM_PLAYERS: usize = 320;
+const SESSION_OFF_REQUEST: usize = 324;
+const SESSION_OFF_MOD: usize = 328;
+const SESSION_OFF_EQUAL_MOD_REQUIRED: usize = 408;
+const SESSION_OFF_VERSION_TAG: usize = 410;
+
+/// Mirrors `BuildNetTransportEnumResponse` (`NetTransportEnumResponse.cpp`).
+pub fn build_net_transport_enum_response(
+    session: &[u8; SESSION_PACKET_SIZE],
+    magic: u32,
+    request: u32,
+    num_players: i32,
+) -> [u8; SESSION_PACKET_SIZE] {
+    let mut response = *session;
+    response[SESSION_OFF_MAGIC..SESSION_OFF_MAGIC + 4].copy_from_slice(&magic.to_le_bytes());
+    response[SESSION_OFF_NUM_PLAYERS..SESSION_OFF_NUM_PLAYERS + 4]
+        .copy_from_slice(&num_players.to_le_bytes());
+    response[SESSION_OFF_REQUEST..SESSION_OFF_REQUEST + 4].copy_from_slice(&request.to_le_bytes());
+    response
+}
+
+/// Mirrors `IsNetTransportEnumResponseSize` (`NetTransportEnumResponse.cpp`).
+#[inline]
+pub fn is_net_transport_enum_response_size(length: usize) -> bool {
+    length == SESSION_PACKET_2 || length == SESSION_PACKET_3 || length == SESSION_PACKET_4
+}
+
+/// Mirrors `TryParseNetTransportEnumResponse` (`NetTransportEnumResponse.cpp`).
+pub fn try_parse_net_transport_enum_response(
+    data: &[u8],
+    out_packet: &mut [u8; SESSION_PACKET_SIZE],
+    out_mod: &mut [u8; MOD_LENGTH],
+    out_version_tag: &mut [u8; VERSION_TAG_LENGTH],
+    out_equal_mod_required: &mut bool,
+) -> bool {
+    if !is_net_transport_enum_response_size(data.len()) {
+        return false;
+    }
+
+    out_packet.fill(0);
+    out_mod.fill(0);
+    out_version_tag.fill(0);
+    *out_equal_mod_required = false;
+
+    out_packet[..data.len()].copy_from_slice(data);
+    if data.len() >= SESSION_PACKET_3 {
+        let mod_src = &out_packet[SESSION_OFF_MOD..SESSION_OFF_MOD + MOD_LENGTH];
+        strncpy_zero_terminated(out_mod, mod_src);
+        let eq = i16::from_le_bytes([
+            out_packet[SESSION_OFF_EQUAL_MOD_REQUIRED],
+            out_packet[SESSION_OFF_EQUAL_MOD_REQUIRED + 1],
+        ]);
+        *out_equal_mod_required = (eq & 1) != 0;
+    }
+    if data.len() >= SESSION_PACKET_4 {
+        let vtag_src =
+            &out_packet[SESSION_OFF_VERSION_TAG..SESSION_OFF_VERSION_TAG + VERSION_TAG_LENGTH];
+        strncpy_zero_terminated(out_version_tag, vtag_src);
+    }
+    true
+}
+
+/// Mirrors `ComputeNetTransportEnumPingMs` (`NetTransportEnumResponse.cpp`).
+#[inline]
+pub fn compute_net_transport_enum_ping_ms(receive_time: u64, request_time: u64) -> u32 {
+    if request_time != 0 {
+        (receive_time.wrapping_sub(request_time) / 1000) as u32
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -911,5 +1097,158 @@ mod tests {
         // Arbitrary magic is ignored by ParseNetTransportTerminateReason (matches C++).
         let custom = [0, 0, 0, 0, NTR_KICKED as u8, 0, 0, 0, 0xFF];
         assert_eq!(parse_terminate_reason(&custom), NTR_KICKED);
+    }
+
+    #[test]
+    fn client_handshake_helpers_and_wraparound() {
+        let now = 10_000_000_u64;
+        let timeout = compute_net_transport_handshake_timeout(now);
+        assert_eq!(timeout, now + 8_000_000);
+        assert_eq!(compute_net_transport_handshake_next_retry(now), now + 2_000_000);
+        assert_eq!(compute_net_transport_handshake_elapsed_seconds(now, timeout), 0.0);
+        assert_eq!(compute_net_transport_handshake_elapsed_seconds(now + 1_500_000, timeout), 1.5);
+
+        // Wraparound near u64::MAX.
+        let near_max = u64::MAX - 100;
+        let t_wrap = compute_net_transport_handshake_timeout(near_max);
+        assert_eq!(
+            compute_net_transport_handshake_elapsed_seconds(near_max.wrapping_add(500), t_wrap),
+            1.0e-6_f64 * 500.0_f64
+        );
+
+        assert!(should_continue_net_transport_handshake_wait(CONNECT_RESULT_NONE, now, timeout));
+        assert!(!should_continue_net_transport_handshake_wait(
+            CONNECT_RESULT_NONE,
+            timeout,
+            timeout
+        ));
+        assert!(!should_continue_net_transport_handshake_wait(CONNECT_RESULT_OK, now, timeout));
+
+        let mut ack = CONNECT_RESULT_NONE;
+        let mut pno = -1;
+        assert!(try_apply_net_transport_ack_player(CONNECT_RESULT_OK, 7, &mut ack, &mut pno));
+        assert_eq!((ack, pno), (CONNECT_RESULT_OK, 7));
+        // Second apply must be ignored.
+        assert!(!try_apply_net_transport_ack_player(CONNECT_RESULT_ERROR, 99, &mut ack, &mut pno));
+        assert_eq!((ack, pno), (CONNECT_RESULT_OK, 7));
+
+        assert_eq!(
+            resolve_net_transport_handshake_result(CONNECT_RESULT_NONE),
+            CONNECT_RESULT_ERROR
+        );
+        assert_eq!(resolve_net_transport_handshake_result(CONNECT_RESULT_OK), CONNECT_RESULT_OK);
+        assert_eq!(
+            resolve_net_transport_handshake_result(CONNECT_RESULT_PASSWORD),
+            CONNECT_RESULT_PASSWORD
+        );
+    }
+
+    #[test]
+    fn enum_request_helpers_and_wraparound() {
+        let ports = build_net_transport_enum_port_list(2302);
+        assert_eq!(ports.len(), NET_TRANSPORT_ENUM_PORTS_TO_TRY);
+        assert_eq!(ports[0], 2302);
+        assert_eq!(ports[1], 2314);
+        assert_eq!(ports[14], 2302 + 14 * 12);
+
+        // u16 wraparound near u16::MAX.
+        let wrap = build_net_transport_enum_port_list(65530);
+        assert_eq!(wrap[0], 65530);
+        assert_eq!(wrap[1], 6u16);
+
+        let req = build_net_transport_enum_request(-123456);
+        assert_eq!(&req[0..4], &MAGIC_ENUM_REQUEST.to_le_bytes());
+        assert_eq!(&req[4..8], &(-123456_i32).to_le_bytes());
+    }
+
+    #[test]
+    fn enum_response_helpers_and_sizes() {
+        assert!(!is_net_transport_enum_response_size(0));
+        assert!(!is_net_transport_enum_response_size(SESSION_PACKET_1));
+        assert!(is_net_transport_enum_response_size(SESSION_PACKET_2));
+        assert!(is_net_transport_enum_response_size(SESSION_PACKET_3));
+        assert!(is_net_transport_enum_response_size(SESSION_PACKET_4));
+        assert!(!is_net_transport_enum_response_size(SESSION_PACKET_4 + 1));
+
+        let mut base = [0u8; SESSION_PACKET_SIZE];
+        base[SESSION_OFF_MOD..SESSION_OFF_MOD + MOD_LENGTH].fill(b'M');
+        base[SESSION_OFF_EQUAL_MOD_REQUIRED..SESSION_OFF_EQUAL_MOD_REQUIRED + 2]
+            .copy_from_slice(&3_i16.to_le_bytes());
+        base[SESSION_OFF_VERSION_TAG..SESSION_OFF_VERSION_TAG + VERSION_TAG_LENGTH].fill(b'V');
+
+        let built = build_net_transport_enum_response(&base, 0xfff1_e8ac, 77, 12);
+        assert_eq!(u32::from_le_bytes(built[0..4].try_into().unwrap()), 0xfff1_e8ac);
+        assert_eq!(
+            i32::from_le_bytes(
+                built[SESSION_OFF_NUM_PLAYERS..SESSION_OFF_NUM_PLAYERS + 4].try_into().unwrap()
+            ),
+            12
+        );
+        assert_eq!(
+            u32::from_le_bytes(
+                built[SESSION_OFF_REQUEST..SESSION_OFF_REQUEST + 4].try_into().unwrap()
+            ),
+            77
+        );
+
+        let mut out_pkt = [0xAA_u8; SESSION_PACKET_SIZE];
+        let mut out_mod = [0xBB_u8; MOD_LENGTH];
+        let mut out_vtag = [0xCC_u8; VERSION_TAG_LENGTH];
+        let mut eq = true;
+
+        // Invalid size rejected without modifying outputs.
+        assert!(!try_parse_net_transport_enum_response(
+            &built[..100],
+            &mut out_pkt,
+            &mut out_mod,
+            &mut out_vtag,
+            &mut eq
+        ));
+        assert_eq!(out_pkt[0], 0xAA);
+
+        // V2 packet leaves mod/versionTag zeroed and equalModRequired false.
+        assert!(try_parse_net_transport_enum_response(
+            &built[..SESSION_PACKET_2],
+            &mut out_pkt,
+            &mut out_mod,
+            &mut out_vtag,
+            &mut eq
+        ));
+        assert!(!eq);
+        assert!(out_mod.iter().all(|&b| b == 0));
+        assert!(out_vtag.iter().all(|&b| b == 0));
+
+        // V3 packet parses mod and equalModRequired (bit 0) only.
+        assert!(try_parse_net_transport_enum_response(
+            &built[..SESSION_PACKET_3],
+            &mut out_pkt,
+            &mut out_mod,
+            &mut out_vtag,
+            &mut eq
+        ));
+        assert!(eq);
+        assert!(out_mod[..MOD_LENGTH - 1].iter().all(|&b| b == b'M'));
+        assert_eq!(out_mod[MOD_LENGTH - 1], 0);
+        assert!(out_vtag.iter().all(|&b| b == 0));
+
+        // V4 packet also parses versionTag with forced NUL terminator.
+        assert!(try_parse_net_transport_enum_response(
+            &built[..SESSION_PACKET_4],
+            &mut out_pkt,
+            &mut out_mod,
+            &mut out_vtag,
+            &mut eq
+        ));
+        assert!(eq);
+        assert!(out_vtag[..VERSION_TAG_LENGTH - 1].iter().all(|&b| b == b'V'));
+        assert_eq!(out_vtag[VERSION_TAG_LENGTH - 1], 0);
+
+        // Ping calculation.
+        assert_eq!(compute_net_transport_enum_ping_ms(50_000, 0), 0);
+        assert_eq!(compute_net_transport_enum_ping_ms(50_500, 10_000), 40);
+        assert_eq!(compute_net_transport_enum_ping_ms(10_999, 10_000), 0);
+        // Wrapping subtraction when receive_time < request_time.
+        let expected = (0_u64.wrapping_sub(1_000) / 1000) as u32;
+        assert_eq!(compute_net_transport_enum_ping_ms(0, 1_000), expected);
     }
 }

@@ -18,9 +18,16 @@ pub use aspect_ratio::{
     K_MODERN_FULL_WIDTH_UI_TOLERANCE, K_PRESET_TOLERANCE,
 };
 pub use config::{
-    clamp_audio_volume, derive_view_distances, effective_view, is_gamepad_code,
-    normalize_audio_volumes, normalize_gamepad_config, resolve_view_distances, ViewDistanceLimits,
-    ViewDistances, INPUT_DEVICE_MASK, INPUT_DEVICE_STICK, INPUT_DEVICE_STICK_AXIS,
+    apply_graphics_preset_to_tiers, clamp_audio_volume, derive_graphics_preset_from_tiers,
+    derive_view_distances, effective_view, graphics_fps_cap_for_refresh_rate, is_gamepad_code,
+    migrate_graphics_config, migrate_mouse_sensitivity, normalize_audio_volumes,
+    normalize_gamepad_config, normalize_graphics_config, normalize_mouse_config,
+    pick_graphics_preset_from_ram, resolve_view_distances, GraphicsConfigFields, MouseConfigTuning,
+    ViewDistanceLimits, ViewDistances, GRAPHICS_CONFIG_VERSION, GRAPHICS_PRESET_CUSTOM,
+    GRAPHICS_PRESET_HIGH, GRAPHICS_PRESET_LOW, GRAPHICS_PRESET_MEDIUM, GRAPHICS_PRESET_ULTRA,
+    GRAPHICS_TIER_EXTREME, GRAPHICS_TIER_HIGH, GRAPHICS_TIER_LOW, GRAPHICS_TIER_MEDIUM,
+    GRAPHICS_TIER_OFF, GRAPHICS_TIER_ULTRA, GRAPHICS_VSYNC_ADAPTIVE, GRAPHICS_VSYNC_OFF,
+    GRAPHICS_VSYNC_ON, INPUT_DEVICE_MASK, INPUT_DEVICE_STICK, INPUT_DEVICE_STICK_AXIS,
     INPUT_DEVICE_STICK_POV, K_MAX_DEADZONE, K_MAX_LOOK_SENS, K_MIN_DEADZONE, K_MIN_LOOK_SENS,
 };
 pub use layout::{
