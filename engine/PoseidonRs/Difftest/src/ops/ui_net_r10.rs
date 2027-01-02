@@ -85,7 +85,7 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
         (-1, &[], 3),
         (INPUT_DEVICE_KEYBOARD | 0x1e, &[42], 4),
         (INPUT_DEVICE_MOUSE | 2, &[-1, 5, 9, -1], 2),
-        (INPUT_DEVICE_STICK | 0, &[-1, -1], 2),
+        (INPUT_DEVICE_STICK, &[-1, -1], 2),
         (INPUT_DEVICE_STICK_AXIS | 3, &[0], 1),
         (INPUT_DEVICE_STICK_POV | 4, &[10, 20, 30], 0),
     ];
@@ -227,8 +227,7 @@ fn run_controls_config(cur: &mut Cursor<'_>, out: &mut Dump) {
 fn run_context_controls_config(cur: &mut Cursor<'_>, out: &mut Dump) {
     let (Some(ctx), Some(ver)) = (cur.read_i32(), cur.read_i32()) else { return };
     let prefix = context_controls_prefix(ctx);
-    let prefix_str = std::str::from_utf8(&prefix[..prefix.len() - 1]).unwrap_or("");
-    out.str("prefix", prefix_str);
+    out.text("prefix", &prefix[..prefix.len() - 1]);
     out.int("seed_defaults", i64::from(should_seed_context_defaults(ver)));
 }
 
@@ -239,12 +238,12 @@ fn run_net_transport_address(cur: &mut Cursor<'_>, out: &mut Dump) {
         return;
     };
     let (ip, port) = decode_net_transport_url_address(addr, default_port);
-    out.str("ip", &String::from_utf8_lossy(ip));
+    out.text("ip", ip);
     out.int("port", port as i64);
 
     let mut buf = [0u8; 64];
     let n = format_default_loopback_address(fmt_port, &mut buf);
-    out.str("loopback", &String::from_utf8_lossy(&buf[..n]));
+    out.text("loopback", &buf[..n]);
 }
 
 fn run_net_transport_client_session(cur: &mut Cursor<'_>, out: &mut Dump) {

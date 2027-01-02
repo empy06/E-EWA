@@ -61,10 +61,7 @@ class Cursor
         return true;
     }
 
-    bool ReadVec3(float out[3])
-    {
-        return ReadF32(out[0]) && ReadF32(out[1]) && ReadF32(out[2]);
-    }
+    bool ReadVec3(float out[3]) { return ReadF32(out[0]) && ReadF32(out[1]) && ReadF32(out[2]); }
 
   private:
     const char* _data;
@@ -131,7 +128,8 @@ ORACLE_OP(world_r10)
             BuildRandomTable(tableSeed, table);
             float yFactor = pos[1] + yOffset;
             saturateMax(yFactor, 0.1);
-            int32_t iSeed = toIntFloor(pos[0] + pos[1] + pos[2]) & static_cast<int32_t>(0x3ffu + static_cast<uint32_t>(seed));
+            int32_t iSeed =
+                toIntFloor(pos[0] + pos[1] + pos[2]) & static_cast<int32_t>(0x3ffu + static_cast<uint32_t>(seed));
             pos[1] = static_cast<float>((1 - RandTableValue(table, iSeed) * 0.2 * coef) * yFactor +
                                         (RandTableValue(table, iSeed + 1) - 0.5) * 0.1 * coef - yOffset);
             pos[0] += (RandTableValue(table, iSeed + 2) - 0.5) * yFactor * 0.25 * coef;
@@ -157,7 +155,8 @@ ORACLE_OP(world_r10)
             BuildRandomTable(tableSeed, table);
             float yFactor = pos[1] + yOffset;
             saturateMax(yFactor, 0.1);
-            int32_t iSeed = toIntFloor(pos[0] + pos[1] + pos[2]) & static_cast<int32_t>(0x3ffu + static_cast<uint32_t>(seed));
+            int32_t iSeed =
+                toIntFloor(pos[0] + pos[1] + pos[2]) & static_cast<int32_t>(0x3ffu + static_cast<uint32_t>(seed));
             pos[1] = static_cast<float>((RandTableValue(table, iSeed) * 0.1 + 0.05) * yFactor +
                                         (RandTableValue(table, iSeed + 1) - 0.5) * 0.05 * coef - yOffset);
             pos[0] += (RandTableValue(table, iSeed + 2) - 0.5) * yFactor * 0.25 * coef;

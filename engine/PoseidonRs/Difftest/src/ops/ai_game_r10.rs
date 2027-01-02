@@ -164,6 +164,15 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 ) else {
                     return;
                 };
+                if !px.is_finite()
+                    || !pz.is_finite()
+                    || !r.is_finite()
+                    || !g.is_finite()
+                    || !ig.is_finite()
+                    || (r * ig).abs() > 32.0
+                {
+                    return;
+                }
                 let mut idx = 0_usize;
                 ai::ai_locker_position_cells(px, pz, r, g, ig, |cx, cz| {
                     out.int(&format!("c{i}.p{idx}.x"), cx as i64);
@@ -205,9 +214,13 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
                 ) else {
                     return;
                 };
-                let (hit, cost, cpi) = mission::oper_map_is_intersection(xs, zs, xe, ze, u, |x, z| {
-                    deterministic_field_cost(x, z, bx, bz, u)
-                });
+                if (xe as i64 - xs as i64).abs() > 256 || (ze as i64 - zs as i64).abs() > 256 {
+                    return;
+                }
+                let (hit, cost, cpi) =
+                    mission::oper_map_is_intersection(xs, zs, xe, ze, u, |x, z| {
+                        deterministic_field_cost(x, z, bx, bz, u)
+                    });
                 out.int(&format!("c{i}.h"), if hit { 1 } else { 0 });
                 dump_f32_hex(out, &format!("c{i}.c"), cost);
                 if !hit {

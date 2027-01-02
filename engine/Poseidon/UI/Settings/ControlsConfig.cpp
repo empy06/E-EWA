@@ -118,9 +118,9 @@ bool ControlsConfig::Load(const std::string& path)
         }
         else if (mods.Size() > targetLen)
         {
-            const size_t newLen = prs_ui_controls_normalize_modifier_list(
-                mods.Data(), static_cast<size_t>(mods.Size()), static_cast<size_t>(targetLen),
-                static_cast<size_t>(mods.Size()));
+            const size_t newLen = prs_ui_controls_normalize_modifier_list(mods.Data(), static_cast<size_t>(mods.Size()),
+                                                                          static_cast<size_t>(targetLen),
+                                                                          static_cast<size_t>(mods.Size()));
             mods.Resize(static_cast<int>(newLen));
         }
 #else

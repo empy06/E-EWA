@@ -89,6 +89,8 @@ bool OracleHasAnyModifier(const std::vector<int32_t>& mods)
 
 const char* OracleContextPrefix(int32_t ctx)
 {
+    if (ctx < 0 || ctx >= static_cast<int32_t>(InputContext::Count))
+        return "ctxUnknown";
     switch (static_cast<InputContext>(ctx))
     {
         case InputContext::Menu:
@@ -167,7 +169,7 @@ void RunContextControlsConfig(Cursor& cur, Oracle::Dump& out)
     {
         return;
     }
-    out.Str("prefix", OracleContextPrefix(ctx));
+    out.Text("prefix", OracleContextPrefix(ctx));
     out.Int("seed_defaults", ver < 3 ? 1 : 0);
 }
 
@@ -182,12 +184,12 @@ void RunNetTransportAddress(Cursor& cur, Oracle::Dump& out)
     RString ip;
     int port = defaultPort;
     DecodeNetTransportUrlAddress(RString(addr.c_str()), ip, port);
-    out.Str("ip", static_cast<const char*>(ip));
+    out.Text("ip", static_cast<const char*>(ip));
     out.Int("port", port);
 
     char buf[64];
     std::snprintf(buf, sizeof(buf), "127.0.0.1:%d", fmtPort);
-    out.Str("loopback", buf);
+    out.Text("loopback", buf);
 }
 
 void RunNetTransportClientSession(Cursor& cur, Oracle::Dump& out)
@@ -208,14 +210,14 @@ void RunNetTransportClientSession(Cursor& cur, Oracle::Dump& out)
     bool r1 = UpdateNetTransportClientDroppedState(amBot != 0, dropped != 0, t1, w1);
     out.Int("drop_ret", r1 ? 1 : 0);
     out.Int("drop_term", t1 ? 1 : 0);
-    out.Int("drop_why", static_cast<int64_t>(w1));
+    out.Int("drop_why", static_cast<int64_t>(static_cast<int32_t>(w1)));
 
     bool t2 = (initTerm != 0);
     auto w2 = static_cast<NetTerminationReason>(initWhy);
     bool r2 = ReadNetTransportClientSessionTerminated(hasCh != 0, amBot != 0, dropped != 0, t2, w2);
     out.Int("term_ret", r2 ? 1 : 0);
     out.Int("term_state", t2 ? 1 : 0);
-    out.Int("term_why", static_cast<int64_t>(w2));
+    out.Int("term_why", static_cast<int64_t>(static_cast<int32_t>(w2)));
 }
 
 void RunNetTransportPlayerQueuePolicy(Cursor& cur, Oracle::Dump& out)

@@ -1340,24 +1340,27 @@ mod tests {
         assert!((cost - 3.0 * H_SQRT2).abs() < 1e-4);
 
         // Blocked cell causes early return true.
-        let (hit, partial, _) = oper_map_is_intersection(0, 0, 4, 0, unacc, |x, _| {
-            if x == 2 {
-                unacc
-            } else {
-                1.0
-            }
-        });
+        let (hit, partial, _) =
+            oper_map_is_intersection(0, 0, 4, 0, unacc, |x, _| if x == 2 { unacc } else { 1.0 });
         assert!(hit);
         assert!((partial - 1.0).abs() < 1e-5);
 
         // Z-major with diagonal crossing blocked cell.
-        let (hit, _, _) = oper_map_is_intersection(0, 0, 1, 3, unacc, |x, z| {
-            if x == 1 && z == 2 {
-                unacc
-            } else {
-                1.5
-            }
-        });
+        let (hit, _, _) =
+            oper_map_is_intersection(
+                0,
+                0,
+                1,
+                3,
+                unacc,
+                |x, z| {
+                    if x == 1 && z == 2 {
+                        unacc
+                    } else {
+                        1.5
+                    }
+                },
+            );
         assert!(hit);
     }
 }

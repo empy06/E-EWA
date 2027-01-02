@@ -1256,7 +1256,12 @@ pub fn road_heur(from: Vector3, to: Vector3) -> f32 {
 
 /// Exact port of the cell selection and clamping in `RoadNet::SelectRoadList` (`Roads.cpp`).
 #[inline]
-pub fn select_road_list_cell(x: f32, z: f32, inv_land_grid: f32, land_range_mask: i32) -> (i32, i32) {
+pub fn select_road_list_cell(
+    x: f32,
+    z: f32,
+    inv_land_grid: f32,
+    land_range_mask: i32,
+) -> (i32, i32) {
     let mut xx = to_int_floor(x * inv_land_grid);
     let mut zz = to_int_floor(z * inv_land_grid);
     if xx < 0 {

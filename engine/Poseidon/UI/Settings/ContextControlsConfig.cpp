@@ -235,9 +235,9 @@ bool ContextControlsConfig::Load(const std::string& path)
     if (auto* e = cfg.FindEntry("contextControlsVersion"))
         version = (int)*e;
 
-    // A file written before newer actions existed has no entries for them. Seed
-    // each profile with defaults first so those actions come up bound, then let
-    // the file override the actions it does list.
+        // A file written before newer actions existed has no entries for them. Seed
+        // each profile with defaults first so those actions come up bound, then let
+        // the file override the actions it does list.
 #if POSEIDON_USE_RUST
     const bool seedDefaults = prs_ui_context_controls_should_seed_defaults(version);
 #else

@@ -17,8 +17,7 @@ use crate::dump::Dump;
 
 pub const OPS: &[Op] = &[WORLD_R10];
 
-pub const WORLD_R10: Op =
-    Op { name: "world_r10", extension: "bin", seeds, prepare: no_setup, run };
+pub const WORLD_R10: Op = Op { name: "world_r10", extension: "bin", seeds, prepare: no_setup, run };
 
 struct Cursor<'a> {
     data: &'a [u8],
@@ -204,13 +203,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
     let Some(tag) = cur.read_u8() else { return };
     match tag {
         0 => {
-            let (Some(pos), Some(y_offset), Some(seed), Some(coef), Some(table_seed)) = (
-                cur.read_vec3(),
-                cur.read_f32(),
-                cur.read_i32(),
-                cur.read_f32(),
-                cur.read_u32(),
-            ) else {
+            let (Some(pos), Some(y_offset), Some(seed), Some(coef), Some(table_seed)) =
+                (cur.read_vec3(), cur.read_f32(), cur.read_i32(), cur.read_f32(), cur.read_u32())
+            else {
                 return;
             };
             let table = build_random_table(table_seed);
@@ -220,13 +215,9 @@ fn run(_: &Path, data: &[u8], out: &mut Dump) {
             push_f32_hex(out, "z", res[2]);
         }
         1 => {
-            let (Some(pos), Some(y_offset), Some(seed), Some(coef), Some(table_seed)) = (
-                cur.read_vec3(),
-                cur.read_f32(),
-                cur.read_i32(),
-                cur.read_f32(),
-                cur.read_u32(),
-            ) else {
+            let (Some(pos), Some(y_offset), Some(seed), Some(coef), Some(table_seed)) =
+                (cur.read_vec3(), cur.read_f32(), cur.read_i32(), cur.read_f32(), cur.read_u32())
+            else {
                 return;
             };
             let table = build_random_table(table_seed);

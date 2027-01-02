@@ -122,9 +122,8 @@ extern "C"
 
     typedef float (*PrsFieldCostCallback)(void* ctx, int32_t x, int32_t z);
     float prs_oper_map_get_cost(int32_t xf, int32_t zf, int32_t dir, void* ctx, PrsFieldCostCallback field_cost);
-    bool prs_oper_map_is_intersection(int32_t xs, int32_t zs, int32_t xe, int32_t ze, float get_unaccessible,
-                                      void* ctx, PrsFieldCostCallback field_cost, float* out_cost,
-                                      float* out_cost_per_item);
+    bool prs_oper_map_is_intersection(int32_t xs, int32_t zs, int32_t xe, int32_t ze, float get_unaccessible, void* ctx,
+                                      PrsFieldCostCallback field_cost, float* out_cost, float* out_cost_per_item);
 
 #ifdef __cplusplus
 } // extern "C"

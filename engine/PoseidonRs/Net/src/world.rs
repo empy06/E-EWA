@@ -2036,7 +2036,10 @@ mod tests {
         );
         assert_eq!(decode_net_transport_url_address(b"host:-12", 2302), (&b"host"[..], -12));
         assert_eq!(decode_net_transport_url_address(b"host:notanum", 2302), (&b"host"[..], 0));
-        assert_eq!(decode_net_transport_url_address(b"host:\0ignored:999", 2302), (&b"host"[..], 0));
+        assert_eq!(
+            decode_net_transport_url_address(b"host:\0ignored:999", 2302),
+            (&b"host"[..], 0)
+        );
         assert_eq!(decode_net_transport_url_address(b":8080", 2302), (&b""[..], 8080));
 
         let mut buf = [0xAA_u8; 32];

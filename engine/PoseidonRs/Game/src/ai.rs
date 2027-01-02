@@ -1112,12 +1112,14 @@ mod tests {
 
         // Negative world coordinates.
         let neg = collect(-1.0, -1.0, 0.0);
-        assert_eq!(neg, vec![(round_down(-1.0 * inv_grid), round_down(-1.0 * inv_grid))]);
+        assert_eq!(neg, vec![(round_down(-inv_grid), round_down(-inv_grid))]);
 
         // Larger radius preserves outer-xx, inner-zz ordering.
         let larger = collect(center_x, center_z, 2.0 * grid + 0.01);
         assert!(larger.contains(&(8, 20)));
         assert!(larger.contains(&(12, 20)));
-        assert!(larger.windows(2).all(|w| w[0].0 < w[1].0 || (w[0].0 == w[1].0 && w[0].1 < w[1].1)));
+        assert!(larger
+            .windows(2)
+            .all(|w| w[0].0 < w[1].0 || (w[0].0 == w[1].0 && w[0].1 < w[1].1)));
     }
 }

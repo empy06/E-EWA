@@ -177,6 +177,7 @@ pub unsafe extern "C" fn prs_make_destroyed_vertex(
     let table: &[f32; 1024] = unsafe { &*random_table.cast::<[f32; 1024]>() };
     // SAFETY: caller promises `pos` is valid and `out` is writable.
     let res = scene::make_destroyed_vertex(unsafe { *pos }, y_offset, seed, coef, table);
+    // SAFETY: `out` is non-null (checked above) and caller guarantees it is writable and aligned.
     unsafe { out.write(res) };
 }
 
@@ -198,6 +199,7 @@ pub unsafe extern "C" fn prs_make_tree_destroyed_vertex(
     let table: &[f32; 1024] = unsafe { &*random_table.cast::<[f32; 1024]>() };
     // SAFETY: caller promises `pos` is valid and `out` is writable.
     let res = scene::make_tree_destroyed_vertex(unsafe { *pos }, y_offset, seed, coef, table);
+    // SAFETY: `out` is non-null (checked above) and caller guarantees it is writable and aligned.
     unsafe { out.write(res) };
 }
 
@@ -224,5 +226,6 @@ pub unsafe extern "C" fn prs_target_extrapolated_aiming_pos(
         unsafe { *speed },
         time_from_seen,
     );
+    // SAFETY: `out` is non-null (checked above) and caller guarantees it is writable and aligned.
     unsafe { out.write(res) };
 }

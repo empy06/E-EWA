@@ -137,8 +137,8 @@ float RefOperMapGetCost(int32_t xf, int32_t zf, int32_t dir)
     return 0;
 }
 
-bool RefIsIntersection(int32_t xs, int32_t zs, int32_t xe, int32_t ze, int32_t bx, int32_t bz, float unacc,
-                       float& cost, float& costPerItem)
+bool RefIsIntersection(int32_t xs, int32_t zs, int32_t xe, int32_t ze, int32_t bx, int32_t bz, float unacc, float& cost,
+                       float& costPerItem)
 {
     auto GetFieldCost = [&](int32_t x, int32_t z) -> float { return DeterministicFieldCost(x, z, bx, bz, unacc); };
     if (xs == xe && zs == ze)
@@ -289,6 +289,11 @@ ORACLE_OP(ai_game_r10)
                 {
                     return;
                 }
+                if (!std::isfinite(px) || !std::isfinite(pz) || !std::isfinite(r) || !std::isfinite(g) ||
+                    !std::isfinite(ig) || std::fabs(r * ig) > 32.0F)
+                {
+                    return;
+                }
                 int LockRange = toIntCeil(r * ig);
                 if (LockRange < 0)
                 {
@@ -332,7 +337,8 @@ ORACLE_OP(ai_game_r10)
                 }
                 for (int32_t dir = -1; dir <= 20; dir++)
                 {
-                    out.Text("o" + std::to_string(i) + ".d" + std::to_string(dir), HexF32(RefOperMapGetCost(xf, zf, dir)));
+                    out.Text("o" + std::to_string(i) + ".d" + std::to_string(dir),
+                             HexF32(RefOperMapGetCost(xf, zf, dir)));
                 }
             }
             break;
@@ -348,8 +354,13 @@ ORACLE_OP(ai_game_r10)
             {
                 int32_t xs = 0, zs = 0, xe = 0, ze = 0, bx = 0, bz = 0;
                 float u = 0;
-                if (!cur.ReadI32(xs) || !cur.ReadI32(zs) || !cur.ReadI32(xe) || !cur.ReadI32(ze) ||
-                    !cur.ReadI32(bx) || !cur.ReadI32(bz) || !cur.ReadF32(u))
+                if (!cur.ReadI32(xs) || !cur.ReadI32(zs) || !cur.ReadI32(xe) || !cur.ReadI32(ze) || !cur.ReadI32(bx) ||
+                    !cur.ReadI32(bz) || !cur.ReadF32(u))
+                {
+                    return;
+                }
+                if (std::abs(static_cast<int64_t>(xe) - static_cast<int64_t>(xs)) > 256 ||
+                    std::abs(static_cast<int64_t>(ze) - static_cast<int64_t>(zs)) > 256)
                 {
                     return;
                 }

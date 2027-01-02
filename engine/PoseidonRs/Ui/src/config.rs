@@ -1151,7 +1151,12 @@ mod tests {
     #[test]
     fn controls_config_kbm_and_modifiers() {
         assert!(!is_kbm_code(-1, INPUT_DEVICE_MASK, INPUT_DEVICE_KEYBOARD, INPUT_DEVICE_MOUSE));
-        assert!(is_kbm_code(0x0000_001e, INPUT_DEVICE_MASK, INPUT_DEVICE_KEYBOARD, INPUT_DEVICE_MOUSE));
+        assert!(is_kbm_code(
+            0x0000_001e,
+            INPUT_DEVICE_MASK,
+            INPUT_DEVICE_KEYBOARD,
+            INPUT_DEVICE_MOUSE
+        ));
         assert!(is_kbm_code(
             INPUT_DEVICE_MOUSE | 2,
             INPUT_DEVICE_MASK,
@@ -1159,7 +1164,7 @@ mod tests {
             INPUT_DEVICE_MOUSE
         ));
         assert!(!is_kbm_code(
-            INPUT_DEVICE_STICK | 0,
+            INPUT_DEVICE_STICK,
             INPUT_DEVICE_MASK,
             INPUT_DEVICE_KEYBOARD,
             INPUT_DEVICE_MOUSE
