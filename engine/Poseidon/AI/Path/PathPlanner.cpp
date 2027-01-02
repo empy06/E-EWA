@@ -646,11 +646,15 @@ AIPathPlanner::AIPathPlanner(CostFunction func, void* param)
 
 inline float Heuristic(float dx, float dz)
 {
+#if POSEIDON_USE_RUST
+    return prs_path_planner_heuristic(dx, dz);
+#else
     dx = fabs(dx);
     dz = fabs(dz);
     float minD = (dx + dz - fabs(dx - dz)) * 0.5;
     float maxD = (dx + dz + fabs(dx - dz)) * 0.5;
     return ((maxD - minD) + H_SQRT2 * minD);
+#endif
 }
 
 void AIPathPlanner::Init()
@@ -1524,6 +1528,12 @@ float AIPathPlanner::Distance(int index, Vector3Par pos) const
     Vector3 beg, end;
     GetPlanPosition(index, beg);
     GetPlanPosition(index + 1, end);
+#if POSEIDON_USE_RUST
+    const float b[3] = {beg.X(), beg.Y(), beg.Z()};
+    const float e[3] = {end.X(), end.Y(), end.Z()};
+    const float p[3] = {pos.X(), pos.Y(), pos.Z()};
+    return prs_path_planner_segment_dist2(b, e, p);
+#else
     Vector3 e = end - beg;
     Vector3 p = pos - beg;
     float tNext = (e * p) / e.SquareSizeXZ();
@@ -1531,6 +1541,7 @@ float AIPathPlanner::Distance(int index, Vector3Par pos) const
     Vector3 nearest = beg + tNext * e;
     float dist2Next = (nearest - pos).SquareSizeXZ();
     return dist2Next;
+#endif
 }
 
 int AIPathPlanner::FindBestIndex(Vector3Par pos) const
@@ -1541,6 +1552,20 @@ int AIPathPlanner::FindBestIndex(Vector3Par pos) const
         return -1;
     }
 
+#if POSEIDON_USE_RUST
+    AutoArray<float, MemAllocLocal<float, 96>> positions;
+    positions.Resize(n * 3);
+    for (int i = 0; i < n; i++)
+    {
+        Vector3 planPos;
+        GetPlanPosition(i, planPos);
+        positions[i * 3 + 0] = planPos.X();
+        positions[i * 3 + 1] = planPos.Y();
+        positions[i * 3 + 2] = planPos.Z();
+    }
+    const float p[3] = {pos.X(), pos.Y(), pos.Z()};
+    return prs_path_planner_find_best_index(positions.Data(), n, p);
+#else
     int planIndex = -1;
     float dist2Min = FLT_MAX;
     for (int i = 0; i < n - 1; i++)
@@ -1555,6 +1580,7 @@ int AIPathPlanner::FindBestIndex(Vector3Par pos) const
     planIndex += 2;
     saturate(planIndex, 0, _plan.Size() - 1);
     return planIndex;
+#endif
 }
 
 void AIPathPlanner::CalculatePlanPositions()

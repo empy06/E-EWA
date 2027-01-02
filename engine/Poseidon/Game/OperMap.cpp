@@ -103,21 +103,145 @@ float ASOCostFunction::operator()(const ASOField& field1, const ASOField& field2
         PoseidonAssert(house);
         PoseidonAssert(house->GetIPaths());
 
+#if POSEIDON_USE_RUST
+        return prs_aso_door_step_cost(xt - xf, zt - zf, house->GetIPaths()->GetBType()->GetCoefInsideHeur(),
+                                      OperItemGrid, _vehicle->GetType()->GetMinCost());
+#else
         return house->GetIPaths()->GetBType()->GetCoefInsideHeur() * OperItemGrid *
                sqrt(Square(xt - xf) + Square(zt - zf)) * _vehicle->GetType()->GetMinCost();
+#endif
     }
     if (field1.house)
     {
         // special case - exitting doors
+#if POSEIDON_USE_RUST
+        return prs_aso_door_step_cost(xt - xf, zt - zf, 1.0F, OperItemGrid, _vehicle->GetType()->GetMinCost());
+#else
         return OperItemGrid * sqrt(Square(xt - xf) + Square(zt - zf)) * _vehicle->GetType()->GetMinCost();
+#endif
     }
-
-    const float H_SQRT5 = 2.2360679775;
-    const float H_SQRT5_4 = 0.25 * H_SQRT5;
-    const float H_SQRT2_2 = 0.5 * H_SQRT2;
 
     int dx = xt - xf;
     int dz = zt - zf;
+
+#if POSEIDON_USE_RUST
+    const float cFrom = GetFieldCost(xf, zf);
+    const float cTo = GetFieldCost(xt, zt);
+    float cMid1 = 0.0F;
+    float cMid2 = 0.0F;
+    switch (dx)
+    {
+        case -2:
+            switch (dz)
+            {
+                case -1:
+                    cMid1 = GetFieldCost(xf - 1, zf - 1);
+                    cMid2 = GetFieldCost(xf - 1, zf);
+                    break;
+                case 0:
+                    cMid1 = GetFieldCost(xf - 1, zf);
+                    break;
+                case 1:
+                    cMid1 = GetFieldCost(xf - 1, zf);
+                    cMid2 = GetFieldCost(xf - 1, zf + 1);
+                    break;
+                case -2:
+                case 2:
+                    Fail("Unused");
+                    break;
+            }
+            break;
+        case -1:
+            switch (dz)
+            {
+                case -2:
+                    cMid1 = GetFieldCost(xf - 1, zf - 1);
+                    cMid2 = GetFieldCost(xf, zf - 1);
+                    break;
+                case -1:
+                case 0:
+                case 1:
+                    break;
+                case 2:
+                    cMid1 = GetFieldCost(xf - 1, zf + 1);
+                    cMid2 = GetFieldCost(xf, zf + 1);
+                    break;
+            }
+            break;
+        case 0:
+            switch (dz)
+            {
+                case -2:
+                    cMid1 = GetFieldCost(xf, zf - 1);
+                    break;
+                case -1:
+                case 1:
+                    break;
+                case 2:
+                    cMid1 = GetFieldCost(xf, zf + 1);
+                    break;
+                case 0:
+                    Fail("Unused");
+                    break;
+            }
+            break;
+        case 1:
+            switch (dz)
+            {
+                case -2:
+                    cMid1 = GetFieldCost(xf, zf - 1);
+                    cMid2 = GetFieldCost(xf + 1, zf - 1);
+                    break;
+                case -1:
+                case 0:
+                case 1:
+                    break;
+                case 2:
+                    cMid1 = GetFieldCost(xf, zf + 1);
+                    cMid2 = GetFieldCost(xf + 1, zf + 1);
+                    break;
+            }
+            break;
+        case 2:
+            switch (dz)
+            {
+                case -1:
+                    cMid1 = GetFieldCost(xf + 1, zf - 1);
+                    cMid2 = GetFieldCost(xf + 1, zf);
+                    break;
+                case 0:
+                    cMid1 = GetFieldCost(xf + 1, zf);
+                    break;
+                case 1:
+                    cMid1 = GetFieldCost(xf + 1, zf);
+                    cMid2 = GetFieldCost(xf + 1, zf + 1);
+                    break;
+                case -2:
+                case 2:
+                    Fail("Unused");
+                    break;
+            }
+            break;
+    }
+
+    int dirD = prs_aso_turn_dir_delta(field1.dir, field2.dir);
+    float turnCost = dirD != 0 ? _vehicle->GetCostTurn(dirD) : 0.0F;
+    float result = prs_aso_step_cost(dx, dz, cFrom, cTo, cMid1, cMid2, turnCost);
+
+    if (_soldier && result >= GET_UNACCESSIBLE)
+    {
+        // search for doors
+        OperDoor* door = _map->FindDoor(xt, zt);
+        if (door)
+        {
+            // special case - entering doors
+            result = prs_aso_door_step_cost(xt - xf, zt - zf, 1.0F, OperItemGrid, _vehicle->GetType()->GetMinCost());
+        }
+    }
+#else
+    const float H_SQRT5 = 2.2360679775;
+    const float H_SQRT5_4 = 0.25 * H_SQRT5;
+    const float H_SQRT2_2 = 0.5 * H_SQRT2;
 
     float result = GetFieldCost(xf, zf) + GetFieldCost(xt, zt);
     switch (dx)
@@ -264,6 +388,7 @@ float ASOCostFunction::operator()(const ASOField& field1, const ASOField& field2
             result = OperItemGrid * sqrt(Square(xt - xf) + Square(zt - zf)) * _vehicle->GetType()->GetMinCost();
         }
     }
+#endif
 
     return result;
 }

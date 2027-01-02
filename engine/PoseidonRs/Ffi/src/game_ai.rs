@@ -332,3 +332,55 @@ pub extern "C" fn prs_ass_step_cost(
 ) -> f32 {
     ai::ass_step_cost(dx, dz, c_from, c_to, c_mid1, c_mid2)
 }
+
+/// Matches `Heuristic(float dx, float dz)` in `engine/Poseidon/AI/Path/PathPlanner.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_path_planner_heuristic(dx: f32, dz: f32) -> f32 {
+    ai::path_planner_heuristic(dx, dz)
+}
+
+/// Matches `AIPathPlanner::Distance(int index, Vector3Par pos)` in
+/// `engine/Poseidon/AI/Path/PathPlanner.cpp`.
+///
+/// # Safety
+/// `beg`, `end`, and `pos` must each be readable for 3 floats.
+#[no_mangle]
+pub unsafe extern "C" fn prs_path_planner_segment_dist2(
+    beg: *const f32,
+    end: *const f32,
+    pos: *const f32,
+) -> f32 {
+    if beg.is_null() || end.is_null() || pos.is_null() {
+        return f32::NAN;
+    }
+    // SAFETY: caller promises each pointer holds 3 readable floats.
+    let (b, e, p) = unsafe {
+        (*(beg.cast::<[f32; 3]>()), *(end.cast::<[f32; 3]>()), *(pos.cast::<[f32; 3]>()))
+    };
+    ai::path_planner_segment_dist2(b, e, p)
+}
+
+/// Matches `AIPathPlanner::FindBestIndex(Vector3Par pos)` in
+/// `engine/Poseidon/AI/Path/PathPlanner.cpp`.
+///
+/// # Safety
+/// `positions` must be readable for `count * 3` floats when `count > 0`;
+/// `pos` must be readable for 3 floats.
+#[no_mangle]
+pub unsafe extern "C" fn prs_path_planner_find_best_index(
+    positions: *const f32,
+    count: i32,
+    pos: *const f32,
+) -> i32 {
+    if count <= 0 || positions.is_null() || pos.is_null() {
+        return -1;
+    }
+    // SAFETY: caller promises `positions` holds `count` triples and `pos` holds 3 floats.
+    let (slice, p) = unsafe {
+        (
+            std::slice::from_raw_parts(positions.cast::<[f32; 3]>(), count as usize),
+            *(pos.cast::<[f32; 3]>()),
+        )
+    };
+    ai::path_planner_find_best_index(slice, p)
+}

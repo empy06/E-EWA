@@ -83,6 +83,11 @@ extern "C"
     int32_t prs_chat_browse_up(int32_t offset, int32_t size);
     int32_t prs_chat_browse_down(int32_t offset);
 
+    int32_t prs_aso_turn_dir_delta(int32_t dir_from, int32_t dir_to);
+    float prs_aso_step_cost(int32_t dx, int32_t dz, float c_from, float c_to, float c_mid1, float c_mid2,
+                            float turn_cost);
+    float prs_aso_door_step_cost(int32_t dx, int32_t dz, float coef, float oper_item_grid, float min_cost);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

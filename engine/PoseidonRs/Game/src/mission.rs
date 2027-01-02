@@ -497,6 +497,48 @@ pub fn chat_browse_down(offset: i32) -> i32 {
     }
 }
 
+/// Matches the direction-delta wrap in `ASOCostFunction::operator()`
+/// (`engine/Poseidon/Game/OperMap.cpp`).
+pub fn aso_turn_dir_delta(dir_from: i32, dir_to: i32) -> i32 {
+    let mut dir_d = dir_to.wrapping_sub(dir_from);
+    if dir_d >= 8 {
+        dir_d -= 16;
+    } else if dir_d < -8 {
+        dir_d += 16;
+    }
+    dir_d
+}
+
+/// Matches the step-cost switch and turn-cost addition in `ASOCostFunction::operator()`
+/// (`engine/Poseidon/Game/OperMap.cpp`).
+pub fn aso_step_cost(
+    dx: i32,
+    dz: i32,
+    c_from: f32,
+    c_to: f32,
+    c_mid1: f32,
+    c_mid2: f32,
+    turn_cost: f32,
+) -> f32 {
+    let mut result = crate::ai::ass_step_cost(dx, dz, c_from, c_to, c_mid1, c_mid2);
+    if turn_cost != 0.0_f32 {
+        result += turn_cost;
+    }
+    result
+}
+
+/// Matches the door / inside-house step cost in `ASOCostFunction::operator()`
+/// (`engine/Poseidon/Game/OperMap.cpp`).
+///
+/// In C++, `Square(xt - xf) + Square(zt - zf)` is `int`, promoted to `double` for
+/// `sqrt(...)`, so the trailing products are evaluated in `f64` before narrowing to `f32`.
+pub fn aso_door_step_cost(dx: i32, dz: i32, coef: f32, oper_item_grid: f32, min_cost: f32) -> f32 {
+    let dist2 = dx.wrapping_mul(dx).wrapping_add(dz.wrapping_mul(dz));
+    let dist = (dist2 as f64).sqrt();
+    let base = coef * oper_item_grid;
+    ((f64::from(base) * dist) * f64::from(min_cost)) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -799,5 +841,34 @@ mod tests {
         assert_eq!(chat_browse_down(1), 0);
         assert_eq!(chat_browse_down(4), 3);
         assert_eq!(chat_browse_down(i32::MIN), i32::MIN);
+    }
+
+    #[test]
+    fn aso_cost_function_helpers_cases() {
+        assert_eq!(aso_turn_dir_delta(0, 0), 0);
+        assert_eq!(aso_turn_dir_delta(0, 7), 7);
+        assert_eq!(aso_turn_dir_delta(0, 8), -8);
+        assert_eq!(aso_turn_dir_delta(0, 15), -1);
+        assert_eq!(aso_turn_dir_delta(15, 0), 1);
+        assert_eq!(aso_turn_dir_delta(10, 1), 7);
+        assert_eq!(aso_turn_dir_delta(9, 0), 7);
+        assert_eq!(aso_turn_dir_delta(8, 0), -8);
+
+        let (cf, ct, m1, m2) = (1.25_f32, 2.5_f32, 3.75_f32, 5.125_f32);
+        let base = crate::ai::ass_step_cost(1, 0, cf, ct, m1, m2);
+        assert_eq!(aso_step_cost(1, 0, cf, ct, m1, m2, 0.0).to_bits(), base.to_bits());
+        assert_eq!(aso_step_cost(1, 0, cf, ct, m1, m2, 2.25).to_bits(), (base + 2.25).to_bits());
+        // Preserve -0.0 when turn_cost == 0.0.
+        assert_eq!(aso_step_cost(1, 0, -0.0, -0.0, 0.0, 0.0, 0.0).to_bits(), (-0.0_f32).to_bits());
+
+        let d0 = aso_door_step_cost(0, 0, 1.5, 3.125, 0.25);
+        assert_eq!(d0.to_bits(), 0.0_f32.to_bits());
+        let d34 = aso_door_step_cost(3, 4, 1.0, 3.125, 0.25);
+        let expected_34 = ((f64::from(1.0_f32 * 3.125_f32) * 5.0_f64) * f64::from(0.25_f32)) as f32;
+        assert_eq!(d34.to_bits(), expected_34.to_bits());
+        let d11 = aso_door_step_cost(-1, 1, 2.5, 3.125, 0.4);
+        let expected_11 =
+            ((f64::from(2.5_f32 * 3.125_f32) * 2.0_f64.sqrt()) * f64::from(0.4_f32)) as f32;
+        assert_eq!(d11.to_bits(), expected_11.to_bits());
     }
 }
