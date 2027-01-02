@@ -2,14 +2,28 @@
 //!
 //! Windowing, drawing, and input state stay in C++ until later rounds.
 
+pub mod config;
 pub mod layout;
+pub mod scroll_list;
+pub mod text;
 pub mod widgets;
 
+pub use config::{
+    clamp_audio_volume, is_gamepad_code, normalize_audio_volumes, normalize_gamepad_config,
+    INPUT_DEVICE_MASK, INPUT_DEVICE_STICK, INPUT_DEVICE_STICK_AXIS, INPUT_DEVICE_STICK_POV,
+    K_MAX_DEADZONE, K_MAX_LOOK_SENS, K_MIN_DEADZONE, K_MIN_LOOK_SENS,
+};
 pub use layout::{
     calculate_main_menu_mods_placement, center_ratio_rect, logical_2d_rect, parse_rect_kind,
     physical_viewport_rect, rect_kind_name, resolve_rect, MainMenuControlRect,
     MainMenuModsPlacement, PresentationRect, RectKind, K_RATIO_16X9, K_RATIO_21X9, K_RATIO_4X3,
 };
+pub use scroll_list::{
+    can_row_adjust_value, can_row_invoke_action, can_row_open_binding, can_row_receive_focus,
+    format_cell, format_marquee, format_truncated, marquee_offset, slot_for_control_idc,
+    utf8_length, RowKind, K_MARQUEE_SEP_LEN, K_PAUSE_MS, K_SCROLL_PERIOD_MS, K_VISIBLE_SLOTS,
+};
+pub use text::{compute_wrap_breaks, is_wrap_whitespace, utf8_codepoint_bytes};
 pub use widgets::{
     advance_meter_bar, cpp_clamp, meter_bar_geom, progress_fill_rect, progress_percent,
 };

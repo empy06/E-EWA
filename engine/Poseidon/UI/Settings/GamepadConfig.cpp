@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -21,10 +24,14 @@ constexpr float kMaxLookSens = 5.0f;
 
 bool GamepadConfig::IsGamepadCode(int packedCode)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_is_gamepad_code(packedCode);
+#else
     if (packedCode < 0)
         return false;
     int dev = packedCode & INPUT_DEVICE_MASK;
     return dev == INPUT_DEVICE_STICK || dev == INPUT_DEVICE_STICK_AXIS || dev == INPUT_DEVICE_STICK_POV;
+#endif
 }
 
 void GamepadConfig::LoadDefaults()
@@ -43,6 +50,9 @@ void GamepadConfig::LoadDefaults()
 
 bool GamepadConfig::Normalize()
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_normalize_gamepad_config(&deadzoneStick, &deadzoneTrigger, &lookSensitivity);
+#else
     bool changed = false;
     auto clampF = [&](float& v, float lo, float hi)
     {
@@ -57,6 +67,7 @@ bool GamepadConfig::Normalize()
     clampF(deadzoneTrigger, kMinDeadzone, kMaxDeadzone);
     clampF(lookSensitivity, kMinLookSens, kMaxLookSens);
     return changed;
+#endif
 }
 
 bool GamepadConfig::Load(const std::string& path)

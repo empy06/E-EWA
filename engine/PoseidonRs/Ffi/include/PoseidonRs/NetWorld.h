@@ -40,6 +40,29 @@ extern "C"
     void poseidon_net_world_free_bytes(uint8_t* ptr, size_t len);
     void poseidon_net_world_free_remote_exec_nodes(PoseidonNetRemoteExecTargetNode* ptr, size_t count);
 
+    typedef struct PoseidonNetTransportMessageAge
+    {
+        float age_sec;
+        bool is_negative;
+        bool is_overflow;
+    } PoseidonNetTransportMessageAge;
+
+    PoseidonNetTransportMessageAge poseidon_net_world_compute_message_age(uint64_t now, uint64_t last);
+    bool poseidon_net_world_is_version_or_mod_mismatch(int32_t session_required_version, int32_t session_actual_version,
+                                                       int32_t session_equal_mod_required, const char* session_mod,
+                                                       const char* session_version_tag, int32_t req_required_version,
+                                                       int32_t req_actual_version, const char* req_mod,
+                                                       const char* req_version_tag);
+    int32_t poseidon_net_world_evaluate_create_player(int32_t session_required_version, int32_t session_actual_version,
+                                                      int32_t session_equal_mod_required, const char* session_mod,
+                                                      const char* session_version_tag, const char* server_password,
+                                                      int32_t req_required_version, int32_t req_actual_version,
+                                                      const char* req_mod, const char* req_version_tag,
+                                                      const char* req_password, size_t req_password_cap);
+    bool poseidon_net_world_is_session_full(int32_t max_players, uint32_t user_count);
+    size_t poseidon_net_world_build_session_name_fallback(const char* session_name_init, const char* hostname,
+                                                          char* out, size_t outsz);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

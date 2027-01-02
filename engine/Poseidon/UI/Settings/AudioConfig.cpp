@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -29,6 +32,9 @@ void AudioConfig::LoadDefaults()
 
 bool AudioConfig::Normalize(const Environment& env)
 {
+#if POSEIDON_USE_RUST
+    bool changed = prs_ui_normalize_audio_volumes(&musicVolume, &effectsVolume, &speechVolume);
+#else
     bool changed = false;
 
     auto clampField = [&](int& v)
@@ -43,6 +49,7 @@ bool AudioConfig::Normalize(const Environment& env)
     clampField(musicVolume);
     clampField(effectsVolume);
     clampField(speechVolume);
+#endif
 
     // Device fields: empty string is always valid (system default).
     // A non-empty value must appear in the live device list.
