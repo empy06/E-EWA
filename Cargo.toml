@@ -10,6 +10,7 @@ members = [
     "engine/PoseidonRs/Net",
     "engine/PoseidonRs/Render",
     "engine/PoseidonRs/Script",
+    "engine/PoseidonRs/World",
     "engine/Trident",
     "mserver/Archive",
     "mserver/Client",
