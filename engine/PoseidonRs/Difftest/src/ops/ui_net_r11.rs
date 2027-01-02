@@ -146,7 +146,8 @@ fn seeds() -> anyhow::Result<Vec<Vec<u8>>> {
     let ack_err = build_ack_player_packet(CONNECT_RESULT_ERROR, 99);
     let term_kicked = build_terminate_session_packet(NTR_KICKED);
     let term_banned = build_terminate_session_packet(NTR_BANNED);
-    let ctrl_cases: &[(u32, &[u8], i32, i32, bool, i32)] = &[
+    type CtrlCase<'a> = (u32, &'a [u8], i32, i32, bool, i32);
+    let ctrl_cases: &[CtrlCase<'_>] = &[
         (MAGIC_ACK_PLAYER, &ack_ok[..11], CONNECT_RESULT_NONE, -1, false, NTR_OTHER as i32),
         (MAGIC_ACK_PLAYER, &ack_ok, CONNECT_RESULT_NONE, -1, false, NTR_OTHER as i32),
         (MAGIC_ACK_PLAYER, &ack_err, CONNECT_RESULT_OK, 42, false, NTR_OTHER as i32),
@@ -217,12 +218,7 @@ fn run_client_control_message(cur: &mut Cursor<'_>, out: &mut Dump) {
     };
     let mut term = term_u8 != 0;
     let handled = try_handle_net_transport_client_control_message(
-        magic,
-        payload,
-        &mut ack,
-        &mut pno,
-        &mut term,
-        &mut why,
+        magic, payload, &mut ack, &mut pno, &mut term, &mut why,
     );
     out.int("handled", i64::from(handled));
     out.int("ack_player", ack as i64);

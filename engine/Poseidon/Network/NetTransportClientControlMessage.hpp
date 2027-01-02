@@ -15,9 +15,9 @@ inline bool TryHandleNetTransportClientControlMessage(unsigned32 magic, const vo
 {
 #if POSEIDON_USE_RUST
     int32_t why = static_cast<int32_t>(whySessionTerminated);
-    const bool handled = prs_net_try_handle_client_control_message(
-        static_cast<uint32_t>(magic), static_cast<const uint8_t*>(data), length, &ackPlayer, &playerNo,
-        &sessionTerminated, &why);
+    const bool handled =
+        prs_net_try_handle_client_control_message(static_cast<uint32_t>(magic), static_cast<const uint8_t*>(data),
+                                                  length, &ackPlayer, &playerNo, &sessionTerminated, &why);
     whySessionTerminated = static_cast<NetTerminationReason>(why);
     return handled;
 #else

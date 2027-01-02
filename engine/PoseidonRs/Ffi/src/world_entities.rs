@@ -263,11 +263,7 @@ pub extern "C" fn prs_tank_steer_ahead(
 }
 
 #[no_mangle]
-pub extern "C" fn prs_tank_precision(
-    base_val: f32,
-    can_float: bool,
-    water_contact: bool,
-) -> f32 {
+pub extern "C" fn prs_tank_precision(base_val: f32, can_float: bool, water_contact: bool) -> f32 {
     entities::tank_precision(base_val, can_float, water_contact)
 }
 
@@ -285,7 +281,8 @@ pub unsafe extern "C" fn prs_tank_exhaust_params(
     if out.is_null() {
         return;
     }
-    let res = entities::tank_exhaust_params(thrust, thrust_wanted, dammage, gear_sound, exhaust_size);
+    let res =
+        entities::tank_exhaust_params(thrust, thrust_wanted, dammage, gear_sound, exhaust_size);
     // SAFETY: caller promises `out` is valid and writable.
     unsafe { out.write(res) };
 }
@@ -298,10 +295,7 @@ pub extern "C" fn prs_track_step_sim_precision(track_time_to_live: f32) -> f32 {
 /// # Safety
 /// `verts` must point to 4 writable `i32` elements.
 #[no_mangle]
-pub unsafe extern "C" fn prs_track_step_flip_quad_winding(
-    normal_y: f32,
-    verts: *mut i32,
-) -> bool {
+pub unsafe extern "C" fn prs_track_step_flip_quad_winding(normal_y: f32, verts: *mut i32) -> bool {
     if verts.is_null() {
         return false;
     }

@@ -6,6 +6,7 @@ use crate::dump::Dump;
 
 mod addon_fs;
 mod ai_game_r10;
+mod ai_game_r11;
 mod ai_game_r6;
 mod ai_game_r7;
 mod ai_game_r8;
@@ -45,6 +46,7 @@ mod stringtable;
 mod terrain_occlusion;
 mod ui_leaf;
 mod ui_net_r10;
+mod ui_net_r11;
 mod ui_net_r5;
 mod ui_net_r6;
 mod ui_net_r7;
@@ -54,6 +56,7 @@ mod voice_net;
 mod wave;
 mod weapons_leaf;
 mod world_r10;
+mod world_r11;
 mod world_r5;
 mod world_r6;
 mod world_r7;
@@ -151,6 +154,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         ai_game_r8::OPS,
         ai_game_r9::OPS,
         ai_game_r10::OPS,
+        ai_game_r11::OPS,
         game_leaf::OPS,
         game_r5::OPS,
         ui_leaf::OPS,
@@ -160,6 +164,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         ui_net_r8::OPS,
         ui_net_r9::OPS,
         ui_net_r10::OPS,
+        ui_net_r11::OPS,
         voice_net::OPS,
         net_world_leaf::OPS,
         world_r5::OPS,
@@ -168,6 +173,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         world_r8::OPS,
         world_r9::OPS,
         world_r10::OPS,
+        world_r11::OPS,
     ]
     .into_iter()
     .flatten()

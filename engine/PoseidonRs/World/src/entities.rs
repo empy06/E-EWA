@@ -385,11 +385,7 @@ pub fn tank_exhaust_params(
     exhaust_size: f32,
 ) -> TankExhaustParams {
     let mut more_thrust = thrust_wanted - thrust;
-    if more_thrust < 0.0_f32 {
-        more_thrust = 0.0_f32;
-    } else if more_thrust > 0.2_f32 {
-        more_thrust = 0.2_f32;
-    }
+    more_thrust = more_thrust.clamp(0.0_f32, 0.2_f32);
     let mut intensity =
         (f64::from(thrust) * 0.3_f64 + f64::from(more_thrust * 3.0_f32) + 0.1_f64) as f32;
     if gear_sound {
@@ -624,8 +620,9 @@ mod tests {
 
         let p = tank_exhaust_params(0.5, 0.9, 0.25, false, 0.6);
         let more_thrust = 0.2_f32;
-        let intensity = (((f64::from(0.5_f32) * 0.3_f64 + f64::from(more_thrust * 3.0_f32) + 0.1_f64)
-            as f32) as f64
+        let intensity = (((f64::from(0.5_f32) * 0.3_f64
+            + f64::from(more_thrust * 3.0_f32)
+            + 0.1_f64) as f32) as f64
             + f64::from(0.25_f32) * 0.2_f64) as f32
             * 1.25_f32;
         assert_eq!(p.alpha.to_bits(), ((f64::from(intensity) * 0.3_f64) as f32).to_bits());

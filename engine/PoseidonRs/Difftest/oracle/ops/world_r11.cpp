@@ -85,8 +85,7 @@ ORACLE_OP(world_r11)
         {
             float baseVal = 0.0f;
             uint8_t canFloat = 0, waterContact = 0, landContact = 0;
-            if (!cur.ReadF32(baseVal) || !cur.ReadU8(canFloat) || !cur.ReadU8(waterContact) ||
-                !cur.ReadU8(landContact))
+            if (!cur.ReadF32(baseVal) || !cur.ReadU8(canFloat) || !cur.ReadU8(waterContact) || !cur.ReadU8(landContact))
             {
                 return;
             }
@@ -118,8 +117,8 @@ ORACLE_OP(world_r11)
         {
             float thrust = 0.0f, thrustWanted = 0.0f, dammage = 0.0f, exhaustSize = 0.0f;
             uint8_t gearSound = 0;
-            if (!cur.ReadF32(thrust) || !cur.ReadF32(thrustWanted) || !cur.ReadF32(dammage) ||
-                !cur.ReadU8(gearSound) || !cur.ReadF32(exhaustSize))
+            if (!cur.ReadF32(thrust) || !cur.ReadF32(thrustWanted) || !cur.ReadF32(dammage) || !cur.ReadU8(gearSound) ||
+                !cur.ReadF32(exhaustSize))
             {
                 return;
             }
@@ -157,8 +156,7 @@ ORACLE_OP(world_r11)
         {
             float normalY = 0.0f;
             int32_t v0 = 0, v1 = 0, v2 = 0, v3 = 0;
-            if (!cur.ReadF32(normalY) || !cur.ReadI32(v0) || !cur.ReadI32(v1) || !cur.ReadI32(v2) ||
-                !cur.ReadI32(v3))
+            if (!cur.ReadF32(normalY) || !cur.ReadI32(v0) || !cur.ReadI32(v1) || !cur.ReadI32(v2) || !cur.ReadI32(v3))
             {
                 return;
             }

@@ -76,12 +76,7 @@ fn push_steer_ahead(
     out.push(b);
 }
 
-fn push_precision(
-    out: &mut Vec<Vec<u8>>,
-    base_val: f32,
-    can_float: bool,
-    water_contact: bool,
-) {
+fn push_precision(out: &mut Vec<Vec<u8>>, base_val: f32, can_float: bool, water_contact: bool) {
     let mut b = Vec::new();
     push_u8(&mut b, 1);
     push_f32(&mut b, base_val);

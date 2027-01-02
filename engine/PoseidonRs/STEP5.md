@@ -25,8 +25,12 @@ and Network `RateLimit::TokenBucket`/`WireBounds` 9 predicates/`NetTransportSess
 and Round 10 (World `ObjTrash` destroyed-vertex math/`ClipLandKeep` flags/`RoadNet::SelectRoadList` cell clamp/`Target::ExactAimingPosition` extrapolation,
 AI `AILocker` position cells, Game `OperMap::GetCost` & `OperMap::IsIntersection`,
 UI `ControlsConfig` KBM/modifier helpers & `ContextControlsConfig` prefix/version seed policy,
-and Network `NetTransportAddress` URL decode/loopback format/`NetTransportClientSession` age & drop/term state/`NetTransportPlayerQueuePolicy` pending lookup)
-are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 11 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
+and Network `NetTransportAddress` URL decode/loopback format/`NetTransportClientSession` age & drop/term state/`NetTransportPlayerQueuePolicy` pending lookup),
+and Round 11 (World `TankOrCar` steer-ahead/precision/exhaust smoke params, `TrackStep` simulation precision/quad winding flip, `Dammage` geometry/total-damage action,
+AI `AILocker` item cells & `LockPositionMan`/`UnlockPositionMan`, Game `OperMap` field cells & `FindNearestEmpty` `nMax`/house-distance clamp,
+UI `GraphicsApply` tier/vsync mapping & `AutoComplete` ASCII word helpers,
+and Network `HttpTestRewrite` validation & `NetTransportClientControlMessage` dispatch)
+are ported, compared bit-for-bit against C++, and connected under `POSEIDON_USE_RUST`. Next is Round 12 (deeper leaf/stateful slices across World, AI, Game, UI, and World networking).
 
 ## What the ~310,500 lines are
 
@@ -265,3 +269,20 @@ an independent reviewer checks it against C++ and all verification passes.
 | **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
 | **UI & Net** | C++ switch | `engine/Poseidon/UI/Settings/{ControlsConfig,ContextControlsConfig}.cpp`, `engine/Poseidon/Network/{NetTransportAddress.hpp,NetTransportClientSession.cpp,NetTransportPlayerQueuePolicy.hpp}` |
 | **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r10.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r10.cpp` |
+
+## Files of Round 11 (World, AI, Game, UI, World networking)
+
+| Slice | Layer | Path |
+|---|---|---|
+| **World** | Rust | `engine/PoseidonRs/World/src/{entities,weapons}.rs` (`poseidon-world`) |
+| **World** | Interface | `engine/PoseidonRs/Ffi/src/{world_entities,world_weapons}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{WorldEntities,WorldWeapons}.h` |
+| **World** | C++ switch | `engine/Poseidon/World/Entities/Vehicles/{TankOrCar,Tracks}.cpp`, `engine/Poseidon/World/Entities/Weapons/Dammage.cpp` |
+| **World** | Comparison | `engine/PoseidonRs/Difftest/src/ops/world_r11.rs`, `engine/PoseidonRs/Difftest/oracle/ops/world_r11.cpp` |
+| **AI & Game** | Rust | `engine/PoseidonRs/Game/src/{ai,mission}.rs` (`poseidon-game`) |
+| **AI & Game** | Interface | `engine/PoseidonRs/Ffi/src/{game_ai,game_mission}.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/{GameAi,GameMission}.h` |
+| **AI & Game** | C++ switch | `engine/Poseidon/AI/AIUnit.cpp`, `engine/Poseidon/Game/OperMap.cpp` |
+| **AI & Game** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ai_game_r11.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ai_game_r11.cpp` |
+| **UI & Net** | Rust | `engine/PoseidonRs/Ui/src/{lib,config,text}.rs` (`poseidon-ui`), `engine/PoseidonRs/Net/src/world.rs` (`poseidon-net`) |
+| **UI & Net** | Interface | `engine/PoseidonRs/Ffi/src/ui_leaf.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/UiLeaf.h`, `engine/PoseidonRs/Ffi/src/net/world.rs`, `engine/PoseidonRs/Ffi/include/PoseidonRs/NetWorld.h` |
+| **UI & Net** | C++ switch | `engine/Poseidon/UI/Settings/GraphicsApply.cpp`, `engine/Poseidon/UI/Locale/AutoComplete.cpp`, `engine/Poseidon/Network/{HttpTestRewrite.cpp,NetTransportClientControlMessage.hpp}` |
+| **UI & Net** | Comparison | `engine/PoseidonRs/Difftest/src/ops/ui_net_r11.rs`, `engine/PoseidonRs/Difftest/oracle/ops/ui_net_r11.cpp` |

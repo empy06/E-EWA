@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn autocomplete_word_classification_and_start() {
-        for &b in &[b'a', b'z', b'A', b'Z', b'0', b'9', b'_', b'"'] {
+        for &b in b"azAZ09_\"" {
             assert!(autocomplete_is_part_of_word(b), "expected part of word: {b}");
         }
         for &b in &[b' ', b'.', b'-', b'\0', b'(', b'\'', 0x80, 0xFF] {

@@ -203,8 +203,8 @@ void RunClientControlMessage(Cursor& cur, Oracle::Dump& out)
     int playerNo = pno;
     bool sessionTerminated = (termU8 != 0);
     auto whySessionTerminated = static_cast<NetTerminationReason>(whyInt);
-    bool handled = TryHandleNetTransportClientControlMessage(magic, payload.data(), payload.size(), ackPlayer,
-                                                             playerNo, sessionTerminated, whySessionTerminated);
+    bool handled = TryHandleNetTransportClientControlMessage(magic, payload.data(), payload.size(), ackPlayer, playerNo,
+                                                             sessionTerminated, whySessionTerminated);
     out.Int("handled", handled ? 1 : 0);
     out.Int("ack_player", ackPlayer);
     out.Int("player_no", playerNo);
