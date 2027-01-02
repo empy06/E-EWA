@@ -25,6 +25,9 @@ using Poseidon::Foundation::MStorage;
 #include <SDL3/SDL_scancode.h>
 
 #include <Poseidon/Graphics/Rendering/Primitives/Edges.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldTerrain.h>
+#endif
 #pragma optimize("at", on) // optimize for time, assume no aliasing
 
 #define DETAIL_COUNTERS 0
@@ -39,6 +42,25 @@ void OcclusionPoly::Copy(const OcclusionPoly& src)
 // some operations require that inside test is performed, not pre-calculated
 bool OcclusionPoly::Clip(OcclusionPoly& res, Vector3Par normal, Coord d) const
 {
+#if POSEIDON_USE_RUST
+    float srcVerts[MaxPoly * 3];
+    for (int i = 0; i < _n; i++)
+    {
+        srcVerts[i * 3] = _v[i].X();
+        srcVerts[i * 3 + 1] = _v[i].Y();
+        srcVerts[i * 3 + 2] = _v[i].Z();
+    }
+    float dstVerts[MaxPoly * 3];
+    size_t dstN = 0;
+    const bool changed = prs_occ_poly_clip_plane(srcVerts, static_cast<size_t>(_n), normal.X(), normal.Y(), normal.Z(),
+                                                 d, dstVerts, MaxPoly, &dstN);
+    res._n = static_cast<int>(dstN);
+    for (int i = 0; i < res._n; i++)
+    {
+        res._v[i] = Vector3(dstVerts[i * 3], dstVerts[i * 3 + 1], dstVerts[i * 3 + 2]);
+    }
+    return changed;
+#else
     // initialize resulting polygon
     res._n = 0;
     if (_n < 3)
@@ -90,10 +112,27 @@ bool OcclusionPoly::Clip(OcclusionPoly& res, Vector3Par normal, Coord d) const
         res._n = 0; // polygon completely out
     }
     return change;
+#endif
 }
 
 void OcclusionPoly::Clip(float cNear, float cFar, ClipFlags clip)
 {
+#if POSEIDON_USE_RUST
+    float verts[MaxPoly * 3];
+    for (int i = 0; i < _n; i++)
+    {
+        verts[i * 3] = _v[i].X();
+        verts[i * 3 + 1] = _v[i].Y();
+        verts[i * 3 + 2] = _v[i].Z();
+    }
+    size_t n = static_cast<size_t>(_n);
+    prs_occ_poly_clip(verts, &n, MaxPoly, cNear, cFar, static_cast<uint32_t>(clip));
+    _n = static_cast<int>(n);
+    for (int i = 0; i < _n; i++)
+    {
+        _v[i] = Vector3(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]);
+    }
+#else
     // clip to all clip planes
     OcclusionPoly tempResult;
     OcclusionPoly* source = this;
@@ -146,10 +185,25 @@ void OcclusionPoly::Clip(float cNear, float cFar, ClipFlags clip)
     {
         *this = *source;
     }
+#endif
 }
 
 void OcclusionPoly::Perspective()
 {
+#if POSEIDON_USE_RUST
+    float verts[MaxPoly * 3];
+    for (int i = 0; i < _n; i++)
+    {
+        verts[i * 3] = _v[i].X();
+        verts[i * 3 + 1] = _v[i].Y();
+        verts[i * 3 + 2] = _v[i].Z();
+    }
+    prs_occ_poly_perspective(verts, static_cast<size_t>(_n));
+    for (int i = 0; i < _n; i++)
+    {
+        _v[i] = Vector3(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]);
+    }
+#else
     // float nearZ = GScene->GetCamera()->ClipNear();
     for (int i = 0; i < _n; i++)
     {
@@ -159,6 +213,7 @@ void OcclusionPoly::Perspective()
         d[1] *= invZ;
         // d[2]=invZ;
     }
+#endif
 }
 
 Occlusion::Occlusion(int w, int h)
@@ -182,11 +237,31 @@ inline Vector3 MinMaxCorner(const Vector3* minMax, int x, int y, int z)
 
 void OcclusionPoly::Transform(const Matrix4& trans)
 {
+#if POSEIDON_USE_RUST
+    float verts[MaxPoly * 3];
+    for (int i = 0; i < _n; i++)
+    {
+        verts[i * 3] = _v[i].X();
+        verts[i * 3 + 1] = _v[i].Y();
+        verts[i * 3 + 2] = _v[i].Z();
+    }
+    const float m[12] = {
+        trans.Get(0, 0), trans.Get(0, 1), trans.Get(0, 2), trans.GetPos(0),
+        trans.Get(1, 0), trans.Get(1, 1), trans.Get(1, 2), trans.GetPos(1),
+        trans.Get(2, 0), trans.Get(2, 1), trans.Get(2, 2), trans.GetPos(2),
+    };
+    prs_occ_poly_transform(verts, static_cast<size_t>(_n), m);
+    for (int i = 0; i < _n; i++)
+    {
+        _v[i] = Vector3(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]);
+    }
+#else
     // transform all vertices
     for (int i = 0; i < _n; i++)
     {
         _v[i] = trans.FastTransform(_v[i]);
     }
+#endif
 }
 
 const float ro = 0.79370052598f; // 2 ^ (-1/3) = 4^(1/3)/2 = 0.5^(1/3)
@@ -246,6 +321,18 @@ static void SumXYVolume(float& sumVolume, Vector3& sumCov, const Vector3* a, con
 
 void OcclusionPoly::SumXYVolume(float& volume, Vector3& cov) const
 {
+#if POSEIDON_USE_RUST
+    float verts[MaxPoly * 3];
+    for (int i = 0; i < _n; i++)
+    {
+        verts[i * 3] = _v[i].X();
+        verts[i * 3 + 1] = _v[i].Y();
+        verts[i * 3 + 2] = _v[i].Z();
+    }
+    float c[3] = {cov.X(), cov.Y(), cov.Z()};
+    prs_occ_poly_sum_xy_volume(verts, static_cast<size_t>(_n), &volume, c);
+    cov = Vector3(c[0], c[1], c[2]);
+#else
     // sum volume and center of volume*volume
     // calculate space between poly and plane (xy)
     Vector3Val ip = _v[0];
@@ -255,10 +342,23 @@ void OcclusionPoly::SumXYVolume(float& volume, Vector3& cov) const
         Vector3Val rp = _v[i];
         ::SumXYVolume(volume, cov, &ip, &lp, &rp);
     }
+#endif
 }
 
 void OcclusionPoly::SumCrossProducts(Vector3& sum) const
 {
+#if POSEIDON_USE_RUST
+    float verts[MaxPoly * 3];
+    for (int i = 0; i < _n; i++)
+    {
+        verts[i * 3] = _v[i].X();
+        verts[i * 3 + 1] = _v[i].Y();
+        verts[i * 3 + 2] = _v[i].Z();
+    }
+    float s[3] = {sum.X(), sum.Y(), sum.Z()};
+    prs_occ_poly_sum_cross_products(verts, static_cast<size_t>(_n), s);
+    sum = Vector3(s[0], s[1], s[2]);
+#else
     // note: area is half of sum of crossproducts
     Vector3Val ip = _v[0];
     for (int i = 2; i < _n; i++)
@@ -268,15 +368,31 @@ void OcclusionPoly::SumCrossProducts(Vector3& sum) const
         Vector3Val lmi = (lp - ip);
         sum += lmi.CrossProduct(rp - ip);
     }
+#endif
 }
 
 void OcclusionPoly::SumPositions(Vector3& sum, int& count) const
 {
+#if POSEIDON_USE_RUST
+    float verts[MaxPoly * 3];
+    for (int i = 0; i < _n; i++)
+    {
+        verts[i * 3] = _v[i].X();
+        verts[i * 3 + 1] = _v[i].Y();
+        verts[i * 3 + 2] = _v[i].Z();
+    }
+    float s[3] = {sum.X(), sum.Y(), sum.Z()};
+    int32_t c = static_cast<int32_t>(count);
+    prs_occ_poly_sum_positions(verts, static_cast<size_t>(_n), s, &c);
+    sum = Vector3(s[0], s[1], s[2]);
+    count = static_cast<int>(c);
+#else
     for (int i = 0; i < _n; i++)
     {
         sum += _v[i];
         count++;
     }
+#endif
 }
 
 // project, clip and test bbox
@@ -507,6 +623,14 @@ void Occlusion::RenderSpan(OccZType* tgt, int yBeg, int height, OccZType z)
 #pragma warning(disable : 4799)
 void Occlusion::RenderSpan(OccZType* tgt, int yBeg, int height, OccZType z)
 {
+#if POSEIDON_USE_RUST
+    if (height <= 0 || yBeg < 0 || yBeg >= _h)
+    {
+        return;
+    }
+    prs_occ_render_span(reinterpret_cast<int8_t*>(tgt), static_cast<size_t>(_h), static_cast<size_t>(yBeg),
+                        static_cast<size_t>(height), static_cast<int8_t>(z));
+#else
     // perform horizontal fill
     // note: this could be well acomplished with SIMD2 intructions
     tgt += yBeg;
@@ -531,6 +655,7 @@ void Occlusion::RenderSpan(OccZType* tgt, int yBeg, int height, OccZType z)
             (*tgt) = z;
         tgt++;
     }
+#endif
 }
 #pragma warning(pop)
 
@@ -538,6 +663,14 @@ void Occlusion::RenderSpan(OccZType* tgt, int yBeg, int height, OccZType z)
 
 bool Occlusion::TestRect(const OccZType* col, int w, int h, OccZType maxz) const
 {
+#if POSEIDON_USE_RUST
+    if (w <= 0 || h <= 0)
+    {
+        return false;
+    }
+    return prs_occ_test_rect(reinterpret_cast<const int8_t*>(col), static_cast<size_t>(_h), static_cast<size_t>(w),
+                             static_cast<size_t>(h), static_cast<int8_t>(maxz));
+#else
     int skipCol = _h - h;
     // note: w and h is guaranteed to be >0
     {
@@ -558,6 +691,7 @@ bool Occlusion::TestRect(const OccZType* col, int w, int h, OccZType maxz) const
         } while (--w >= 0);
     }
     return false;
+#endif
 }
 
 static DebugPixel ColorOccluded = DebugMemWindow::DColor(Color(0, 0, 1));
@@ -568,6 +702,39 @@ bool Occlusion::TestProjectedBBox(const Vector3& min, const Vector3& max) const
 #if DETAIL_COUNTERS
 #endif
 
+#if POSEIDON_USE_RUST
+    bool ret = prs_occ_test_projected_bbox(reinterpret_cast<const int8_t*>(static_cast<const OccZType*>(_data)),
+                                           static_cast<size_t>(_w), static_cast<size_t>(_h), _w2, _h2, min.X(), min.Y(),
+                                           min.Z(), max.X(), max.Y(), max.Z());
+#if _ENABLE_CHEATS
+    if (_debugWin)
+    {
+        float minFX = min.X() * _w2 + _w2;
+        float maxFX = max.X() * _w2 + _w2;
+        float minFY = min.Y() * _h2 + _h2;
+        float maxFY = max.Y() * _h2 + _h2;
+        float wf = (float)_w;
+        float hf = (float)_h;
+        saturate(minFX, 0, wf);
+        saturate(maxFX, 0, wf);
+        saturate(minFY, 0, hf);
+        saturate(maxFY, 0, hf);
+        int minx = toIntFloor(minFX);
+        int miny = toIntFloor(minFY);
+        int maxx = toIntCeil(maxFX);
+        int maxy = toIntCeil(maxFY);
+        if (maxy - miny > 0 && maxx - minx > 0)
+        {
+            DebugPixel color = ret ? ColorNotOccluded : ColorOccluded;
+            _debugWin->Line(minx, miny, maxx, miny, color);
+            _debugWin->Line(maxx, miny, maxx, maxy, color);
+            _debugWin->Line(maxx, maxy, minx, maxy, color);
+            _debugWin->Line(minx, maxy, minx, miny, color);
+        }
+    }
+#endif
+    return ret;
+#else
     float minFX = min.X() * _w2 + _w2;
     float maxFX = max.X() * _w2 + _w2;
     float minFY = min.Y() * _h2 + _h2;
@@ -611,10 +778,28 @@ bool Occlusion::TestProjectedBBox(const Vector3& min, const Vector3& max) const
     }
 #endif
     return ret;
+#endif
 }
 
 void Occlusion::RenderProjectedPoly(const OcclusionPoly& poly)
 {
+#if POSEIDON_USE_RUST
+    const int n = poly.N();
+    if (n < 3)
+    {
+        return;
+    }
+    float verts[MaxPoly * 3];
+    for (int i = 0; i < n; i++)
+    {
+        const Vector3 v = poly[i];
+        verts[i * 3] = v.X();
+        verts[i * 3 + 1] = v.Y();
+        verts[i * 3 + 2] = v.Z();
+    }
+    prs_occ_render_projected_poly(reinterpret_cast<int8_t*>(static_cast<OccZType*>(_data)), static_cast<size_t>(_w),
+                                  static_cast<size_t>(_h), _w2, _h2, verts, static_cast<size_t>(n));
+#else
     int n = poly.N();
     if (n < 3)
     {
@@ -817,6 +1002,7 @@ void Occlusion::RenderProjectedPoly(const OcclusionPoly& poly)
             recalcB = true;
         }
     }
+#endif
 }
 
 void Occlusion::RenderPoly(const OcclusionPoly& poly, ClipFlags clip)
@@ -844,6 +1030,24 @@ void Occlusion::RenderPoly(const OcclusionPoly& poly, ClipFlags clip)
 
 bool Occlusion::TestPoint(Vector3Par pos) const
 {
+#if POSEIDON_USE_RUST
+    const bool ret = prs_occ_test_point(reinterpret_cast<const int8_t*>(static_cast<const OccZType*>(_data)),
+                                        static_cast<size_t>(_w), static_cast<size_t>(_h), _w2, _h2, pos.X(), pos.Y(),
+                                        pos.Z());
+#if _ENABLE_CHEATS
+    if (_debugWin && pos.Z() > 0 && fabs(pos.X()) <= pos.Z() && fabs(pos.Y()) <= pos.Z())
+    {
+        float invZ = 1 / pos.Z();
+        int x = toInt(pos.X() * invZ * _w2 + _w2);
+        int y = toInt(pos.Y() * invZ * _h2 + _h2);
+        if (x >= 0 && x < _w && y >= 0 && y < _h)
+        {
+            _debugWin->Plot(x, y, _debugWin->DColor(Color(1, 0, 1)));
+        }
+    }
+#endif
+    return ret;
+#else
     // point coordinates in clipping space
     // unable to check if point is outside clipping region
     if (pos.Z() <= 0)
@@ -885,6 +1089,7 @@ bool Occlusion::TestPoint(Vector3Par pos) const
     OccZType z = Get(x, y);
     // if point is nearer, is has bigger z
     return nearestZ >= z;
+#endif
 }
 
 bool Occlusion::TestPointWSpace(Vector3Par pos) const
@@ -929,6 +1134,31 @@ float Occlusion::TestSphereWSpace(Vector3Par pos, float radius) const
 
 float Occlusion::SampleCoverage(int x, int y, int sizeX, int sizeY, OccZType nearestZ) const
 {
+#if POSEIDON_USE_RUST
+#if _ENABLE_CHEATS
+    if (_debugWin)
+    {
+        int xMin = x - sizeX;
+        int xMax = x + sizeX;
+        int yMin = y - sizeY;
+        int yMax = y + sizeY;
+        saturateMax(xMin, 0);
+        saturateMin(xMax, _w - 1);
+        saturateMax(yMin, 0);
+        saturateMin(yMax, _h - 1);
+        for (int xx = xMin; xx <= xMax; xx++)
+        {
+            for (int yy = yMin; yy <= yMax; yy++)
+            {
+                _debugWin->Plot(xx, yy, _debugWin->DColor(Color(0.5, 0, 0.5)));
+            }
+        }
+    }
+#endif
+    return prs_occ_sample_coverage(reinterpret_cast<const int8_t*>(static_cast<const OccZType*>(_data)),
+                                   static_cast<size_t>(_w), static_cast<size_t>(_h), x, y, sizeX, sizeY,
+                                   static_cast<int8_t>(nearestZ));
+#else
     int visible = 0, total = 0;
     int xMin = x - sizeX;
     int xMax = x + sizeX;
@@ -963,6 +1193,7 @@ float Occlusion::SampleCoverage(int x, int y, int sizeX, int sizeY, OccZType nea
         return 0;
     }
     return visible * 1.0f / total;
+#endif
 }
 
 struct Edge
@@ -1154,5 +1385,9 @@ void Occlusion::Clear()
             }
     }
 #endif
+#if POSEIDON_USE_RUST
+    prs_occ_clear(reinterpret_cast<int8_t*>(static_cast<OccZType*>(_data)), static_cast<size_t>(_w * _h));
+#else
     memset(_data, OccZTypeFarFillByte, sizeof(OccZType) * _w * _h);
+#endif
 }

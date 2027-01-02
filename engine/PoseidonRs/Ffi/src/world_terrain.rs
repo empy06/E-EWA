@@ -1,0 +1,403 @@
+//! C interface to `poseidon_world::terrain` (`OcclusionPoly` and `Occlusion` buffer math).
+
+use poseidon_world::terrain::{self, OcclusionPoly, MAX_POLY};
+
+/// Build an [`OcclusionPoly`] from flat `(x, y, z)` vertex array.
+///
+/// # Safety
+/// If `n > 0`, `verts` must point to at least `n * 3` readable `f32` elements.
+unsafe fn poly_from_raw(verts: *const f32, n: usize) -> OcclusionPoly {
+    if n == 0 || verts.is_null() {
+        return OcclusionPoly::new();
+    }
+    let count = n.min(MAX_POLY);
+    // SAFETY: promised by the caller.
+    let raw = unsafe { std::slice::from_raw_parts(verts, count * 3) };
+    let mut poly = OcclusionPoly::new();
+    for chunk in raw.chunks_exact(3) {
+        poly.add([chunk[0], chunk[1], chunk[2]]);
+    }
+    poly
+}
+
+/// Write an [`OcclusionPoly`] into flat `(x, y, z)` vertex array and return vertex count.
+///
+/// # Safety
+/// `out_verts` must be writable for `cap * 3` `f32` elements (unless `cap == 0`).
+unsafe fn poly_to_raw(poly: &OcclusionPoly, out_verts: *mut f32, cap: usize) -> usize {
+    let count = poly.len().min(cap);
+    if count == 0 || out_verts.is_null() {
+        return count;
+    }
+    // SAFETY: promised by the caller.
+    let dst = unsafe { std::slice::from_raw_parts_mut(out_verts, count * 3) };
+    for (i, v) in poly.vertices().iter().take(count).enumerate() {
+        dst[i * 3] = v[0];
+        dst[i * 3 + 1] = v[1];
+        dst[i * 3 + 2] = v[2];
+    }
+    count
+}
+
+/// Clip polygon against a single plane `normal . p + d >= 0`.
+///
+/// # Safety
+/// `src_verts` must hold `src_n * 3` readable floats; `dst_verts` must hold `dst_cap * 3` writable
+/// floats; `dst_n` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_poly_clip_plane(
+    src_verts: *const f32,
+    src_n: usize,
+    nx: f32,
+    ny: f32,
+    nz: f32,
+    d: f32,
+    dst_verts: *mut f32,
+    dst_cap: usize,
+    dst_n: *mut usize,
+) -> bool {
+    // SAFETY: promised by the caller.
+    let src = unsafe { poly_from_raw(src_verts, src_n) };
+    let mut dst = OcclusionPoly::new();
+    let changed = src.clip_plane(&mut dst, [nx, ny, nz], d);
+    // SAFETY: promised by the caller.
+    let written = unsafe { poly_to_raw(&dst, dst_verts, dst_cap) };
+    if !dst_n.is_null() {
+        // SAFETY: promised by the caller.
+        unsafe { *dst_n = written };
+    }
+    changed
+}
+
+/// Clip polygon in-place against the 6 frustum planes selected by `clip_flags`.
+///
+/// # Safety
+/// `verts` must be readable and writable for `cap * 3` floats; `n` must be readable/writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_poly_clip(
+    verts: *mut f32,
+    n: *mut usize,
+    cap: usize,
+    c_near: f32,
+    c_far: f32,
+    clip_flags: u32,
+) {
+    if n.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let cur_n = unsafe { *n };
+    // SAFETY: promised by the caller.
+    let mut poly = unsafe { poly_from_raw(verts, cur_n) };
+    poly.clip(c_near, c_far, clip_flags);
+    // SAFETY: promised by the caller.
+    let written = unsafe { poly_to_raw(&poly, verts, cap) };
+    // SAFETY: promised by the caller.
+    unsafe { *n = written };
+}
+
+/// Perspective-divide `(x, y)` by `z` for `n` vertices.
+///
+/// # Safety
+/// `verts` must be readable and writable for `n * 3` floats.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_poly_perspective(verts: *mut f32, n: usize) {
+    if n == 0 || verts.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let mut poly = unsafe { poly_from_raw(verts, n) };
+    poly.perspective();
+    // SAFETY: promised by the caller.
+    unsafe { poly_to_raw(&poly, verts, n) };
+}
+
+/// Transform `n` vertices by row-major 3x4 affine matrix `m` (`12` floats).
+///
+/// # Safety
+/// `verts` must be readable/writable for `n * 3` floats; `m` must hold 12 readable floats.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_poly_transform(verts: *mut f32, n: usize, m: *const f32) {
+    if n == 0 || verts.is_null() || m.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let mat: [f32; 12] = unsafe { std::slice::from_raw_parts(m, 12).try_into().unwrap() };
+    // SAFETY: promised by the caller.
+    let mut poly = unsafe { poly_from_raw(verts, n) };
+    poly.transform(&mat);
+    // SAFETY: promised by the caller.
+    unsafe { poly_to_raw(&poly, verts, n) };
+}
+
+/// Accumulate XY-plane volume and center-of-volume for polygon fan.
+///
+/// # Safety
+/// `verts` must hold `n * 3` readable floats; `volume` and `cov` (3 floats) must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_poly_sum_xy_volume(
+    verts: *const f32,
+    n: usize,
+    volume: *mut f32,
+    cov: *mut f32,
+) {
+    if volume.is_null() || cov.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let poly = unsafe { poly_from_raw(verts, n) };
+    // SAFETY: promised by the caller.
+    let mut vol = unsafe { *volume };
+    // SAFETY: promised by the caller.
+    let cov_slice = unsafe { std::slice::from_raw_parts_mut(cov, 3) };
+    let mut c = [cov_slice[0], cov_slice[1], cov_slice[2]];
+    poly.sum_xy_volume(&mut vol, &mut c);
+    // SAFETY: promised by the caller.
+    unsafe { *volume = vol };
+    cov_slice.copy_from_slice(&c);
+}
+
+/// Accumulate cross products of polygon fan edges relative to vertex 0.
+///
+/// # Safety
+/// `verts` must hold `n * 3` readable floats; `sum` must hold 3 readable/writable floats.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_poly_sum_cross_products(
+    verts: *const f32,
+    n: usize,
+    sum: *mut f32,
+) {
+    if sum.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let poly = unsafe { poly_from_raw(verts, n) };
+    // SAFETY: promised by the caller.
+    let sum_slice = unsafe { std::slice::from_raw_parts_mut(sum, 3) };
+    let mut s = [sum_slice[0], sum_slice[1], sum_slice[2]];
+    poly.sum_cross_products(&mut s);
+    sum_slice.copy_from_slice(&s);
+}
+
+/// Accumulate vertex positions and count.
+///
+/// # Safety
+/// `verts` must hold `n * 3` readable floats; `sum` (3 floats) and `count` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_poly_sum_positions(
+    verts: *const f32,
+    n: usize,
+    sum: *mut f32,
+    count: *mut i32,
+) {
+    if sum.is_null() || count.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let poly = unsafe { poly_from_raw(verts, n) };
+    // SAFETY: promised by the caller.
+    let sum_slice = unsafe { std::slice::from_raw_parts_mut(sum, 3) };
+    let mut s = [sum_slice[0], sum_slice[1], sum_slice[2]];
+    // SAFETY: promised by the caller.
+    let mut c = unsafe { *count };
+    poly.sum_positions(&mut s, &mut c);
+    sum_slice.copy_from_slice(&s);
+    // SAFETY: promised by the caller.
+    unsafe { *count = c };
+}
+
+/// Fill occlusion buffer with `OCC_Z_FAR_FILL_BYTE` (`0x80`).
+///
+/// # Safety
+/// `data` must be writable for `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_clear(data: *mut i8, len: usize) {
+    if len == 0 || data.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let buf = unsafe { std::slice::from_raw_parts_mut(data, len) };
+    terrain::occ_clear(buf);
+}
+
+/// Render a span `[y_beg, y_beg + height)` inside a column slice of length `buf_len`.
+///
+/// # Safety
+/// `col` must be readable and writable for `buf_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_render_span(
+    col: *mut i8,
+    buf_len: usize,
+    y_beg: usize,
+    height: usize,
+    z: i8,
+) {
+    if buf_len == 0 || col.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let slice = unsafe { std::slice::from_raw_parts_mut(col, buf_len) };
+    terrain::occ_render_span(slice, y_beg, height, z);
+}
+
+/// Rasterize a projected polygon into a column-major occlusion buffer.
+///
+/// # Safety
+/// `data` must be writable for `w * h` bytes; `verts` must hold `n * 3` readable floats.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_render_projected_poly(
+    data: *mut i8,
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+    verts: *const f32,
+    n: usize,
+) {
+    let len = w.saturating_mul(h);
+    if len == 0 || data.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let buf = unsafe { std::slice::from_raw_parts_mut(data, len) };
+    // SAFETY: promised by the caller.
+    let poly = unsafe { poly_from_raw(verts, n) };
+    terrain::occ_render_projected_poly(buf, w, h, w2, h2, &poly);
+}
+
+/// Rasterize a single projected triangle into a column-major occlusion buffer.
+///
+/// # Safety
+/// `data` must be writable for `w * h` bytes; `vip`, `vlp`, `vrp` must each hold 3 floats.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_render_tri(
+    data: *mut i8,
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+    vip: *const f32,
+    vlp: *const f32,
+    vrp: *const f32,
+) {
+    let len = w.saturating_mul(h);
+    if len == 0 || data.is_null() || vip.is_null() || vlp.is_null() || vrp.is_null() {
+        return;
+    }
+    // SAFETY: promised by the caller.
+    let buf = unsafe { std::slice::from_raw_parts_mut(data, len) };
+    // SAFETY: promised by the caller.
+    let a: [f32; 3] = unsafe { std::slice::from_raw_parts(vip, 3).try_into().unwrap() };
+    // SAFETY: promised by the caller.
+    let b: [f32; 3] = unsafe { std::slice::from_raw_parts(vlp, 3).try_into().unwrap() };
+    // SAFETY: promised by the caller.
+    let c: [f32; 3] = unsafe { std::slice::from_raw_parts(vrp, 3).try_into().unwrap() };
+    terrain::occ_render_tri(buf, w, h, w2, h2, a, b, c);
+}
+
+/// Test a `rect_w x rect_h` rectangle starting at `col` with column stride `buf_h`.
+///
+/// # Safety
+/// `col` must point to enough readable bytes for the requested rectangle.
+#[no_mangle]
+pub unsafe extern "C" fn prs_occ_test_rect(
+    col: *const i8,
+    buf_h: usize,
+    rect_w: usize,
+    rect_h: usize,
+    max_z: i8,
+) -> bool {
+    if col.is_null() || rect_w == 0 || rect_h == 0 || buf_h == 0 {
+        return false;
+    }
+    let span = (rect_w - 1).saturating_mul(buf_h).saturating_add(rect_h);
+    // SAFETY: promised by the caller.
+    let slice = unsafe { std::slice::from_raw_parts(col, span) };
+    terrain::occ_test_rect(slice, buf_h, 0, rect_w, rect_h, max_z)
+}
+
+/// Test a projected screen-space bounding box against the occlusion buffer.
+///
+/// # Safety
+/// `data` must hold `w * h` readable bytes.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn prs_occ_test_projected_bbox(
+    data: *const i8,
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+    min_x: f32,
+    min_y: f32,
+    min_z: f32,
+    max_x: f32,
+    max_y: f32,
+    max_z: f32,
+) -> bool {
+    let len = w.saturating_mul(h);
+    if len == 0 || data.is_null() {
+        return false;
+    }
+    // SAFETY: promised by the caller.
+    let buf = unsafe { std::slice::from_raw_parts(data, len) };
+    terrain::occ_test_projected_bbox(
+        buf,
+        w,
+        h,
+        w2,
+        h2,
+        [min_x, min_y, min_z],
+        [max_x, max_y, max_z],
+    )
+}
+
+/// Test a clip-space point against the occlusion buffer.
+///
+/// # Safety
+/// `data` must hold `w * h` readable bytes.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn prs_occ_test_point(
+    data: *const i8,
+    w: usize,
+    h: usize,
+    w2: f32,
+    h2: f32,
+    px: f32,
+    py: f32,
+    pz: f32,
+) -> bool {
+    let len = w.saturating_mul(h);
+    if len == 0 || data.is_null() {
+        return false;
+    }
+    // SAFETY: promised by the caller.
+    let buf = unsafe { std::slice::from_raw_parts(data, len) };
+    terrain::occ_test_point(buf, w, h, w2, h2, [px, py, pz])
+}
+
+/// Sample visibility fraction over `[x - size_x, x + size_x] x [y - size_y, y + size_y]`.
+///
+/// # Safety
+/// `data` must hold `w * h` readable bytes.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn prs_occ_sample_coverage(
+    data: *const i8,
+    w: usize,
+    h: usize,
+    x: i32,
+    y: i32,
+    size_x: i32,
+    size_y: i32,
+    nearest_z: i8,
+) -> f32 {
+    let len = w.saturating_mul(h);
+    if len == 0 || data.is_null() {
+        return 0.0;
+    }
+    // SAFETY: promised by the caller.
+    let buf = unsafe { std::slice::from_raw_parts(data, len) };
+    terrain::occ_sample_coverage(buf, w, h, x, y, size_x, size_y, nearest_z)
+}

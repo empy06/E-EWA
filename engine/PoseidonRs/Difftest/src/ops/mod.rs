@@ -29,6 +29,7 @@ mod script;
 mod script_gen;
 mod service;
 mod stringtable;
+mod terrain_occlusion;
 mod voice_net;
 mod wave;
 mod wrp;
@@ -100,6 +101,7 @@ const FORMATS: &[Op] = &[
     script::SAVE,
     script::LOAD,
     random::RANDOM,
+    terrain_occlusion::TERRAIN_OCCLUSION,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Op> {
