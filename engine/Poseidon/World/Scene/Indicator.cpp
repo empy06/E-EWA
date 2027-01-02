@@ -6,6 +6,9 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldScene.h>
+#endif
 
 namespace Poseidon
 {
@@ -33,9 +36,13 @@ void Indicator::Init(LODShape* shape, const ParamEntry& par)
 
 void Indicator::SetValue(LODShape* shape, int level, float value, Matrix4Par anim) const
 {
+#if POSEIDON_USE_RUST
+    float angle = prs_indicator_angle(value, _minValue, _invValuesRange, _fullAngle);
+#else
     float coef = (value - _minValue) * _invValuesRange;
     saturate(coef, 0, 1);
     float angle = coef * _fullAngle;
+#endif
 
     if (_selection[level] < 0)
     {
@@ -50,17 +57,25 @@ void Indicator::SetValue(LODShape* shape, int level, float value, Matrix4Par ani
 
 void Indicator::SetValue(LODShape* shape, int level, float value) const
 {
+#if POSEIDON_USE_RUST
+    float angle = prs_indicator_angle(value, _minValue, _invValuesRange, _fullAngle);
+#else
     float coef = (value - _minValue) * _invValuesRange;
     saturate(coef, 0, 1);
     float angle = coef * _fullAngle;
+#endif
     base::Rotate(shape, angle, level);
 }
 
 void Indicator::GetRotationForValue(Matrix4& mat, int level, float value) const
 {
+#if POSEIDON_USE_RUST
+    float angle = prs_indicator_angle(value, _minValue, _invValuesRange, _fullAngle);
+#else
     float coef = (value - _minValue) * _invValuesRange;
     saturate(coef, 0, 1);
     float angle = coef * _fullAngle;
+#endif
     base::GetRotation(mat, angle, level);
 }
 
@@ -87,6 +102,12 @@ void IndicatorWatch::Init(LODShape* shape, const ParamEntry& par)
 
 void IndicatorWatch::SetTime(LODShape* shape, int level, Clock& time) const
 {
+#if POSEIDON_USE_RUST
+    PrsWatchAngles angles = {};
+    prs_indicator_watch_angles(time.GetTimeOfDay(), _reversed, &angles);
+    _hour.Rotate(shape, angles.hour, level);
+    _minute.Rotate(shape, angles.minute, level);
+#else
     float timeOfDay = time.GetTimeOfDay();
     if (timeOfDay >= 1.0)
     {
@@ -107,6 +128,7 @@ void IndicatorWatch::SetTime(LODShape* shape, int level, Clock& time) const
         angle = -angle;
     }
     _minute.Rotate(shape, angle, level);
+#endif
 }
 
 void IndicatorWatch::Restore(LODShape* shape, int level) const

@@ -23,6 +23,9 @@
 #include <Poseidon/Foundation/Time/Time.hpp>
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldScene.h>
+#endif
 
 namespace Poseidon
 {
@@ -46,6 +49,9 @@ const float MinVisibleFire = 0.63f;
 
 float Target::FadingSpotability() const
 {
+#if POSEIDON_USE_RUST
+    return prs_target_fading_spotability(Glob.time.toInt(), spotabilityTime.toInt(), spotability);
+#else
     float old = Glob.time - spotabilityTime - ValidTime - 1;
     if (old < 0)
     {
@@ -54,20 +60,29 @@ float Target::FadingSpotability() const
     float ret = spotability - old * (1.0f / 30);
     saturate(ret, 0, 4);
     return ret;
+#endif
 }
 
 float Target::FadingAccuracy() const
 {
+#if POSEIDON_USE_RUST
+    return prs_target_fading_accuracy(Glob.time.toInt(), accuracyTime.toInt(), accuracy);
+#else
     float fade = 1 - (Glob.time - accuracyTime - ValidTime - 1) * (1.0f / 240);
     saturate(fade, 0, 1);
     return accuracy * fade;
+#endif
 }
 
 float Target::FadingSideAccuracy() const
 {
+#if POSEIDON_USE_RUST
+    return prs_target_fading_accuracy(Glob.time.toInt(), sideAccuracyTime.toInt(), sideAccuracy);
+#else
     float fade = 1 - (Glob.time - sideAccuracyTime - ValidTime - 1) * (1.0f / 240);
     saturate(fade, 0, 1);
     return sideAccuracy * fade;
+#endif
 }
 
 DEFINE_FAST_ALLOCATOR(Target)
@@ -141,10 +156,17 @@ bool Target::IsKnown() const
 
 void Target::LimitError(float error)
 {
+#if POSEIDON_USE_RUST
+    PrsVec3 inErr = {posError.X(), posError.Y(), posError.Z()};
+    PrsVec3 outErr = {};
+    prs_target_limit_error(&inErr, error, &outErr);
+    posError = Vector3(outErr.x, outErr.y, outErr.z);
+#else
     if (posError.SquareSize() > Square(error))
     {
         posError = posError.Normalized() * error * 0.999f;
     }
+#endif
 }
 
 Vector3 Target::ExactAimingPosition() const
