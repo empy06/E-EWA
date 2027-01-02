@@ -35,6 +35,10 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
+
 #if _ENABLE_CHEATS
 #define ARROWS 1
 #else
@@ -244,6 +248,12 @@ void HelicopterType::InitShape()
 
 static Vector3 BodyFriction(Vector3Val speed, float rotorEff, bool large)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+    float outFriction[3] = {0.0f, 0.0f, 0.0f};
+    prs_world_helicopter_body_friction(inSpeed, rotorEff, large, outFriction);
+    return Vector3(outFriction[0], outFriction[1], outFriction[2]);
+#else
     Vector3 friction;
     friction.Init();
     float stabXY = rotorEff * 0.9 + 0.1;
@@ -262,10 +272,17 @@ static Vector3 BodyFriction(Vector3Val speed, float rotorEff, bool large)
     friction[0] *= stabXY;
     friction[1] *= stabXY;
     return friction;
+#endif
 }
 
 static Vector3 RotorUpForce(Vector3Val speed, float coef, float alt)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+    float outForce[3] = {0.0f, 0.0f, 0.0f};
+    prs_world_helicopter_rotor_up_force(inSpeed, coef, alt, outForce);
+    return Vector3(outForce[0], outForce[1], outForce[2]);
+#else
     Vector3 force(VZero);
     float spd1 = speed[1] + 6 - 36 * coef;
     saturateMax(spd1, -5);
@@ -288,6 +305,7 @@ static Vector3 RotorUpForce(Vector3Val speed, float coef, float alt)
         force *= altCoef;
     }
     return force;
+#endif
 }
 
 #define FAST_COEF (1.0 / 25) // use fast/slow simulation mode

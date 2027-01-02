@@ -308,8 +308,27 @@ int OperMap::ResultPath(AIUnit* unit)
     int maxIndex = -1;
     float pathDist = 0;
 
+#if POSEIDON_USE_RUST
+    AutoArray<int32_t> pathXs;
+    AutoArray<int32_t> pathZs;
+    AutoArray<uint8_t> pathInHouse;
+    pathXs.Resize(n);
+    pathZs.Resize(n);
+    pathInHouse.Resize(n);
+    for (int k = 0; k < n; k++)
+    {
+        pathXs[k] = _path[k]._x;
+        pathZs[k] = _path[k]._z;
+        pathInHouse[k] = _path[k].house != nullptr ? 1 : 0;
+    }
+#endif
+
     while (lastIndex < n - 1)
     {
+#if POSEIDON_USE_RUST
+        int i = static_cast<int>(prs_oper_result_path_next_index(
+            pathXs.Data(), pathZs.Data(), pathInHouse.Data(), static_cast<size_t>(n), static_cast<size_t>(lastIndex)));
+#else
         int i = lastIndex + 1;
 
         int dx = _path[i]._x - _path[i - 1]._x;
@@ -321,6 +340,7 @@ int OperMap::ResultPath(AIUnit* unit)
         {
             i++;
         }
+#endif
 #if DIAG
         LOG_DEBUG(Script, "    Index down to {}", i);
 #endif
@@ -398,6 +418,31 @@ int OperMap::ResultPath(AIUnit* unit)
     // final pass - limit cost to reasonable value
     if (path.Size() > 1)
     {
+#if POSEIDON_USE_RUST
+        const int count = path.Size();
+        AutoArray<float> positions;
+        AutoArray<float> costs;
+        positions.Resize(count * 3);
+        costs.Resize(count);
+        for (int i = 0; i < count; i++)
+        {
+            positions[i * 3 + 0] = path[i]._pos[0];
+            positions[i * 3 + 1] = path[i]._pos[1];
+            positions[i * 3 + 2] = path[i]._pos[2];
+            costs[i] = path[i]._cost;
+        }
+        prs_oper_result_path_clamp_costs(
+            positions.Data(), costs.Data(), static_cast<size_t>(count), veh->GetType()->GetMinCost(), unit,
+            [](void* ctx, size_t)
+            {
+                AIUnit* u = static_cast<AIUnit*>(ctx);
+                LOG_DEBUG(Script, "{}: Cost too high", (const char*)u->GetDebugName());
+            });
+        for (int i = 1; i < count; i++)
+        {
+            path[i]._cost = costs[i];
+        }
+#else
         float minCostPerM = veh->GetType()->GetMinCost();
         float maxCostPerM = veh->GetType()->GetMinCost() * 20;
         saturateMin(maxCostPerM, 3.6);
@@ -435,6 +480,7 @@ int OperMap::ResultPath(AIUnit* unit)
             lastPos = pos;
             lastSrcCost = srcCost;
         }
+#endif
     }
     if (maxIndex < 0)
     {

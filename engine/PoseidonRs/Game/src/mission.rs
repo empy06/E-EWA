@@ -363,6 +363,98 @@ pub fn collapse_same_house_steps_indexed(
     write
 }
 
+/// Matches the straight-line run skipping loop in `OperMap::ResultPath`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+///
+/// Starting from `i = last_index + 1`, advances `i` while `i < n - 1`, neither node `i`
+/// nor `i + 1` is inside a house (`in_house[...] == 0`), and the step vector
+/// `(xs[i + 1] - xs[i], zs[i + 1] - zs[i])` matches `(dx, dz)`.
+pub fn oper_result_path_next_index(
+    xs: &[i32],
+    zs: &[i32],
+    in_house: &[u8],
+    last_index: usize,
+) -> usize {
+    let n = xs.len().min(zs.len()).min(in_house.len());
+    let mut i = last_index.saturating_add(1);
+    if i == 0 || i >= n {
+        return i;
+    }
+    let dx = xs[i].wrapping_sub(xs[i - 1]);
+    let dz = zs[i].wrapping_sub(zs[i - 1]);
+    while i < n - 1
+        && in_house[i] == 0
+        && in_house[i + 1] == 0
+        && xs[i + 1].wrapping_sub(xs[i]) == dx
+        && zs[i + 1].wrapping_sub(zs[i]) == dz
+    {
+        i += 1;
+    }
+    i
+}
+
+/// Matches the final cost clamping loop in `OperMap::ResultPath`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+///
+/// Mutates `costs[1..n]` in place (leaving `costs[0]` untouched, matching C++) and
+/// invokes `on_high_cost(i)` whenever `diff_cost > 1e5_f32` (before clamping to
+/// `max_cost`). Returns the number of times `on_high_cost` was invoked.
+pub fn oper_result_path_clamp_costs(
+    positions: &[[f32; 3]],
+    costs: &mut [f32],
+    min_cost_per_m: f32,
+    mut on_high_cost: impl FnMut(usize),
+) -> usize {
+    let n = positions.len().min(costs.len());
+    if n <= 1 {
+        return 0;
+    }
+    let mut max_cost_per_m = min_cost_per_m * 20.0_f32;
+    let max_limit = 3.6_f64 as f32;
+    if max_cost_per_m > max_limit {
+        max_cost_per_m = max_limit;
+    }
+
+    let mut last_pos = poseidon_core::math::Vector3::new(
+        positions[0][0],
+        positions[0][1],
+        positions[0][2],
+    );
+    let mut last_src_cost = costs[0];
+    let mut last_dst_cost = 0.0_f32;
+    let mut high_count = 0_usize;
+
+    for i in 1..n {
+        let pos = poseidon_core::math::Vector3::new(
+            positions[i][0],
+            positions[i][1],
+            positions[i][2],
+        );
+        let src_cost = costs[i];
+        let dist = pos.distance(last_pos);
+
+        let mut diff_cost = src_cost - last_src_cost;
+        let min_cost = min_cost_per_m * dist;
+        let max_cost = max_cost_per_m * dist;
+
+        if diff_cost < min_cost {
+            diff_cost = min_cost;
+        } else if diff_cost > max_cost {
+            if diff_cost > 1e5_f32 {
+                on_high_cost(i);
+                high_count += 1;
+            }
+            diff_cost = max_cost;
+        }
+
+        last_dst_cost = last_dst_cost + diff_cost;
+        costs[i] = last_dst_cost;
+        last_pos = pos;
+        last_src_cost = src_cost;
+    }
+    high_count
+}
+
 /// Matches `EndsWithIgnoreCase(const char* value, const char* suffix)` in
 /// `engine/Poseidon/Game/Mission/MissionTemplateCatalog.cpp` (ASCII case-insensitive).
 pub fn ends_with_ignore_case(value: &[u8], suffix: &[u8]) -> bool {
@@ -1622,5 +1714,73 @@ mod tests {
             res.x_min.is_nan() && res.x_max.is_nan() && res.z_min.is_nan() && res.z_max.is_nan()
         );
         assert_eq!(res.jz_min, 0);
+    }
+
+    #[test]
+    fn oper_result_path_next_index_cases() {
+        // Pure straight run: collapses all intermediate nodes.
+        let xs = [0, 1, 2, 3, 4];
+        let zs = [0, 0, 0, 0, 0];
+        let h = [0, 0, 0, 0, 0];
+        assert_eq!(oper_result_path_next_index(&xs, &zs, &h, 0), 4);
+
+        // Direction change stops at the bend node.
+        let xs = [0, 1, 2, 2, 2];
+        let zs = [0, 0, 0, 1, 2];
+        let h = [0, 0, 0, 0, 0];
+        assert_eq!(oper_result_path_next_index(&xs, &zs, &h, 0), 2);
+        assert_eq!(oper_result_path_next_index(&xs, &zs, &h, 2), 4);
+
+        // House node stops before entering house and does not skip through house.
+        let xs = [0, 1, 2, 3, 4];
+        let zs = [0, 0, 0, 0, 0];
+        let h = [0, 0, 1, 0, 0];
+        assert_eq!(oper_result_path_next_index(&xs, &zs, &h, 0), 1);
+        assert_eq!(oper_result_path_next_index(&xs, &zs, &h, 1), 2);
+        assert_eq!(oper_result_path_next_index(&xs, &zs, &h, 2), 4);
+
+        // Starting at n - 1 returns n (out-of-bounds guard).
+        assert_eq!(oper_result_path_next_index(&xs, &zs, &h, 4), 5);
+    }
+
+    #[test]
+    fn oper_result_path_clamp_costs_cases() {
+        // Empty and single-element paths are no-ops.
+        let mut empty: [f32; 0] = [];
+        assert_eq!(oper_result_path_clamp_costs(&[], &mut empty, 0.25, |_| {}), 0);
+        let mut single = [5.0_f32];
+        assert_eq!(oper_result_path_clamp_costs(&[[0.0, 0.0, 0.0]], &mut single, 0.25, |_| {}), 0);
+        assert_eq!(single, [5.0_f32]);
+
+        // Clamp low (diffCost < minCost), pass-through, clamp high with high-cost callback.
+        let positions = [
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [20.0, 0.0, 0.0],
+            [30.0, 0.0, 0.0],
+        ];
+        // min_cost_per_m = 0.2 -> max_cost_per_m = min(4.0, 3.6) = 3.6
+        // seg 1 (dist 10): min=2, max=36; diff=0.5 -> clamped to 2.0
+        // seg 2 (dist 10): min=2, max=36; diff=10.0 -> kept at 10.0 (dst=12.0)
+        // seg 3 (dist 10): min=2, max=36; diff=200_000.0 -> logs index 3, clamped to 36.0 (dst=48.0)
+        let mut costs = [0.0_f32, 0.5, 10.5, 200_010.5];
+        let mut flagged = Vec::new();
+        let count = oper_result_path_clamp_costs(&positions, &mut costs, 0.2, |idx| {
+            flagged.push(idx);
+        });
+        assert_eq!(count, 1);
+        assert_eq!(flagged, vec![3]);
+        assert_eq!(costs[0].to_bits(), 0.0_f32.to_bits());
+        assert_eq!(costs[1].to_bits(), 2.0_f32.to_bits());
+        assert_eq!(costs[2].to_bits(), 12.0_f32.to_bits());
+        assert_eq!(costs[3].to_bits(), 48.0_f32.to_bits());
+
+        // Exact 1e5 threshold does NOT trigger the callback (strict >).
+        let p2 = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+        let mut c2 = [0.0_f32, 1e5_f32];
+        let mut f2 = Vec::new();
+        assert_eq!(oper_result_path_clamp_costs(&p2, &mut c2, 0.1, |idx| f2.push(idx)), 0);
+        assert!(f2.is_empty());
+        assert_eq!(c2[1].to_bits(), (0.1_f32 * 20.0_f32).to_bits());
     }
 }

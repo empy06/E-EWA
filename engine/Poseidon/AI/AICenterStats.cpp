@@ -940,6 +940,28 @@ bool AIMap::ProcessChange()
             }
         }
     }
+#if POSEIDON_USE_RUST
+    struct ExposureDirtyCtx
+    {
+        AIMap* map;
+        BYTE dirty;
+    };
+    ExposureDirtyCtx dirtyCtx{this, dirty};
+    prs_ai_exposure_dirty_cells(
+        x, z, maxRange, InvLandGrid, LandRange, LandRangeMask, &dirtyCtx,
+        [](void* ctx, int32_t cx, int32_t cz)
+        {
+            ExposureDirtyCtx* c = static_cast<ExposureDirtyCtx*>(ctx);
+            c->map->SetDirty(cx, cz, c->dirty);
+        });
+    (void)i;
+    (void)j;
+    (void)r;
+    (void)xMin;
+    (void)xMax;
+    (void)zMin;
+    (void)zMax;
+#else
     if (maxRange < 0)
     {
         goto ExitProcessChange;
@@ -994,6 +1016,7 @@ bool AIMap::ProcessChange()
             SetDirty(j, i, dirty);
         }
     }
+#endif
 ExitProcessChange:
     _changesQueue.Delete(0);
     return true;

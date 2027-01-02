@@ -7,6 +7,9 @@
 #include <type_traits>
 #include <utility>
 #include <Poseidon/Network/NetTransport.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 using Poseidon::Foundation::IteratorState;
 
 namespace Poseidon
@@ -14,22 +17,42 @@ namespace Poseidon
 
 inline unsigned16 BuildNetTransportGuaranteedMessageFlags(bool urgent)
 {
+#if POSEIDON_USE_RUST
+    return prs_net_transport_guaranteed_message_flags(urgent);
+#else
     return MSG_VIM_FLAG | (urgent ? MSG_URGENT_FLAG : 0);
+#endif
 }
 
 inline unsigned16 BuildNetTransportBroadcastMessageFlags(bool guaranteed, bool urgent)
 {
+#if POSEIDON_USE_RUST
+    return prs_net_transport_broadcast_message_flags(guaranteed, urgent);
+#else
     unsigned16 flags = guaranteed ? MSG_VIM_FLAG : 0;
     if (urgent)
     {
         flags |= MSG_URGENT_FLAG;
     }
     return flags;
+#endif
 }
 
 template <class SendChunk>
 bool SendNetTransportMessageFragments(int bufferSize, int maxMessage, unsigned16 baseFlags, SendChunk&& sendChunk)
 {
+#if POSEIDON_USE_RUST
+    struct SendCtx
+    {
+        SendChunk* fn;
+    };
+    SendCtx ctx{&sendChunk};
+    return prs_net_transport_message_fragments(
+        bufferSize, maxMessage, baseFlags,
+        [](void* rawCtx, int32_t packetSize, uint16_t packetFlags) -> bool
+        { return (*static_cast<SendCtx*>(rawCtx)->fn)(packetSize, packetFlags); },
+        &ctx);
+#else
     int remaining = bufferSize;
     const unsigned16 fragmentFlags = baseFlags | MSG_PART_FLAG;
     do
@@ -43,6 +66,7 @@ bool SendNetTransportMessageFragments(int bufferSize, int maxMessage, unsigned16
     } while (remaining);
 
     return true;
+#endif
 }
 
 template <class MessageRef, class CreateMessage, class ConfigureCommon, class DispatchMessage>
@@ -76,7 +100,11 @@ bool TrySendNetTransportGuaranteedBuffer(MessageRef& outMessage, int bufferSize,
                                          DispatchMessage&& dispatchMessage)
 {
     const int maxGuaranteedPayload =
+#if POSEIDON_USE_RUST
+        prs_net_transport_max_guaranteed_payload(maxMessage);
+#else
         maxMessage > NetTransportReliableFragmentPayload ? NetTransportReliableFragmentPayload : maxMessage;
+#endif
     if (bufferSize > maxGuaranteedPayload)
     {
         return SendNetTransportMessageFragments(
@@ -455,7 +483,11 @@ TrySendNetTransportToSingleUser(UserMapT& users, int player, ChannelRef& channel
     }
 
     const int maxGuaranteedPayload =
+#if POSEIDON_USE_RUST
+        prs_net_transport_max_guaranteed_payload(maxMessage);
+#else
         maxMessage > NetTransportReliableFragmentPayload ? NetTransportReliableFragmentPayload : maxMessage;
+#endif
     if ((flags & MSG_VIM_FLAG) && bufferSize > maxGuaranteedPayload)
     {
         result.success =

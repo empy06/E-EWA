@@ -259,6 +259,83 @@ pub fn format_group_unit_label(id: i32, leader: i32, show_debug_leader_suffix: b
     }
 }
 
+/// `Poseidon::Codepage` enum values (`CodepageTranscode.hpp`).
+pub const CODEPAGE_UTF8: i32 = 0;
+pub const CODEPAGE_CP1252: i32 = 1;
+pub const CODEPAGE_CP1250: i32 = 2;
+pub const CODEPAGE_CP1251: i32 = 3;
+
+/// Matches `ParseCodepage` (`LanguageRegistry.cpp`).
+///
+/// Stops at the first NUL byte (`0x00`) to match `const char*` traversal.
+pub fn parse_codepage(s: &[u8], fallback: i32) -> i32 {
+    let slice = match s.iter().position(|&b| b == 0) {
+        Some(idx) => &s[..idx],
+        None => s,
+    };
+    if slice.is_empty() {
+        return fallback;
+    }
+    if slice.eq_ignore_ascii_case(b"CP1250") {
+        CODEPAGE_CP1250
+    } else if slice.eq_ignore_ascii_case(b"CP1251") {
+        CODEPAGE_CP1251
+    } else if slice.eq_ignore_ascii_case(b"CP1252") {
+        CODEPAGE_CP1252
+    } else if slice.eq_ignore_ascii_case(b"UTF8") || slice.eq_ignore_ascii_case(b"UTF-8") {
+        CODEPAGE_UTF8
+    } else {
+        fallback
+    }
+}
+
+/// Matches `EnsureTrailingSlash` (`MissionLanguageDetector.cpp`).
+///
+/// Returns `root` unchanged if empty or already ending with `'\\'` or `'/'`;
+/// otherwise appends `'/'`.
+pub fn ensure_trailing_slash(root: &[u8]) -> Vec<u8> {
+    let mut out = root.to_vec();
+    if let Some(&tail) = out.last() {
+        if tail != b'\\' && tail != b'/' {
+            out.push(b'/');
+        }
+    }
+    out
+}
+
+/// Matches `IsMissionRelativeAssetPath` (`MissionLanguageDetector.cpp`).
+///
+/// Mirrors `relPath.GetLength() > 0 && relPath[0] != '\\' && relPath[0] != '/'
+/// && !strchr(path, '/') && !strchr(path, '\\')`.
+pub fn is_mission_relative_asset_path(rel_path: &[u8]) -> bool {
+    let Some(&first) = rel_path.first() else {
+        return false;
+    };
+    if first == b'\\' || first == b'/' {
+        return false;
+    }
+    let c_slice = match rel_path.iter().position(|&b| b == 0) {
+        Some(idx) => &rel_path[..idx],
+        None => rel_path,
+    };
+    !c_slice.contains(&b'/') && !c_slice.contains(&b'\\')
+}
+
+/// Matches `NormalizeMissionRelativePath` (`MissionLanguageDetector.cpp`).
+///
+/// Replaces `'\\'` with `'/'`, lowercases each byte with ASCII `tolower`, and
+/// strips all leading `'/'` bytes.
+pub fn normalize_mission_relative_path(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(path.len());
+    for &ch in path {
+        let c = if ch == b'\\' { b'/' } else { ch };
+        out.push(c.to_ascii_lowercase());
+    }
+    let first_non_slash = out.iter().position(|&b| b != b'/').unwrap_or(out.len());
+    out.drain(..first_non_slash);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,5 +479,53 @@ mod tests {
         assert_eq!(format_group_unit_label(12, 5, false), "12");
         assert_eq!(format_group_unit_label(-3, 0, true), "-3(0)");
         assert_eq!(format_group_unit_label(i32::MIN, i32::MAX, true), "-2147483648(2147483647)");
+    }
+
+    #[test]
+    fn parse_codepage_matches_cpp() {
+        assert_eq!(parse_codepage(b"", CODEPAGE_CP1252), CODEPAGE_CP1252);
+        assert_eq!(parse_codepage(b"\0CP1250", CODEPAGE_CP1251), CODEPAGE_CP1251);
+        assert_eq!(parse_codepage(b"CP1250", CODEPAGE_UTF8), CODEPAGE_CP1250);
+        assert_eq!(parse_codepage(b"cp1250", CODEPAGE_UTF8), CODEPAGE_CP1250);
+        assert_eq!(parse_codepage(b"Cp1251", CODEPAGE_UTF8), CODEPAGE_CP1251);
+        assert_eq!(parse_codepage(b"cp1252", CODEPAGE_UTF8), CODEPAGE_CP1252);
+        assert_eq!(parse_codepage(b"utf8", CODEPAGE_CP1252), CODEPAGE_UTF8);
+        assert_eq!(parse_codepage(b"UTF-8", CODEPAGE_CP1252), CODEPAGE_UTF8);
+        assert_eq!(parse_codepage(b"utf-8\0garbage", CODEPAGE_CP1252), CODEPAGE_UTF8);
+        assert_eq!(parse_codepage(b"latin1", CODEPAGE_CP1250), CODEPAGE_CP1250);
+        assert_eq!(parse_codepage(b"CP1250 ", CODEPAGE_CP1251), CODEPAGE_CP1251);
+    }
+
+    #[test]
+    fn mission_language_detector_path_helpers() {
+        // ensure_trailing_slash
+        assert_eq!(ensure_trailing_slash(b""), b"");
+        assert_eq!(ensure_trailing_slash(b"dir"), b"dir/");
+        assert_eq!(ensure_trailing_slash(b"dir/"), b"dir/");
+        assert_eq!(ensure_trailing_slash(b"dir\\"), b"dir\\");
+        assert_eq!(ensure_trailing_slash(b"a\\b"), b"a\\b/");
+        assert_eq!(ensure_trailing_slash(b"/"), b"/");
+        assert_eq!(ensure_trailing_slash(b"\\"), b"\\");
+
+        // is_mission_relative_asset_path
+        assert!(!is_mission_relative_asset_path(b""));
+        assert!(!is_mission_relative_asset_path(b"/foo.ogg"));
+        assert!(!is_mission_relative_asset_path(b"\\foo.ogg"));
+        assert!(!is_mission_relative_asset_path(b"sound/foo.ogg"));
+        assert!(!is_mission_relative_asset_path(b"sound\\foo.ogg"));
+        assert!(is_mission_relative_asset_path(b"foo.ogg"));
+        assert!(is_mission_relative_asset_path(b"voice_01.wss"));
+        assert!(is_mission_relative_asset_path(b"foo.ogg\0sound/bar.ogg"));
+        assert!(is_mission_relative_asset_path(b"\0/bar"));
+
+        // normalize_mission_relative_path
+        assert_eq!(normalize_mission_relative_path(b""), b"");
+        assert_eq!(normalize_mission_relative_path(b"///\\\\\\"), b"");
+        assert_eq!(
+            normalize_mission_relative_path(b"\\Sound\\Radio\\Msg01.OGG"),
+            b"sound/radio/msg01.ogg"
+        );
+        assert_eq!(normalize_mission_relative_path(b"/a/B\\c/"), b"a/b/c/");
+        assert_eq!(normalize_mission_relative_path(b"plain.txt"), b"plain.txt");
     }
 }

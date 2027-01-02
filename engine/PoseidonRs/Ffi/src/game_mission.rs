@@ -739,3 +739,67 @@ pub unsafe extern "C" fn prs_oper_field_rasterize_bounds(
     }
     true
 }
+
+/// Matches the straight-line run skipping loop in `OperMap::ResultPath`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+///
+/// # Safety
+/// `xs`, `zs`, and `in_house` must each be readable for `count` elements when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_result_path_next_index(
+    xs: *const i32,
+    zs: *const i32,
+    in_house: *const u8,
+    count: usize,
+    last_index: usize,
+) -> usize {
+    if count == 0 || xs.is_null() || zs.is_null() || in_house.is_null() {
+        return last_index.saturating_add(1);
+    }
+    // SAFETY: caller promises all three arrays hold `count` readable entries.
+    let (xs_s, zs_s, h_s) = unsafe {
+        (
+            std::slice::from_raw_parts(xs, count),
+            std::slice::from_raw_parts(zs, count),
+            std::slice::from_raw_parts(in_house, count),
+        )
+    };
+    mission::oper_result_path_next_index(xs_s, zs_s, h_s, last_index)
+}
+
+/// Matches the final cost clamping loop in `OperMap::ResultPath`
+/// (`engine/Poseidon/Game/OperMapDoor.cpp`).
+///
+/// Mutates `costs[1..count]` in place and invokes `on_high_cost(ctx, index)` for each
+/// node where `diffCost > 1e5`. Returns the number of high-cost events emitted.
+///
+/// # Safety
+/// `positions` must be readable for `count` `[f32; 3]` triples and `costs` must be
+/// readable and writable for `count` `f32` values when `count > 0`.
+/// If `on_high_cost` is non-null, it must be safe to call with `ctx` and an index.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_result_path_clamp_costs(
+    positions: *const f32,
+    costs: *mut f32,
+    count: usize,
+    min_cost_per_m: f32,
+    ctx: *mut core::ffi::c_void,
+    on_high_cost: Option<unsafe extern "C" fn(ctx: *mut core::ffi::c_void, index: usize)>,
+) -> usize {
+    if count <= 1 || positions.is_null() || costs.is_null() {
+        return 0;
+    }
+    // SAFETY: caller promises `positions` holds `count` triples and `costs` holds `count` floats.
+    let (pos_s, cost_s) = unsafe {
+        (
+            std::slice::from_raw_parts(positions.cast::<[f32; 3]>(), count),
+            std::slice::from_raw_parts_mut(costs, count),
+        )
+    };
+    mission::oper_result_path_clamp_costs(pos_s, cost_s, min_cost_per_m, |idx| {
+        if let Some(cb) = on_high_cost {
+            // SAFETY: caller promises `cb` is safe to invoke with `ctx`.
+            unsafe { cb(ctx, idx) };
+        }
+    })
+}

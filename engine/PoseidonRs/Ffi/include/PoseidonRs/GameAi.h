@@ -90,6 +90,9 @@ extern "C"
     float prs_ai_target_fading_position_accuracy(int32_t glob_time_ms, int32_t time_ms);
     float prs_ai_target_fading_accuracy(int32_t glob_time_ms, int32_t time_ms, float accuracy);
 
+    void prs_ai_exposure_dirty_cells(int32_t x, int32_t z, float max_range, float inv_land_grid, int32_t land_range,
+                                     int32_t land_range_mask, void* ctx, PrsAiCellCallback callback);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

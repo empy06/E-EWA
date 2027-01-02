@@ -1,6 +1,6 @@
 //! C interface to `poseidon_net::world`; declared in `include/PoseidonRs/NetWorld.h`.
 
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, c_void, CStr};
 
 use poseidon_net::world::{
     self, MinMaxAvg, NetTransportMessageAge, RemoteExecTargetSelector, TokenBucket,
@@ -1409,5 +1409,49 @@ pub extern "C" fn prs_net_convert_channel_metrics(
         grow_mode_lost,
         revisited_ave_age,
         revisited_max_age,
+    )
+}
+
+// --- NetTransportMessageSend ---
+
+pub type PoseidonNetSendChunkFn =
+    Option<unsafe extern "C" fn(ctx: *mut c_void, packet_size: i32, packet_flags: u16) -> bool>;
+
+#[no_mangle]
+pub extern "C" fn prs_net_transport_guaranteed_message_flags(urgent: bool) -> u16 {
+    world::build_net_transport_guaranteed_message_flags(urgent)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_net_transport_broadcast_message_flags(guaranteed: bool, urgent: bool) -> u16 {
+    world::build_net_transport_broadcast_message_flags(guaranteed, urgent)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_net_transport_max_guaranteed_payload(max_message: i32) -> i32 {
+    world::net_transport_max_guaranteed_payload(max_message)
+}
+
+/// # Safety
+/// `send_chunk` must be safe to call with `ctx`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_net_transport_message_fragments(
+    buffer_size: i32,
+    max_message: i32,
+    base_flags: u16,
+    send_chunk: PoseidonNetSendChunkFn,
+    ctx: *mut c_void,
+) -> bool {
+    let Some(cb) = send_chunk else {
+        return false;
+    };
+    world::send_net_transport_message_fragments(
+        buffer_size,
+        max_message,
+        base_flags,
+        |packet_size, packet_flags| {
+            // SAFETY: caller vouches for `cb` and `ctx`.
+            unsafe { cb(ctx, packet_size, packet_flags) }
+        },
     )
 }

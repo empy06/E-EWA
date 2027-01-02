@@ -9,17 +9,19 @@ use poseidon_ui::{
     calculate_main_menu_mods_placement, can_row_adjust_value, can_row_invoke_action,
     can_row_open_binding, can_row_receive_focus, center_ratio_rect, clamp_preferred_view_distance,
     compute_wrap_breaks, context_controls_prefix, count_printf_conversions,
-    derive_graphics_preset_from_tiers, derive_view_distances, effective_view, format_cell,
-    format_group_unit_label, format_marquee, format_starts_with_placeholder, format_truncated,
-    get_directory_path_len, graphics_fps_cap_for_refresh_rate, graphics_object_lod_tier_to_bias,
+    derive_graphics_preset_from_tiers, derive_view_distances, effective_view,
+    ensure_trailing_slash, format_cell, format_group_unit_label, format_marquee,
+    format_starts_with_placeholder, format_truncated, get_directory_path_len,
+    graphics_fps_cap_for_refresh_rate, graphics_object_lod_tier_to_bias,
     graphics_terrain_grid_for_tier, graphics_vsync_to_interval, has_any_modifier,
     infer_preset_from_settings, is_display_windowed_size, is_gamepad_code, is_kbm_code,
-    is_stringtable_token_char, is_wrap_whitespace, lateral_pillarbox_width, logical_2d_rect,
-    marquee_offset, matches_preset, meter_bar_geom, migrate_graphics_config,
-    migrate_legacy_display_style, migrate_mouse_sensitivity, normalize_audio_volumes,
-    normalize_display_monitor_and_mode, normalize_display_refresh_and_aspect,
-    normalize_display_resolution, normalize_gamepad_config, normalize_graphics_config,
-    normalize_modifier_list, normalize_mouse_config, parse_rect_kind,
+    is_mission_relative_asset_path, is_stringtable_token_char, is_wrap_whitespace,
+    lateral_pillarbox_width, logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom,
+    migrate_graphics_config, migrate_legacy_display_style, migrate_mouse_sensitivity,
+    normalize_audio_volumes, normalize_display_monitor_and_mode,
+    normalize_display_refresh_and_aspect, normalize_display_resolution, normalize_gamepad_config,
+    normalize_graphics_config, normalize_mission_relative_path, normalize_modifier_list,
+    normalize_mouse_config, parse_codepage, parse_rect_kind,
     pick_graphics_preset_from_ram, progress_fill_rect, progress_percent, ratio_for_clamp,
     ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy, resolve_rect,
     resolve_settings, resolve_view_distances, sanitize_ratio, should_seed_context_defaults,
@@ -1302,6 +1304,99 @@ pub unsafe extern "C" fn prs_format_group_unit_label(
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), output.cast::<u8>(), n);
         *output.add(n) = 0;
+    }
+    n
+}
+
+// --- LanguageRegistry ---
+
+/// # Safety
+/// `s` must be readable for `len` bytes when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_parse_codepage(
+    s: *const c_char,
+    len: usize,
+    fallback: i32,
+) -> i32 {
+    if s.is_null() || len == 0 {
+        return fallback;
+    }
+    // SAFETY: caller promises `s` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(s.cast::<u8>(), len) };
+    parse_codepage(slice, fallback)
+}
+
+// --- MissionLanguageDetector ---
+
+/// # Safety
+/// `root` must be readable for `root_len` bytes when `root_len > 0` (or null).
+/// `out` must be writable for `out_cap` bytes when `out_cap > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_ensure_trailing_slash(
+    root: *const c_char,
+    root_len: usize,
+    out: *mut c_char,
+    out_cap: usize,
+) -> usize {
+    if out.is_null() || out_cap == 0 {
+        return 0;
+    }
+    let src = if root.is_null() || root_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `root` holds `root_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(root.cast::<u8>(), root_len) }
+    };
+    let result = ensure_trailing_slash(src);
+    let n = result.len().min(out_cap - 1);
+    // SAFETY: caller promises `out` holds `out_cap` writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(result.as_ptr(), out.cast::<u8>(), n);
+        *out.add(n) = 0;
+    }
+    n
+}
+
+/// # Safety
+/// `rel_path` must be readable for `len` bytes when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_is_mission_relative_asset_path(
+    rel_path: *const c_char,
+    len: usize,
+) -> bool {
+    if rel_path.is_null() || len == 0 {
+        return false;
+    }
+    // SAFETY: caller promises `rel_path` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(rel_path.cast::<u8>(), len) };
+    is_mission_relative_asset_path(slice)
+}
+
+/// # Safety
+/// `path` must be readable for `path_len` bytes when `path_len > 0` (or null).
+/// `out` must be writable for `out_cap` bytes when `out_cap > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_normalize_mission_relative_path(
+    path: *const c_char,
+    path_len: usize,
+    out: *mut c_char,
+    out_cap: usize,
+) -> usize {
+    if out.is_null() || out_cap == 0 {
+        return 0;
+    }
+    let src = if path.is_null() || path_len == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller promises `path` holds `path_len` readable bytes.
+        unsafe { std::slice::from_raw_parts(path.cast::<u8>(), path_len) }
+    };
+    let result = normalize_mission_relative_path(src);
+    let n = result.len().min(out_cap - 1);
+    // SAFETY: caller promises `out` holds `out_cap` writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(result.as_ptr(), out.cast::<u8>(), n);
+        *out.add(n) = 0;
     }
     n
 }

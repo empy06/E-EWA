@@ -31,6 +31,10 @@
 
 #include <Poseidon/Graphics/Core/Engine.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
+
 namespace Poseidon
 {
 static const Color CarLightColor(0.9, 0.8, 0.8);
@@ -571,12 +575,19 @@ void Car::Deanimate(int level)
 
 Vector3 Car::Friction(Vector3Par speed)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+    float outFriction[3] = {0.0f, 0.0f, 0.0f};
+    prs_world_car_friction(inSpeed, GetMass(), outFriction);
+    return Vector3(outFriction[0], outFriction[1], outFriction[2]);
+#else
     Vector3 friction;
     friction.Init();
     friction[0] = speed[0] * fabs(speed[0]) * 10 + speed[0] * 20 + fSign(speed[0]) * 10;
     friction[1] = speed[1] * fabs(speed[1]) * 7 + speed[1] * 20 + fSign(speed[1]) * 10;
     friction[2] = speed[2] * fabs(speed[2]) * 5 + speed[2] * 20 + fSign(speed[2]) * 10;
     return friction * GetMass() * (1.0 / 1700);
+#endif
 }
 
 void Car::MoveWeapons(float deltaT)

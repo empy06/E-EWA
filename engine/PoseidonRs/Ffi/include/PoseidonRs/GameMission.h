@@ -151,6 +151,13 @@ extern "C"
     bool prs_oper_field_rasterize_bounds(const float corners_xz[4][2], int32_t field_x, int32_t field_z,
                                          int32_t oper_item_range, PrsOperFieldRasterizeBounds* out);
 
+    size_t prs_oper_result_path_next_index(const int32_t* xs, const int32_t* zs, const uint8_t* in_house, size_t count,
+                                           size_t last_index);
+
+    typedef void (*PrsHighCostCallback)(void* ctx, size_t index);
+    size_t prs_oper_result_path_clamp_costs(const float* positions, float* costs, size_t count, float min_cost_per_m,
+                                            void* ctx, PrsHighCostCallback on_high_cost);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

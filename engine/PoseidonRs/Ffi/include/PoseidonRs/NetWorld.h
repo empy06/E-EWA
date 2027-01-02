@@ -199,6 +199,13 @@ extern "C"
                                                                        uint32_t revisited_ave_age,
                                                                        uint32_t revisited_max_age);
 
+    typedef bool (*PoseidonNetSendChunkFn)(void* ctx, int32_t packet_size, uint16_t packet_flags);
+    uint16_t prs_net_transport_guaranteed_message_flags(bool urgent);
+    uint16_t prs_net_transport_broadcast_message_flags(bool guaranteed, bool urgent);
+    int32_t prs_net_transport_max_guaranteed_payload(int32_t max_message);
+    bool prs_net_transport_message_fragments(int32_t buffer_size, int32_t max_message, uint16_t base_flags,
+                                             PoseidonNetSendChunkFn send_chunk, void* ctx);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

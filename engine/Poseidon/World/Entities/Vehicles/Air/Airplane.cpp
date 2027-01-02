@@ -30,6 +30,10 @@
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
+
 #if _ENABLE_CHEATS
 #define ARROWS 1
 #else
@@ -226,6 +230,9 @@ void AirplaneType::InitShape()
 
 static float UpForce(float speed, float aoa, float maxSpeed)
 {
+#if POSEIDON_USE_RUST
+    return prs_world_airplane_up_force(speed, aoa, maxSpeed);
+#else
     Vector3 force(VZero);
     // speed in knots, force in G; indexed 0–450 knots in 50-knot steps
     const static float maxG[] = {0.0, 0.1, 0.4, 2.2, 3.3, 3.5, 3.2, 2.5, 1.0, 0.0};
@@ -264,6 +271,7 @@ static float UpForce(float speed, float aoa, float maxSpeed)
     float speedCoef = fLow + (fHigh - fLow) * frac;
     float ret = speedCoef * aoa;
     return ret;
+#endif
 }
 
 #define FV(x) (x)[0], (x)[1], (x)[2]
