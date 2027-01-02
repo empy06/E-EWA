@@ -479,3 +479,20 @@ pub unsafe extern "C" fn prs_ai_locker_position_cells(
         },
     );
 }
+
+/// Matches `AITargetInfo::FadingPositionAccuracy` in `engine/Poseidon/AI/AICenterStats.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_ai_target_fading_position_accuracy(glob_time_ms: i32, time_ms: i32) -> f32 {
+    ai::ai_target_fading_position_accuracy(glob_time_ms, time_ms)
+}
+
+/// Matches `AITargetInfo::FadingSideAccuracy` and `AITargetInfo::FadingTypeAccuracy`
+/// in `engine/Poseidon/AI/AICenterStats.cpp`.
+#[no_mangle]
+pub extern "C" fn prs_ai_target_fading_accuracy(
+    glob_time_ms: i32,
+    time_ms: i32,
+    accuracy: f32,
+) -> f32 {
+    ai::ai_target_fading_accuracy(glob_time_ms, time_ms, accuracy)
+}

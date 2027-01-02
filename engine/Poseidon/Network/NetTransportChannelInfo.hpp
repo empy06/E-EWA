@@ -3,6 +3,9 @@
 #include <Poseidon/Network/Legacy/netpch.hpp>
 #include <Poseidon/Network/NetTransport.hpp>
 #include <Poseidon/Network/NetTransportMetrics.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 
 namespace Poseidon
 {
@@ -68,18 +71,13 @@ void CollectNetTransportChannelMetrics(ChannelT* channel, NetworkTransportMetric
 
     unsigned latencyActual = 0;
     unsigned latencyMinimum = 0;
-    metrics.latencyAverageMs = static_cast<int>(channel->getLatency(&latencyActual, &latencyMinimum) / 1000);
-    metrics.latencyActualMs = latencyActual / 1000;
-    metrics.latencyMinimumMs = latencyMinimum / 1000;
+    const unsigned latencyAverage = channel->getLatency(&latencyActual, &latencyMinimum);
 
     EnhancedBWInfo enhanced{};
     metrics.throughputAverageBps = static_cast<int>(channel->getOutputBandWidth(&enhanced));
     metrics.throughputActualBps = enhanced.actBW;
     metrics.throughputGoodBps = enhanced.goodBW;
     metrics.throughputSentBps = enhanced.sentBW;
-    metrics.throughputGrowMode = static_cast<char>(enhanced.growMode + 'c');
-    metrics.throughputPingMode = static_cast<char>(enhanced.growModePing + 'c');
-    metrics.throughputLossMode = static_cast<char>(enhanced.growModeLost + 'c');
 
     int nMsg = 0;
     int nBytes = 0;
@@ -94,8 +92,30 @@ void CollectNetTransportChannelMetrics(ChannelT* channel, NetworkTransportMetric
     metrics.ackTotal = stat.ackTotal;
     metrics.ackLost = stat.ackLost;
     metrics.ackWaitCount = stat.revisitedNo;
+
+#if POSEIDON_USE_RUST
+    const PoseidonNetChannelMetricsConverted converted =
+        prs_net_convert_channel_metrics(latencyAverage, latencyActual, latencyMinimum, enhanced.growMode,
+                                        enhanced.growModePing, enhanced.growModeLost, stat.revisitedAveAge,
+                                        stat.revisitedMaxAge);
+    metrics.latencyAverageMs = converted.latency_avg_ms;
+    metrics.latencyActualMs = converted.latency_act_ms;
+    metrics.latencyMinimumMs = converted.latency_min_ms;
+    metrics.throughputGrowMode = static_cast<char>(converted.throughput_grow_mode);
+    metrics.throughputPingMode = static_cast<char>(converted.throughput_ping_mode);
+    metrics.throughputLossMode = static_cast<char>(converted.throughput_loss_mode);
+    metrics.ackWaitAverageSec = converted.ack_wait_avg_sec;
+    metrics.ackWaitMaxSec = converted.ack_wait_max_sec;
+#else
+    metrics.latencyAverageMs = static_cast<int>(latencyAverage / 1000);
+    metrics.latencyActualMs = latencyActual / 1000;
+    metrics.latencyMinimumMs = latencyMinimum / 1000;
+    metrics.throughputGrowMode = static_cast<char>(enhanced.growMode + 'c');
+    metrics.throughputPingMode = static_cast<char>(enhanced.growModePing + 'c');
+    metrics.throughputLossMode = static_cast<char>(enhanced.growModeLost + 'c');
     metrics.ackWaitAverageSec = 1e-6f * stat.revisitedAveAge;
     metrics.ackWaitMaxSec = 1e-6f * stat.revisitedMaxAge;
+#endif
 }
 
 template <class ChannelT>

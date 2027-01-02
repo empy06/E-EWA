@@ -16,6 +16,10 @@
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
+
 #if _ENABLE_CHEATS
 #define ARROWS 1
 #else
@@ -100,6 +104,12 @@ const float InvSpeedCorrect = 1.0 / SpeedCorrect;
 
 static Vector3 BodyFriction(Vector3Val oSpeed)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {oSpeed[0], oSpeed[1], oSpeed[2]};
+    float outFriction[3] = {0.0f, 0.0f, 0.0f};
+    prs_seagull_body_friction(inSpeed, outFriction);
+    return Vector3(outFriction[0], outFriction[1], outFriction[2]);
+#else
     Vector3 friction;
     friction.Init();
     Vector3 speed = oSpeed * InvSpeedCorrect;
@@ -107,10 +117,17 @@ static Vector3 BodyFriction(Vector3Val oSpeed)
     friction[1] = speed[1] * fabs(speed[1]) * 12 + speed[1] * 700 + fSign(speed[1]) * 20;
     friction[2] = speed[2] * fabs(speed[2]) * 2.5 + speed[2] * 100 + fSign(speed[2]) * 6;
     return friction * MassCorrect;
+#endif
 }
 
 static Vector3 WingUpForce(Vector3Val oSpeed, float coef, float wingDive)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {oSpeed[0], oSpeed[1], oSpeed[2]};
+    float outForce[3] = {0.0f, 0.0f, 0.0f};
+    prs_seagull_wing_up_force(inSpeed, coef, wingDive, outForce);
+    return Vector3(outForce[0], outForce[1], outForce[2]);
+#else
     // optimized calculation
 
     float angle = -wingDive;
@@ -139,6 +156,7 @@ static Vector3 WingUpForce(Vector3Val oSpeed, float coef, float wingDive)
     Vector3 ret = wingRot.DirectionUp() * (forceUp * MassCorrect * 1.2);
 
     return ret;
+#endif
 }
 
 #define FAST_COEF (1.0 / (20 * SpeedCorrect)) // use fast/slow simulation mode

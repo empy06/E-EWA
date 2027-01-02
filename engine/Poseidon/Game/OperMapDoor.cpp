@@ -478,6 +478,26 @@ void OperField::Rasterize(Object* obj, const Vector3* minMax, RastMode mode, Ope
         rect[j][0] *= InvOperItemGrid;
         rect[j][2] *= InvOperItemGrid;
     }
+#if POSEIDON_USE_RUST
+    const float cornersXZ[4][2] = {
+        {rect[0][0], rect[0][2]},
+        {rect[1][0], rect[1][2]},
+        {rect[2][0], rect[2][2]},
+        {rect[3][0], rect[3][2]},
+    };
+    PrsOperFieldRasterizeBounds bounds;
+    if (!prs_oper_field_rasterize_bounds(cornersXZ, _x, _z, OperItemRange, &bounds))
+    {
+        return;
+    }
+    float xMin = bounds.x_min;
+    float xMax = bounds.x_max;
+    int jzMin = bounds.jz_min;
+    float zMin = bounds.z_min;
+    float zMax = bounds.z_max;
+    (void)xMin;
+    (void)xMax;
+#else
     float xMin = rect[0][0];
     float xMax = rect[0][0];
     int jzMin = 0;
@@ -519,6 +539,7 @@ void OperField::Rasterize(Object* obj, const Vector3* minMax, RastMode mode, Ope
     {
         return;
     }
+#endif
 
     int baseX = _x * OperItemRange;
     int baseZ = _z * OperItemRange;

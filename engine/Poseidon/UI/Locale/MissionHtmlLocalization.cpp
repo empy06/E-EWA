@@ -14,6 +14,9 @@
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -22,6 +25,11 @@ namespace
 {
 int CountPrintfConversions(const char* format)
 {
+#if POSEIDON_USE_RUST
+    if (!format)
+        return 0;
+    return prs_count_printf_conversions(format, strlen(format));
+#else
     if (!format)
         return 0;
 
@@ -56,14 +64,20 @@ int CountPrintfConversions(const char* format)
     }
 
     return count;
+#endif
 }
 
 bool FormatStartsWithPlaceholder(RString format)
 {
+#if POSEIDON_USE_RUST
+    const char* p = format;
+    return prs_format_starts_with_placeholder(p, static_cast<size_t>(format.GetLength()));
+#else
     const char* p = format;
     while (*p != 0 && std::isspace(static_cast<unsigned char>(*p)))
         ++p;
     return *p == '%';
+#endif
 }
 
 RString FormatBriefingTitleFallback(RString unitName, RString groupName, int unitId)
@@ -78,6 +92,13 @@ RString FormatBriefingTitleFallback(RString unitName, RString groupName, int uni
 
 RString GetDirectoryPath(RString filename)
 {
+#if POSEIDON_USE_RUST
+    const char* path = filename;
+    const size_t dirLen = prs_get_directory_path_len(path, static_cast<size_t>(filename.GetLength()));
+    if (dirLen == 0)
+        return RString();
+    return filename.Substring(0, static_cast<int>(dirLen));
+#else
     const char* path = filename;
     int lastSep = -1;
     for (int i = 0; path[i] != 0; ++i)
@@ -90,10 +111,17 @@ RString GetDirectoryPath(RString filename)
         return RString();
 
     return filename.Substring(0, lastSep + 1);
+#endif
 }
 
 RString EnsureTrailingSlash(RString path)
 {
+#if POSEIDON_USE_RUST
+    const uint8_t sep = prs_trailing_slash_byte(static_cast<const char*>(path), static_cast<size_t>(path.GetLength()));
+    if (sep == 0)
+        return path;
+    return path + RString(sep == '\\' ? "\\" : "/");
+#else
     if (path.GetLength() == 0)
         return path;
 
@@ -111,11 +139,16 @@ RString EnsureTrailingSlash(RString path)
             return path + RString("/");
     }
     return path + RString("/");
+#endif
 }
 
 bool IsStringtableTokenChar(unsigned char ch)
 {
+#if POSEIDON_USE_RUST
+    return prs_is_stringtable_token_char(static_cast<uint8_t>(ch));
+#else
     return std::isalnum(ch) || ch == '_';
+#endif
 }
 
 std::string LoadHtmlUtf8Raw(RString filename)

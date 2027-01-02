@@ -134,6 +134,131 @@ pub fn autocomplete_typed_word_start(bytes: &[u8], caret: i32) -> usize {
     pos
 }
 
+/// C-locale `std::isspace` check matching `MissionHtmlLocalization.cpp`.
+#[inline]
+fn is_c_space(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
+}
+
+/// Matches `CountPrintfConversions` (`MissionHtmlLocalization.cpp`).
+///
+/// Stops at the first NUL byte (`0x00`) to match `const char*` traversal.
+pub fn count_printf_conversions(format: &[u8]) -> i32 {
+    let mut count = 0_i32;
+    let mut i = 0_usize;
+    let len = format.len();
+    while i < len && format[i] != 0 {
+        if format[i] != b'%' {
+            i += 1;
+            continue;
+        }
+
+        i += 1;
+        if i >= len || format[i] == 0 {
+            break;
+        }
+        if format[i] == b'%' {
+            i += 1;
+            continue;
+        }
+
+        while i < len && format[i] != 0 && matches!(format[i], b'-' | b'+' | b' ' | b'#' | b'0') {
+            i += 1;
+        }
+        while i < len && format[i] != 0 && format[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i < len && format[i] == b'.' {
+            i += 1;
+            while i < len && format[i] != 0 && format[i].is_ascii_digit() {
+                i += 1;
+            }
+        }
+        while i < len
+            && format[i] != 0
+            && matches!(format[i], b'h' | b'l' | b'j' | b'z' | b't' | b'L')
+        {
+            i += 1;
+        }
+        if i >= len || format[i] == 0 {
+            break;
+        }
+
+        count = count.wrapping_add(1);
+        i += 1;
+    }
+    count
+}
+
+/// Matches `FormatStartsWithPlaceholder` (`MissionHtmlLocalization.cpp`).
+///
+/// Uses C-locale `std::isspace` and stops at the first NUL byte (`0x00`).
+pub fn format_starts_with_placeholder(format: &[u8]) -> bool {
+    let mut i = 0_usize;
+    while i < format.len() && format[i] != 0 && is_c_space(format[i]) {
+        i += 1;
+    }
+    i < format.len() && format[i] == b'%'
+}
+
+/// Matches `GetDirectoryPath` (`MissionHtmlLocalization.cpp`), returning the
+/// prefix length including the final `'/'` or `'\\'`, or `0` when none exists.
+pub fn get_directory_path_len(filename: &[u8]) -> usize {
+    let mut last_sep: Option<usize> = None;
+    for (i, &b) in filename.iter().enumerate() {
+        if b == 0 {
+            break;
+        }
+        if b == b'/' || b == b'\\' {
+            last_sep = Some(i);
+        }
+    }
+    match last_sep {
+        Some(idx) => idx + 1,
+        None => 0,
+    }
+}
+
+/// Matches the separator decision of `EnsureTrailingSlash`
+/// (`MissionHtmlLocalization.cpp`).
+///
+/// Returns `0` when `path` is empty or already ends with `'/'` or `'\\'`.
+/// Otherwise scans backward and returns `b'\\'` if `'\\'` is found first,
+/// else `b'/'`.
+pub fn trailing_slash_byte(path: &[u8]) -> u8 {
+    let Some(&last) = path.last() else {
+        return 0;
+    };
+    if last == b'/' || last == b'\\' {
+        return 0;
+    }
+    for &b in path.iter().rev() {
+        if b == b'\\' {
+            return b'\\';
+        }
+        if b == b'/' {
+            return b'/';
+        }
+    }
+    b'/'
+}
+
+/// Matches `IsStringtableTokenChar` (`MissionHtmlLocalization.cpp`) using
+/// C-locale ASCII `isalnum`.
+#[inline]
+pub fn is_stringtable_token_char(ch: u8) -> bool {
+    ch.is_ascii_alphanumeric() || ch == b'_'
+}
+
+/// Matches `FormatGroupUnitLabel` (`InGameUIGroupUnitLabel.hpp`).
+pub fn format_group_unit_label(id: i32, leader: i32, show_debug_leader_suffix: bool) -> String {
+    if show_debug_leader_suffix && leader >= 0 {
+        format!("{id}({leader})")
+    } else {
+        format!("{id}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,5 +340,67 @@ mod tests {
         assert_eq!(autocomplete_typed_word_start(b"abc", -3), 0);
         assert_eq!(autocomplete_typed_word_start(b"a bc", 100), 2);
         assert_eq!(autocomplete_typed_word_start(b"", 5), 0);
+    }
+
+    #[test]
+    fn mission_html_localization_helpers() {
+        // count_printf_conversions
+        assert_eq!(count_printf_conversions(b""), 0);
+        assert_eq!(count_printf_conversions(b"plain text"), 0);
+        assert_eq!(count_printf_conversions(b"%%"), 0);
+        assert_eq!(count_printf_conversions(b"%% %d"), 1);
+        assert_eq!(count_printf_conversions(b"Briefing: %s (%s, %d)"), 3);
+        assert_eq!(count_printf_conversions(b"%-+ #012.34llx %zu %10.2f"), 3);
+        assert_eq!(count_printf_conversions(b"%"), 0);
+        assert_eq!(count_printf_conversions(b"%10"), 0);
+        assert_eq!(count_printf_conversions(b"%10."), 0);
+        assert_eq!(count_printf_conversions(b"%10.2ll"), 0);
+        assert_eq!(count_printf_conversions(b"a %d\0%s %d"), 1);
+        assert_eq!(count_printf_conversions(b"%%%d%%"), 1);
+
+        // format_starts_with_placeholder (C-locale isspace includes \x0b)
+        assert!(format_starts_with_placeholder(b"%s"));
+        assert!(format_starts_with_placeholder(b" \t\n\x0b\x0c\r%d"));
+        assert!(format_starts_with_placeholder(b"%%"));
+        assert!(!format_starts_with_placeholder(b""));
+        assert!(!format_starts_with_placeholder(b"   "));
+        assert!(!format_starts_with_placeholder(b"Briefing %s"));
+        assert!(!format_starts_with_placeholder(b" \0%s"));
+
+        // get_directory_path_len
+        assert_eq!(get_directory_path_len(b""), 0);
+        assert_eq!(get_directory_path_len(b"mission.sqm"), 0);
+        assert_eq!(get_directory_path_len(b"a/b/c.html"), 4);
+        assert_eq!(get_directory_path_len(b"a\\b\\c.html"), 4);
+        assert_eq!(get_directory_path_len(b"a/b\\c.html"), 4);
+        assert_eq!(get_directory_path_len(b"/"), 1);
+        assert_eq!(get_directory_path_len(b"a/b\0c/d"), 2);
+
+        // trailing_slash_byte
+        assert_eq!(trailing_slash_byte(b""), 0);
+        assert_eq!(trailing_slash_byte(b"dir/"), 0);
+        assert_eq!(trailing_slash_byte(b"dir\\"), 0);
+        assert_eq!(trailing_slash_byte(b"dir"), b'/');
+        assert_eq!(trailing_slash_byte(b"a\\b"), b'\\');
+        assert_eq!(trailing_slash_byte(b"a/b\\c"), b'\\');
+        assert_eq!(trailing_slash_byte(b"a\\b/c"), b'/');
+
+        // is_stringtable_token_char
+        for &b in b"azAZ09_" {
+            assert!(is_stringtable_token_char(b));
+        }
+        for &b in &[b'-', b' ', b'.', b'$', b'@', 0x00, 0x80, 0xFF] {
+            assert!(!is_stringtable_token_char(b));
+        }
+    }
+
+    #[test]
+    fn group_unit_label_formatting() {
+        assert_eq!(format_group_unit_label(1, 0, true), "1(0)");
+        assert_eq!(format_group_unit_label(12, 5, true), "12(5)");
+        assert_eq!(format_group_unit_label(12, -1, true), "12");
+        assert_eq!(format_group_unit_label(12, 5, false), "12");
+        assert_eq!(format_group_unit_label(-3, 0, true), "-3(0)");
+        assert_eq!(format_group_unit_label(i32::MIN, i32::MAX, true), "-2147483648(2147483647)");
     }
 }

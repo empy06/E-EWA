@@ -303,3 +303,47 @@ pub unsafe extern "C" fn prs_track_step_flip_quad_winding(normal_y: f32, verts: 
     let v = unsafe { &mut *(verts as *mut [i32; 4]) };
     entities::track_step_flip_quad_winding(normal_y, v)
 }
+
+/// # Safety
+/// `speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_parachute_body_friction(speed: *const f32, open: f32, out: *mut f32) {
+    if speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(speed as *const [f32; 3]) };
+    let res = entities::parachute_body_friction(s, open);
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `o_speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_seagull_body_friction(o_speed: *const f32, out: *mut f32) {
+    if o_speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `o_speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(o_speed as *const [f32; 3]) };
+    let res = entities::seagull_body_friction(s);
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}
+
+/// # Safety
+/// `o_speed` must point to 3 readable `f32` elements and `out` must point to 3 writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_seagull_wing_up_force(
+    o_speed: *const f32,
+    coef: f32,
+    wing_dive: f32,
+    out: *mut f32,
+) {
+    if o_speed.is_null() || out.is_null() {
+        return;
+    }
+    // SAFETY: caller promises `o_speed` holds 3 readable floats and `out` holds 3 writable floats.
+    let s = unsafe { *(o_speed as *const [f32; 3]) };
+    let res = entities::seagull_wing_up_force(s, coef, wing_dive);
+    unsafe { (out as *mut [f32; 3]).write(res) };
+}

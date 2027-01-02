@@ -170,6 +170,35 @@ extern "C"
                                                    int32_t* ack_player, int32_t* player_no, bool* session_terminated,
                                                    int32_t* why_session_terminated);
 
+    typedef struct PoseidonNetPlayerAckResponseMeta
+    {
+        uint16_t flags;
+        bool set_distant;
+        bool check_connectivity;
+    } PoseidonNetPlayerAckResponseMeta;
+
+    PoseidonNetPlayerAckResponseMeta prs_net_build_player_ack_response_meta(bool success, uint16_t msg_magic_flag,
+                                                                            uint16_t msg_vim_flag,
+                                                                            uint16_t msg_from_bcast_flag);
+
+    typedef struct PoseidonNetChannelMetricsConverted
+    {
+        int32_t latency_avg_ms;
+        uint32_t latency_act_ms;
+        uint32_t latency_min_ms;
+        uint8_t throughput_grow_mode;
+        uint8_t throughput_ping_mode;
+        uint8_t throughput_loss_mode;
+        float ack_wait_avg_sec;
+        float ack_wait_max_sec;
+    } PoseidonNetChannelMetricsConverted;
+
+    PoseidonNetChannelMetricsConverted prs_net_convert_channel_metrics(uint32_t latency_avg_us, uint32_t latency_act_us,
+                                                                       uint32_t latency_min_us, int32_t grow_mode,
+                                                                       int32_t grow_mode_ping, int32_t grow_mode_lost,
+                                                                       uint32_t revisited_ave_age,
+                                                                       uint32_t revisited_max_age);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

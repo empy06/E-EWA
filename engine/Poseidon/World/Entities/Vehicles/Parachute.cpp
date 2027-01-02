@@ -22,6 +22,10 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldEntities.h>
+#endif
+
 #if _ENABLE_CHEATS
 #define ARROWS 1
 #else
@@ -114,6 +118,12 @@ void ParachuteType::DeinitShape()
 
 static Vector3 BodyFriction(Vector3Val speed, float open)
 {
+#if POSEIDON_USE_RUST
+    const float inSpeed[3] = {speed[0], speed[1], speed[2]};
+    float outFriction[3] = {0.0f, 0.0f, 0.0f};
+    prs_parachute_body_friction(inSpeed, open, outFriction);
+    return Vector3(outFriction[0], outFriction[1], outFriction[2]);
+#else
     // something between quadratic and linear
     float openFactor = open * open * 0.75 + open * 0.25;
     Vector3 friction;
@@ -124,6 +134,7 @@ static Vector3 BodyFriction(Vector3Val speed, float open)
     friction[1] = speed[1] * fabs(speed[1]) * 30 * quadCoef + speed[1] * 100 * linCoef;
     friction[2] = speed[2] * fabs(speed[2]) * 10 * quadCoef + speed[2] * 30 * linCoef;
     return friction;
+#endif
 }
 
 #define FAST_COEF (1.0 / 25) // use fast/slow simulation mode

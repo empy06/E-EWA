@@ -8,20 +8,23 @@ use poseidon_ui::{
     autocomplete_word_filter, build_display_startup_overrides, build_settings_for_ratio,
     calculate_main_menu_mods_placement, can_row_adjust_value, can_row_invoke_action,
     can_row_open_binding, can_row_receive_focus, center_ratio_rect, clamp_preferred_view_distance,
-    compute_wrap_breaks, context_controls_prefix, derive_graphics_preset_from_tiers,
-    derive_view_distances, effective_view, format_cell, format_marquee, format_truncated,
-    graphics_fps_cap_for_refresh_rate, graphics_object_lod_tier_to_bias,
+    compute_wrap_breaks, context_controls_prefix, count_printf_conversions,
+    derive_graphics_preset_from_tiers, derive_view_distances, effective_view, format_cell,
+    format_group_unit_label, format_marquee, format_starts_with_placeholder, format_truncated,
+    get_directory_path_len, graphics_fps_cap_for_refresh_rate, graphics_object_lod_tier_to_bias,
     graphics_terrain_grid_for_tier, graphics_vsync_to_interval, has_any_modifier,
     infer_preset_from_settings, is_display_windowed_size, is_gamepad_code, is_kbm_code,
-    is_wrap_whitespace, lateral_pillarbox_width, logical_2d_rect, marquee_offset, matches_preset,
-    meter_bar_geom, migrate_graphics_config, migrate_legacy_display_style,
-    migrate_mouse_sensitivity, normalize_audio_volumes, normalize_display_monitor_and_mode,
-    normalize_display_refresh_and_aspect, normalize_display_resolution, normalize_gamepad_config,
-    normalize_graphics_config, normalize_modifier_list, normalize_mouse_config, parse_rect_kind,
+    is_stringtable_token_char, is_wrap_whitespace, lateral_pillarbox_width, logical_2d_rect,
+    marquee_offset, matches_preset, meter_bar_geom, migrate_graphics_config,
+    migrate_legacy_display_style, migrate_mouse_sensitivity, normalize_audio_volumes,
+    normalize_display_monitor_and_mode, normalize_display_refresh_and_aspect,
+    normalize_display_resolution, normalize_gamepad_config, normalize_graphics_config,
+    normalize_modifier_list, normalize_mouse_config, parse_rect_kind,
     pick_graphics_preset_from_ram, progress_fill_rect, progress_percent, ratio_for_clamp,
     ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy, resolve_rect,
     resolve_settings, resolve_view_distances, sanitize_ratio, should_seed_context_defaults,
-    slot_for_control_idc, suggest_dimensions, utf8_codepoint_bytes, utf8_length, AspectSettings,
+    slot_for_control_idc, suggest_dimensions, trailing_slash_byte, utf8_codepoint_bytes,
+    utf8_length, AspectSettings,
     DisplayStartupOverrideRequest, DisplayStartupOverrides, DisplayStyle, GraphicsConfigFields,
     LiveControls, MainMenuControlRect, MouseConfigTuning, PolicyInput, PolicyResult,
     PresentationRect, Preset, RectKind, RowKind, UltrawideClamp, ViewDistanceLimits, ViewDistances,
@@ -1217,4 +1220,88 @@ pub unsafe extern "C" fn prs_ui_autocomplete_typed_word_start(
     // SAFETY: caller promises `bytes` holds `len` readable bytes.
     let slice = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), len) };
     autocomplete_typed_word_start(slice, caret)
+}
+
+// --- MissionHtmlLocalization ---
+
+/// # Safety
+/// `format` must be readable for `len` bytes when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_count_printf_conversions(format: *const c_char, len: usize) -> i32 {
+    if format.is_null() || len == 0 {
+        return 0;
+    }
+    // SAFETY: caller promises `format` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(format.cast::<u8>(), len) };
+    count_printf_conversions(slice)
+}
+
+/// # Safety
+/// `format` must be readable for `len` bytes when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_format_starts_with_placeholder(
+    format: *const c_char,
+    len: usize,
+) -> bool {
+    if format.is_null() || len == 0 {
+        return false;
+    }
+    // SAFETY: caller promises `format` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(format.cast::<u8>(), len) };
+    format_starts_with_placeholder(slice)
+}
+
+/// # Safety
+/// `filename` must be readable for `len` bytes when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_get_directory_path_len(filename: *const c_char, len: usize) -> usize {
+    if filename.is_null() || len == 0 {
+        return 0;
+    }
+    // SAFETY: caller promises `filename` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(filename.cast::<u8>(), len) };
+    get_directory_path_len(slice)
+}
+
+/// # Safety
+/// `path` must be readable for `len` bytes when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_trailing_slash_byte(path: *const c_char, len: usize) -> u8 {
+    if path.is_null() || len == 0 {
+        return 0;
+    }
+    // SAFETY: caller promises `path` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(path.cast::<u8>(), len) };
+    trailing_slash_byte(slice)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_is_stringtable_token_char(ch: u8) -> bool {
+    is_stringtable_token_char(ch)
+}
+
+// --- InGameUIGroupUnitLabel ---
+
+/// # Safety
+/// `output` must be writable for `output_size` bytes when `output_size > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_format_group_unit_label(
+    output: *mut c_char,
+    output_size: usize,
+    id: i32,
+    leader: i32,
+    show_debug_leader_suffix: bool,
+) -> usize {
+    let formatted = format_group_unit_label(id, leader, show_debug_leader_suffix);
+    let bytes = formatted.as_bytes();
+    if output.is_null() || output_size == 0 {
+        return 0;
+    }
+    let n = bytes.len().min(output_size - 1);
+    // SAFETY: caller promises `output` holds `output_size` writable bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), output.cast::<u8>(), n);
+        *output.add(n) = 0;
+    }
+    n
 }

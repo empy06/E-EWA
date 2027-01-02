@@ -68,6 +68,10 @@ extern "C"
     float prs_track_step_sim_precision(float track_time_to_live);
     bool prs_track_step_flip_quad_winding(float normal_y, int32_t verts[4]);
 
+    void prs_parachute_body_friction(const float speed[3], float open, float out[3]);
+    void prs_seagull_body_friction(const float o_speed[3], float out[3]);
+    void prs_seagull_wing_up_force(const float o_speed[3], float coef, float wing_dive, float out[3]);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
