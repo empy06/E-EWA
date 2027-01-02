@@ -21,7 +21,9 @@ pub use config::{
     apply_display_startup_overrides, apply_graphics_preset_to_tiers,
     build_display_startup_overrides, clamp_audio_volume, clamp_preferred_view_distance,
     context_controls_prefix, derive_graphics_preset_from_tiers, derive_view_distances,
-    effective_view, graphics_fps_cap_for_refresh_rate, has_any_modifier, is_display_windowed_size,
+    effective_view, graphics_fps_cap_for_refresh_rate, graphics_object_lod_tier_to_bias,
+    graphics_terrain_grid_for_tier, graphics_vsync_to_interval, has_any_modifier,
+    is_display_windowed_size,
     is_gamepad_code, is_kbm_code, migrate_graphics_config, migrate_legacy_display_style,
     migrate_mouse_sensitivity, normalize_audio_volumes, normalize_display_monitor_and_mode,
     normalize_display_refresh_and_aspect, normalize_display_resolution, normalize_gamepad_config,
@@ -50,7 +52,10 @@ pub use scroll_list::{
     format_cell, format_marquee, format_truncated, marquee_offset, slot_for_control_idc,
     utf8_length, RowKind, K_MARQUEE_SEP_LEN, K_PAUSE_MS, K_SCROLL_PERIOD_MS, K_VISIBLE_SLOTS,
 };
-pub use text::{compute_wrap_breaks, is_wrap_whitespace, utf8_codepoint_bytes};
+pub use text::{
+    autocomplete_is_part_of_word, autocomplete_typed_word_start, autocomplete_word_filter,
+    compute_wrap_breaks, is_wrap_whitespace, utf8_codepoint_bytes,
+};
 pub use widgets::{
     advance_meter_bar, cpp_clamp, meter_bar_geom, progress_fill_rect, progress_percent,
 };

@@ -336,6 +336,103 @@ pub fn track_alpha_to_byte(alpha: f32) -> u8 {
     crate::terrain::to_int_floor(alpha * 255.0_f32).clamp(0, 255) as u8
 }
 
+/// Pure exhaust smoke parameters computed in `TankOrCar::SimulateExhaust`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TankExhaustParams {
+    pub alpha: f32,
+    pub density: f32,
+    pub speed_scale: f32,
+    pub color_scale: f32,
+}
+
+/// Matches `TankOrCar::GetSteerAheadSimul()` and `TankOrCar::GetSteerAheadPlan()` in
+/// `engine/Poseidon/World/Entities/Vehicles/TankOrCar.cpp`.
+#[inline]
+pub fn tank_steer_ahead(
+    mut base_val: f32,
+    can_float: bool,
+    water_contact: bool,
+    land_contact: bool,
+) -> f32 {
+    if can_float && water_contact && !land_contact {
+        base_val *= 8.0_f32;
+    }
+    base_val
+}
+
+/// Matches `TankOrCar::GetPrecision()` in
+/// `engine/Poseidon/World/Entities/Vehicles/TankOrCar.cpp`.
+#[inline]
+pub fn tank_precision(mut base_val: f32, can_float: bool, water_contact: bool) -> f32 {
+    if can_float && water_contact {
+        base_val *= 3.0_f32;
+    }
+    base_val
+}
+
+/// Matches the pure smoke-parameter math in `TankOrCar::SimulateExhaust` in
+/// `engine/Poseidon/World/Entities/Vehicles/TankOrCar.cpp`.
+///
+/// Preserves exact C++ `double` literal promotions (`0.2`, `0.3`, `0.1`, `0.5`, `0.05`)
+/// and `floatMin` / `saturate` NaN behavior.
+#[inline]
+pub fn tank_exhaust_params(
+    thrust: f32,
+    thrust_wanted: f32,
+    dammage: f32,
+    gear_sound: bool,
+    exhaust_size: f32,
+) -> TankExhaustParams {
+    let mut more_thrust = thrust_wanted - thrust;
+    if more_thrust < 0.0_f32 {
+        more_thrust = 0.0_f32;
+    } else if more_thrust > 0.2_f32 {
+        more_thrust = 0.2_f32;
+    }
+    let mut intensity =
+        (f64::from(thrust) * 0.3_f64 + f64::from(more_thrust * 3.0_f32) + 0.1_f64) as f32;
+    if gear_sound {
+        intensity = 1.0_f32;
+    }
+    intensity = (f64::from(intensity) + f64::from(dammage) * 0.2_f64) as f32;
+    intensity *= 1.0_f32 + dammage;
+    let alpha = (f64::from(intensity) * 0.3_f64) as f32;
+    let density = (f64::from(intensity) * 0.5_f64 + 0.05_f64) as f32;
+    let min_size = if 1.0_f32 < exhaust_size { 1.0_f32 } else { exhaust_size };
+    let speed_scale = 9.0_f32 * min_size;
+    let color_scale = 1.0_f32 - dammage;
+    TankExhaustParams { alpha, density, speed_scale, color_scale }
+}
+
+/// Matches `TrackStep::TrackStep` simulation precision in
+/// `engine/Poseidon/World/Entities/Vehicles/Tracks.cpp`:
+/// `float timeDelta = trackTimeToLive * 0.05; floatMax(0.1, timeDelta);`
+#[inline]
+pub fn track_step_sim_precision(track_time_to_live: f32) -> f32 {
+    let time_delta = (f64::from(track_time_to_live) * 0.05_f64) as f32;
+    if 0.1_f32 > time_delta {
+        0.1_f32
+    } else {
+        time_delta
+    }
+}
+
+/// Matches `TrackStep::Change` quad face-winding flip in
+/// `engine/Poseidon/World/Entities/Vehicles/Tracks.cpp`.
+///
+/// If `normal_y > 0.0`, swaps `(verts[0], verts[1])` and `(verts[2], verts[3])` and returns `true`.
+#[inline]
+pub fn track_step_flip_quad_winding(normal_y: f32, verts: &mut [i32; 4]) -> bool {
+    if normal_y > 0.0_f32 {
+        verts.swap(0, 1);
+        verts.swap(2, 3);
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,5 +609,64 @@ mod tests {
         assert_eq!(track_alpha_to_byte(f32::INFINITY), 255);
         // 0.5 * 255 = 127.5; toInt(127.5 - 0.5) = toInt(127.0) = 127.
         assert_eq!(track_alpha_to_byte(0.5), 127);
+    }
+
+    #[test]
+    fn tank_steer_precision_and_exhaust() {
+        assert_eq!(tank_steer_ahead(2.5, true, true, false).to_bits(), 20.0_f32.to_bits());
+        assert_eq!(tank_steer_ahead(2.5, true, true, true).to_bits(), 2.5_f32.to_bits());
+        assert_eq!(tank_steer_ahead(2.5, true, false, false).to_bits(), 2.5_f32.to_bits());
+        assert_eq!(tank_steer_ahead(2.5, false, true, false).to_bits(), 2.5_f32.to_bits());
+
+        assert_eq!(tank_precision(1.5, true, true).to_bits(), 4.5_f32.to_bits());
+        assert_eq!(tank_precision(1.5, true, false).to_bits(), 1.5_f32.to_bits());
+        assert_eq!(tank_precision(1.5, false, true).to_bits(), 1.5_f32.to_bits());
+
+        let p = tank_exhaust_params(0.5, 0.9, 0.25, false, 0.6);
+        let more_thrust = 0.2_f32;
+        let intensity = (((f64::from(0.5_f32) * 0.3_f64 + f64::from(more_thrust * 3.0_f32) + 0.1_f64)
+            as f32) as f64
+            + f64::from(0.25_f32) * 0.2_f64) as f32
+            * 1.25_f32;
+        assert_eq!(p.alpha.to_bits(), ((f64::from(intensity) * 0.3_f64) as f32).to_bits());
+        assert_eq!(
+            p.density.to_bits(),
+            ((f64::from(intensity) * 0.5_f64 + 0.05_f64) as f32).to_bits()
+        );
+        assert_eq!(p.speed_scale.to_bits(), (9.0_f32 * 0.6_f32).to_bits());
+        assert_eq!(p.color_scale.to_bits(), 0.75_f32.to_bits());
+
+        // gear_sound overrides base intensity to 1.0 before damage scaling.
+        let pg = tank_exhaust_params(0.0, 0.0, 0.5, true, 2.5);
+        assert_eq!(pg.speed_scale.to_bits(), 9.0_f32.to_bits());
+        assert_eq!(pg.color_scale.to_bits(), 0.5_f32.to_bits());
+        let g_int = ((1.0_f64 + f64::from(0.5_f32) * 0.2_f64) as f32) * 1.5_f32;
+        assert_eq!(pg.alpha.to_bits(), ((f64::from(g_int) * 0.3_f64) as f32).to_bits());
+
+        // NaN exhaust_size propagates through floatMin(1, exhaust_size).
+        let pn = tank_exhaust_params(0.0, 0.0, 0.0, false, f32::NAN);
+        assert!(pn.speed_scale.is_nan());
+    }
+
+    #[test]
+    fn track_step_precision_and_winding() {
+        assert_eq!(track_step_sim_precision(0.0).to_bits(), 0.1_f32.to_bits());
+        assert_eq!(track_step_sim_precision(1.0).to_bits(), 0.1_f32.to_bits());
+        assert_eq!(track_step_sim_precision(2.0).to_bits(), 0.1_f32.to_bits());
+        assert_eq!(
+            track_step_sim_precision(10.0).to_bits(),
+            ((10.0_f64 * 0.05_f64) as f32).to_bits()
+        );
+        assert!(track_step_sim_precision(f32::NAN).is_nan());
+
+        let mut v = [1, 0, 2, 3];
+        assert!(track_step_flip_quad_winding(0.5, &mut v));
+        assert_eq!(v, [0, 1, 3, 2]);
+        assert!(!track_step_flip_quad_winding(0.0, &mut v));
+        assert_eq!(v, [0, 1, 3, 2]);
+        assert!(!track_step_flip_quad_winding(-1.0, &mut v));
+        assert_eq!(v, [0, 1, 3, 2]);
+        assert!(!track_step_flip_quad_winding(f32::NAN, &mut v));
+        assert_eq!(v, [0, 1, 3, 2]);
     }
 }

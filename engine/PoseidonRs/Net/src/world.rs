@@ -1227,6 +1227,52 @@ pub fn find_net_transport_pending_create_player(player_ids: &[i32], target_playe
     -1
 }
 
+// --- HttpTestRewrite ---
+
+/// Mirrors `IsHttpTestRewriteValid` (`HttpTestRewrite.cpp`).
+#[inline]
+pub fn is_http_test_rewrite_valid(source: &[u8], target: &[u8]) -> bool {
+    let source_is_http = source.starts_with(b"http://") || source.starts_with(b"https://");
+    let target_is_loopback = target.starts_with(b"http://127.0.0.1:")
+        || target.starts_with(b"http://localhost:")
+        || target.starts_with(b"http://[::1]:");
+    source_is_http && target_is_loopback
+}
+
+// --- NetTransportClientControlMessage ---
+
+/// Mirrors `TryHandleNetTransportClientControlMessage` (`NetTransportClientControlMessage.hpp`).
+pub fn try_handle_net_transport_client_control_message(
+    magic: u32,
+    data: &[u8],
+    ack_player: &mut i32,
+    player_no: &mut i32,
+    session_terminated: &mut bool,
+    why_session_terminated: &mut i32,
+) -> bool {
+    match magic {
+        MAGIC_ACK_PLAYER => {
+            if data.len() != ACK_PLAYER_PACKET_SIZE {
+                return false;
+            }
+            let packet_result = i32::from_le_bytes([data[4], data[5], data[6], data[7]]);
+            let packet_player_no = i32::from_le_bytes([data[8], data[9], data[10], data[11]]);
+            try_apply_net_transport_ack_player(
+                packet_result,
+                packet_player_no,
+                ack_player,
+                player_no,
+            )
+        }
+        MAGIC_TERMINATE_SESSION => {
+            *session_terminated = true;
+            *why_session_terminated = parse_terminate_reason(data) as i32;
+            true
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2126,5 +2172,101 @@ mod tests {
         assert_eq!(find_net_transport_pending_create_player(&[3, 7, 9, 7], 7), 1);
         assert_eq!(find_net_transport_pending_create_player(&[3, 7, 9], 9), 2);
         assert_eq!(find_net_transport_pending_create_player(&[3, 7, 9], 42), -1);
+    }
+
+    #[test]
+    fn http_test_rewrite_valid_cases() {
+        assert!(is_http_test_rewrite_valid(b"http://example.com/a", b"http://127.0.0.1:8080/a"));
+        assert!(is_http_test_rewrite_valid(b"https://example.com/a", b"http://localhost:3000"));
+        assert!(is_http_test_rewrite_valid(b"https://example.com", b"http://[::1]:9000/x"));
+        assert!(!is_http_test_rewrite_valid(b"ftp://example.com", b"http://127.0.0.1:8080"));
+        assert!(!is_http_test_rewrite_valid(b"HTTP://example.com", b"http://127.0.0.1:8080"));
+        assert!(!is_http_test_rewrite_valid(b"http://example.com", b"https://127.0.0.1:8080"));
+        assert!(!is_http_test_rewrite_valid(b"http://example.com", b"http://127.0.0.1/no-port"));
+        assert!(!is_http_test_rewrite_valid(b"", b""));
+    }
+
+    #[test]
+    fn client_control_message_dispatch_and_sizes() {
+        let mut ack = CONNECT_RESULT_NONE;
+        let mut pno = -1;
+        let mut term = false;
+        let mut why = NTR_OTHER as i32;
+
+        // AckPlayerPacket with wrong length fails without mutating state.
+        let ack_pkt = build_ack_player_packet(CONNECT_RESULT_OK, 42);
+        assert!(!try_handle_net_transport_client_control_message(
+            MAGIC_ACK_PLAYER,
+            &ack_pkt[..11],
+            &mut ack,
+            &mut pno,
+            &mut term,
+            &mut why,
+        ));
+        assert_eq!((ack, pno, term, why), (CONNECT_RESULT_NONE, -1, false, NTR_OTHER as i32));
+
+        // Valid AckPlayerPacket applies once.
+        assert!(try_handle_net_transport_client_control_message(
+            MAGIC_ACK_PLAYER,
+            &ack_pkt,
+            &mut ack,
+            &mut pno,
+            &mut term,
+            &mut why,
+        ));
+        assert_eq!((ack, pno, term), (CONNECT_RESULT_OK, 42, false));
+
+        // Second AckPlayerPacket is ignored.
+        let ack_pkt2 = build_ack_player_packet(CONNECT_RESULT_ERROR, 99);
+        assert!(!try_handle_net_transport_client_control_message(
+            MAGIC_ACK_PLAYER,
+            &ack_pkt2,
+            &mut ack,
+            &mut pno,
+            &mut term,
+            &mut why,
+        ));
+        assert_eq!((ack, pno), (CONNECT_RESULT_OK, 42));
+
+        // TerminateSessionPacket sets terminated + parsed reason.
+        let term_pkt = build_terminate_session_packet(NTR_KICKED);
+        assert!(try_handle_net_transport_client_control_message(
+            MAGIC_TERMINATE_SESSION,
+            &term_pkt,
+            &mut ack,
+            &mut pno,
+            &mut term,
+            &mut why,
+        ));
+        assert!(term);
+        assert_eq!(why, NTR_KICKED as i32);
+
+        // Short TerminateSessionPacket still terminates with NTR_OTHER.
+        let mut term2 = false;
+        let mut why2 = NTR_BANNED as i32;
+        assert!(try_handle_net_transport_client_control_message(
+            MAGIC_TERMINATE_SESSION,
+            &[1, 2, 3],
+            &mut ack,
+            &mut pno,
+            &mut term2,
+            &mut why2,
+        ));
+        assert!(term2);
+        assert_eq!(why2, NTR_OTHER as i32);
+
+        // Unknown magic returns false without mutating state.
+        let mut term3 = false;
+        let mut why3 = NTR_TIMEOUT as i32;
+        assert!(!try_handle_net_transport_client_control_message(
+            0x1234_5678,
+            &term_pkt,
+            &mut ack,
+            &mut pno,
+            &mut term3,
+            &mut why3,
+        ));
+        assert!(!term3);
+        assert_eq!(why3, NTR_TIMEOUT as i32);
     }
 }

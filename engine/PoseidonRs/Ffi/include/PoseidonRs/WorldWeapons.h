@@ -50,6 +50,11 @@ extern "C"
 
     int32_t prs_select_random_sound_index(const float* probs, size_t count, float probab);
 
+    bool prs_damage_has_geometry(bool is_destroyed, int32_t destr_type);
+
+    /* Returns 0 = ignore, 1 = set, 2 = clear. */
+    int32_t prs_damage_set_total_action(float current, float val);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

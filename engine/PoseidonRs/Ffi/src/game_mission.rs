@@ -1,7 +1,8 @@
 //! C interface to `poseidon_game::mission`.
 
 use poseidon_game::mission::{
-    self, AsoDoor, AsoIterField, AsoIteratorState, OperDoor, OperPathStep, TitleEffectTimed,
+    self, AsoDoor, AsoIterField, AsoIteratorState, OperDoor, OperMapFieldCell, OperPathStep,
+    TitleEffectTimed,
 };
 
 /// Matches `OperHeuristic(float dx, float dz)`.
@@ -646,4 +647,64 @@ pub unsafe extern "C" fn prs_oper_map_is_intersection(
         }
     }
     hit
+}
+
+/// Matches the bounds check and `OperItemRange` cell decomposition in
+/// `OperMap::GetFieldCost` (`engine/Poseidon/Game/OperMap.cpp`).
+///
+/// # Safety
+/// If `out` is non-null, it must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_map_field_cell(
+    x: i32,
+    z: i32,
+    oper_item_range: i32,
+    land_range: i32,
+    out: *mut OperMapFieldCell,
+) -> bool {
+    let Some(cell) = mission::oper_map_field_cell(x, z, oper_item_range, land_range) else {
+        return false;
+    };
+    if !out.is_null() {
+        // SAFETY: caller promises `out` is valid and writable when non-null.
+        unsafe { out.write(cell) };
+    }
+    true
+}
+
+/// Matches the initial `nMax` calculation and `< 160` guard in
+/// `OperMap::FindNearestEmpty` (`engine/Poseidon/Game/OperMap.cpp`).
+///
+/// # Safety
+/// If `out_nmax` is non-null, it must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_oper_map_find_nearest_empty_nmax(
+    x: i32,
+    z: i32,
+    xbase: i32,
+    zbase: i32,
+    xsize: i32,
+    zsize: i32,
+    out_nmax: *mut i32,
+) -> bool {
+    let Some(n_max) = mission::oper_map_find_nearest_empty_nmax(x, z, xbase, zbase, xsize, zsize)
+    else {
+        return false;
+    };
+    if !out_nmax.is_null() {
+        // SAFETY: caller promises `out_nmax` is valid and writable when non-null.
+        unsafe { out_nmax.write(n_max) };
+    }
+    true
+}
+
+/// Matches the soldier house-distance `nMax` clamp in `OperMap::FindNearestEmpty`
+/// (`engine/Poseidon/Game/OperMap.cpp`).
+#[no_mangle]
+pub extern "C" fn prs_oper_map_clamp_nmax_for_house_dist(
+    n_max: i32,
+    nearest_dist2: f32,
+    inv_oper_item_grid: f32,
+) -> i32 {
+    mission::oper_map_clamp_nmax_for_house_dist(n_max, nearest_dist2, inv_oper_item_grid)
 }

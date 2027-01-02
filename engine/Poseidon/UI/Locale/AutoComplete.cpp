@@ -6,6 +6,9 @@
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace Poseidon
 {
@@ -67,15 +70,23 @@ void AutoComplete::AddWord(const char* word)
 
 inline bool IsPartOfWord(char c)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_autocomplete_is_part_of_word(static_cast<uint8_t>(c));
+#else
     // quote marks supposed to be a part of word
     // this makes autocomplete more context sensitive, as it can distinguish
     // between language keywords and often used user strings
     return isalnum(c) || c == '_' || c == '"';
+#endif
 }
 static bool WordFilter(const char* word)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_autocomplete_word_filter(word ? static_cast<uint8_t>(*word) : 0);
+#else
     char c = *word;
     return isalnum(c) || c == '_';
+#endif
 }
 
 void AutoComplete::AddDictionary(GameState* state)
@@ -87,6 +98,17 @@ void AutoComplete::AddDictionary(GameState* state)
 
 static RString GetTypedWord(RString text, int caret)
 {
+#if POSEIDON_USE_RUST
+    const char* beg = text;
+    const size_t len = static_cast<size_t>(text.GetLength());
+    const size_t start = prs_ui_autocomplete_typed_word_start(beg, len, caret);
+    if (caret <= 0)
+    {
+        return RString(beg, 0);
+    }
+    const size_t end = static_cast<size_t>(caret) < len ? static_cast<size_t>(caret) : len;
+    return RString(beg + start, static_cast<int>(end - start));
+#else
     // typed word ends at caret position
     const char* beg = text;
     const char* endWord = beg + caret;
@@ -102,6 +124,7 @@ static RString GetTypedWord(RString text, int caret)
     }
     // begWord to beg is word part
     return RString(begWord, endWord - begWord);
+#endif
 }
 
 static int CountMatch(const char* s1, const char* s2)

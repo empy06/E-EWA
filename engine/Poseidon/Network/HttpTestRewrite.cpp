@@ -2,6 +2,9 @@
 
 #include <mutex>
 #include <utility>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 
 namespace Poseidon
 {
@@ -20,10 +23,14 @@ bool StartsWith(std::string_view value, std::string_view prefix)
 
 bool IsHttpTestRewriteValid(std::string_view source, std::string_view target)
 {
+#if POSEIDON_USE_RUST
+    return prs_net_http_test_rewrite_valid(source.data(), source.size(), target.data(), target.size());
+#else
     const bool sourceIsHttp = StartsWith(source, "http://") || StartsWith(source, "https://");
     const bool targetIsLoopback = StartsWith(target, "http://127.0.0.1:") || StartsWith(target, "http://localhost:") ||
                                   StartsWith(target, "http://[::1]:");
     return sourceIsHttp && targetIsLoopback;
+#endif
 }
 
 std::string ResolveHttpTestUrl(std::string_view url, const std::vector<HttpTestRewrite>& rewrites)

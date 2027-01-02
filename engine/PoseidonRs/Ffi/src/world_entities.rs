@@ -1,7 +1,7 @@
 //! C interface to `poseidon_world::entities`.
 
 use poseidon_core::math::{Matrix3, Matrix4};
-use poseidon_world::entities::{self, ManLipInfoItem};
+use poseidon_world::entities::{self, ManLipInfoItem, TankExhaustParams};
 
 /// # Safety
 /// `gear_wanted` and `gear_change_time_ms` must be valid writable pointers.
@@ -250,4 +250,62 @@ pub extern "C" fn prs_step_track_alpha(
 #[no_mangle]
 pub extern "C" fn prs_track_alpha_to_byte(alpha: f32) -> u8 {
     entities::track_alpha_to_byte(alpha)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_tank_steer_ahead(
+    base_val: f32,
+    can_float: bool,
+    water_contact: bool,
+    land_contact: bool,
+) -> f32 {
+    entities::tank_steer_ahead(base_val, can_float, water_contact, land_contact)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_tank_precision(
+    base_val: f32,
+    can_float: bool,
+    water_contact: bool,
+) -> f32 {
+    entities::tank_precision(base_val, can_float, water_contact)
+}
+
+/// # Safety
+/// `out` must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_tank_exhaust_params(
+    thrust: f32,
+    thrust_wanted: f32,
+    dammage: f32,
+    gear_sound: bool,
+    exhaust_size: f32,
+    out: *mut TankExhaustParams,
+) {
+    if out.is_null() {
+        return;
+    }
+    let res = entities::tank_exhaust_params(thrust, thrust_wanted, dammage, gear_sound, exhaust_size);
+    // SAFETY: caller promises `out` is valid and writable.
+    unsafe { out.write(res) };
+}
+
+#[no_mangle]
+pub extern "C" fn prs_track_step_sim_precision(track_time_to_live: f32) -> f32 {
+    entities::track_step_sim_precision(track_time_to_live)
+}
+
+/// # Safety
+/// `verts` must point to 4 writable `i32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn prs_track_step_flip_quad_winding(
+    normal_y: f32,
+    verts: *mut i32,
+) -> bool {
+    if verts.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `verts` points to 4 writable `i32` elements.
+    let v = unsafe { &mut *(verts as *mut [i32; 4]) };
+    entities::track_step_flip_quad_winding(normal_y, v)
 }

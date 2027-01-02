@@ -1089,6 +1089,43 @@ float OperMap::GetCost(int xf, int zf, int dir, bool locks, EntityAI* veh, bool 
 
 float OperMap::GetFieldCost(int x, int z, bool locks, EntityAI* veh, bool soldier)
 {
+#if POSEIDON_USE_RUST
+    PrsOperMapFieldCell cell{};
+    if (!prs_oper_map_field_cell(x, z, OperItemRange, LandRange, &cell))
+    {
+        return SET_UNACCESSIBLE;
+    }
+
+    if (locks && GLOB_LAND->LockingCache()->IsLocked(x, z, soldier))
+    {
+        return SET_UNACCESSIBLE;
+    }
+
+    int x0 = cell.x0;
+    int z0 = cell.z0;
+    for (int i = 0; i < _fields.Size(); i++)
+    {
+        if (_fields[i]->_x == x0 && _fields[i]->_z == z0)
+        {
+            x0 = cell.x1;
+            z0 = cell.z1;
+            OperItemType type = soldier ? _fields[i]->_items[z0][x0]._typeSoldier : _fields[i]->_items[z0][x0]._type;
+            return _fields[i]->_baseCost * veh->GetTypeCost(type);
+        }
+    }
+    // field not found
+#if FIELD_ON_DEMAND
+    int mask = MASK_AVOID_OBJECTS | MASK_PREFER_ROADS | MASK_USE_BUFFER;
+    OperField* field = CreateField(x0, z0, mask, veh);
+    PoseidonAssert(field);
+    x0 = cell.x1;
+    z0 = cell.z1;
+    OperItemType type = soldier ? field->_items[z0][x0]._typeSoldier : field->_items[z0][x0]._type;
+    return field->_baseCost * veh->GetTypeCost(type);
+#else
+    return SET_UNACCESSIBLE;
+#endif
+#else
     if (x < 0 || x >= OperItemRange * LandRange || z < 0 || z >= OperItemRange * LandRange)
     {
         return SET_UNACCESSIBLE;
@@ -1122,6 +1159,7 @@ float OperMap::GetFieldCost(int x, int z, bool locks, EntityAI* veh, bool soldie
     return field->_baseCost * veh->GetTypeCost(type);
 #else
     return SET_UNACCESSIBLE;
+#endif
 #endif
 }
 
@@ -1192,6 +1230,15 @@ bool OperMap::FindNearestEmpty(int& x, int& z, float xf, float zf, int xbase, in
     int xt, zt;
     int t;
     bool inner;
+#if POSEIDON_USE_RUST
+    int nMax = 0;
+    bool nMaxOk = prs_oper_map_find_nearest_empty_nmax(x, z, xbase, zbase, xsize, zsize, &nMax);
+    AssertDebug(nMaxOk);
+    if (!nMaxOk)
+    {
+        return false;
+    }
+#else
     int nMax = xrest;
     if (zrest > nMax)
     {
@@ -1213,6 +1260,7 @@ bool OperMap::FindNearestEmpty(int& x, int& z, float xf, float zf, int xbase, in
     {
         return false;
     }
+#endif
 
     const float operItemGrid = OperItemGrid;
 
@@ -1262,9 +1310,13 @@ bool OperMap::FindNearestEmpty(int& x, int& z, float xf, float zf, int xbase, in
         // limit nMax with position already found in house
         if (nearestDist2 < 1e9)
         {
+#if POSEIDON_USE_RUST
+            nMax = prs_oper_map_clamp_nmax_for_house_dist(nMax, nearestDist2, InvOperItemGrid);
+#else
             float maxDist = sqrt(nearestDist2) * H_SQRT2;
             int maxDistGrid = toIntCeil(maxDist * InvOperItemGrid);
             saturateMin(nMax, maxDistGrid);
+#endif
 
 #if _ENABLE_CHEATS
             if (CHECK_DIAG(DECostMap))

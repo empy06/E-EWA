@@ -4,12 +4,15 @@ use std::ffi::{c_char, c_void, CStr};
 
 use poseidon_ui::{
     advance_meter_bar, apply_centered_ui_band, apply_display_startup_overrides,
-    apply_graphics_preset_to_tiers, build_display_startup_overrides, build_settings_for_ratio,
+    apply_graphics_preset_to_tiers, autocomplete_is_part_of_word, autocomplete_typed_word_start,
+    autocomplete_word_filter, build_display_startup_overrides, build_settings_for_ratio,
     calculate_main_menu_mods_placement, can_row_adjust_value, can_row_invoke_action,
     can_row_open_binding, can_row_receive_focus, center_ratio_rect, clamp_preferred_view_distance,
     compute_wrap_breaks, context_controls_prefix, derive_graphics_preset_from_tiers,
     derive_view_distances, effective_view, format_cell, format_marquee, format_truncated,
-    graphics_fps_cap_for_refresh_rate, has_any_modifier, infer_preset_from_settings,
+    graphics_fps_cap_for_refresh_rate, graphics_object_lod_tier_to_bias,
+    graphics_terrain_grid_for_tier, graphics_vsync_to_interval, has_any_modifier,
+    infer_preset_from_settings,
     is_display_windowed_size, is_gamepad_code, is_kbm_code, is_wrap_whitespace,
     lateral_pillarbox_width, logical_2d_rect, marquee_offset, matches_preset, meter_bar_geom,
     migrate_graphics_config, migrate_legacy_display_style, migrate_mouse_sensitivity,
@@ -1170,4 +1173,49 @@ pub extern "C" fn prs_ui_context_controls_prefix(ctx: i32) -> *const c_char {
 #[no_mangle]
 pub extern "C" fn prs_ui_context_controls_should_seed_defaults(version: i32) -> bool {
     should_seed_context_defaults(version)
+}
+
+// --- GraphicsApply ---
+
+#[no_mangle]
+pub extern "C" fn prs_ui_graphics_terrain_grid_for_tier(tier: i32) -> f32 {
+    graphics_terrain_grid_for_tier(tier)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_graphics_object_lod_tier_to_bias(tier: i32) -> f32 {
+    graphics_object_lod_tier_to_bias(tier)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_graphics_vsync_to_interval(mode: i32) -> i32 {
+    graphics_vsync_to_interval(mode)
+}
+
+// --- AutoComplete ---
+
+#[no_mangle]
+pub extern "C" fn prs_ui_autocomplete_is_part_of_word(byte: u8) -> bool {
+    autocomplete_is_part_of_word(byte)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_ui_autocomplete_word_filter(first_byte: u8) -> bool {
+    autocomplete_word_filter(first_byte)
+}
+
+/// # Safety
+/// `bytes` must be readable for `len` bytes when `len > 0` (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_autocomplete_typed_word_start(
+    bytes: *const c_char,
+    len: usize,
+    caret: i32,
+) -> usize {
+    if bytes.is_null() || len == 0 {
+        return 0;
+    }
+    // SAFETY: caller promises `bytes` holds `len` readable bytes.
+    let slice = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), len) };
+    autocomplete_typed_word_start(slice, caret)
 }

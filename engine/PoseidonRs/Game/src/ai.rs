@@ -606,6 +606,43 @@ pub fn rotate_arcade_xz(
     ArcadeRotateResult { x: center_x + rx, z: center_z + rz, angle_deg: new_angle }
 }
 
+/// Cell decomposition `(x0, z0)` (land cell) and `(x1, z1)` (sub-cell) for
+/// `AILocker::LockItem` / `AILocker::UnlockItem` in `engine/Poseidon/AI/AIUnit.cpp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LockerItemCell {
+    pub x0: i32,
+    pub z0: i32,
+    pub x1: i32,
+    pub z1: i32,
+}
+
+/// Matches the bounds check and `OperItemRange` cell decomposition in
+/// `AILocker::LockItem` and `AILocker::UnlockItem` (`engine/Poseidon/AI/AIUnit.cpp`).
+///
+/// Returns `None` when `oper_item_range <= 0`, when `x`/`z` is negative, or when
+/// `x >= oper_item_range * land_range` or `z >= oper_item_range * land_range`.
+/// Uses `wrapping_mul` for the upper bound to match 32-bit C++ `int` multiplication.
+pub fn ai_locker_item_cell(
+    x: i32,
+    z: i32,
+    oper_item_range: i32,
+    land_range: i32,
+) -> Option<LockerItemCell> {
+    if oper_item_range <= 0 {
+        return None;
+    }
+    let limit = oper_item_range.wrapping_mul(land_range);
+    if x < 0 || x >= limit || z < 0 || z >= limit {
+        return None;
+    }
+    let x0 = x / oper_item_range;
+    let z0 = z / oper_item_range;
+    let x1 = x - x0 * oper_item_range;
+    let z1 = z - z0 * oper_item_range;
+    Some(LockerItemCell { x0, z0, x1, z1 })
+}
+
 /// Enumerates `(cx, cz)` grid cells covered by `AILocker::LockPosition` and
 /// `AILocker::UnlockPosition` in `engine/Poseidon/AI/AIUnit.cpp`.
 ///
@@ -1121,5 +1158,36 @@ mod tests {
         assert!(larger
             .windows(2)
             .all(|w| w[0].0 < w[1].0 || (w[0].0 == w[1].0 && w[0].1 < w[1].1)));
+    }
+
+    #[test]
+    fn ai_locker_item_cell_cases() {
+        let range = 16;
+        let land = 256;
+        assert_eq!(
+            ai_locker_item_cell(0, 0, range, land),
+            Some(LockerItemCell { x0: 0, z0: 0, x1: 0, z1: 0 })
+        );
+        assert_eq!(
+            ai_locker_item_cell(17, 31, range, land),
+            Some(LockerItemCell { x0: 1, z0: 1, x1: 1, z1: 15 })
+        );
+        let max_coord = range * land - 1;
+        assert_eq!(
+            ai_locker_item_cell(max_coord, max_coord, range, land),
+            Some(LockerItemCell { x0: land - 1, z0: land - 1, x1: range - 1, z1: range - 1 })
+        );
+        // Out-of-bounds: negative and >= limit.
+        assert_eq!(ai_locker_item_cell(-1, 0, range, land), None);
+        assert_eq!(ai_locker_item_cell(0, -1, range, land), None);
+        assert_eq!(ai_locker_item_cell(range * land, 0, range, land), None);
+        assert_eq!(ai_locker_item_cell(0, range * land, range, land), None);
+        // Degenerate ranges.
+        assert_eq!(ai_locker_item_cell(0, 0, 0, land), None);
+        assert_eq!(ai_locker_item_cell(0, 0, -16, land), None);
+        assert_eq!(ai_locker_item_cell(0, 0, range, 0), None);
+        assert_eq!(ai_locker_item_cell(0, 0, range, -1), None);
+        // Wrapping multiplication overflow produces negative limit -> None.
+        assert_eq!(ai_locker_item_cell(0, 0, 65536, 65536), None);
     }
 }

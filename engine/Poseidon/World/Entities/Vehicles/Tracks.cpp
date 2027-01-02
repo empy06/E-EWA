@@ -43,8 +43,12 @@ TrackStep::TrackStep(float alpha, Texture* texture)
     Object::_type = TypeTempVehicle;
     // alpha changes ENGINE_CONFIG.invTrackTimeToLive per second
     // each ENGINE_CONFIG.trackTimeToLive changes alpha from 1 to 0
+#if POSEIDON_USE_RUST
+    SetSimulationPrecision(prs_track_step_sim_precision(ENGINE_CONFIG.trackTimeToLive));
+#else
     float timeDelta = ENGINE_CONFIG.trackTimeToLive * 0.05;
     SetSimulationPrecision(floatMax(0.1, timeDelta));
+#endif
     _startTime = Glob.time;
     _shape->SetAutoCenter(false);
     // create all required LOD levels
@@ -126,6 +130,14 @@ void TrackStep::Change(int level, Vector3Par lastLeft, Vector3Par lastRight, flo
 
     Poly& face = shape->FaceIndexed(0);
     Vector3 normal = face.GetNormal(*shape);
+#if POSEIDON_USE_RUST
+    int32_t verts[4] = {face.GetVertex(0), face.GetVertex(1), face.GetVertex(2), face.GetVertex(3)};
+    if (prs_track_step_flip_quad_winding(normal.Y(), verts))
+    {
+        face.Set(0, verts[0]), face.Set(1, verts[1]);
+        face.Set(2, verts[2]), face.Set(3, verts[3]);
+    }
+#else
     if (normal.Y() > 0)
     {
         // if the face is upside down, mirror it to gurantee upward normal
@@ -134,6 +146,7 @@ void TrackStep::Change(int level, Vector3Par lastLeft, Vector3Par lastRight, flo
         face.Set(0, v1), face.Set(1, v0);
         face.Set(2, v3), face.Set(3, v2);
     }
+#endif
     _shape->CalculateMinMax(true);
 }
 
