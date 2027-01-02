@@ -1345,6 +1345,79 @@ pub fn convert_channel_metrics(
     }
 }
 
+// --- NetTransportMessageSend ---
+
+/// `MSG_VIM_FLAG` (`NetGlobal.hpp`).
+pub const MSG_VIM_FLAG: u16 = 0x8000;
+
+/// `MSG_URGENT_FLAG` (`NetGlobal.hpp`).
+pub const MSG_URGENT_FLAG: u16 = 0x4000;
+
+/// `MSG_PART_FLAG` (`NetGlobal.hpp`).
+pub const MSG_PART_FLAG: u16 = 0x0020;
+
+/// `MSG_CLOSING_FLAG` (`NetGlobal.hpp`).
+pub const MSG_CLOSING_FLAG: u16 = 0x0010;
+
+/// `NetTransportReliableFragmentPayload` (`NetTransport.hpp`).
+pub const NET_TRANSPORT_RELIABLE_FRAGMENT_PAYLOAD: i32 = 512;
+
+/// Mirrors `BuildNetTransportGuaranteedMessageFlags` (`NetTransportMessageSend.hpp`).
+#[inline]
+pub fn build_net_transport_guaranteed_message_flags(urgent: bool) -> u16 {
+    MSG_VIM_FLAG | if urgent { MSG_URGENT_FLAG } else { 0 }
+}
+
+/// Mirrors `BuildNetTransportBroadcastMessageFlags` (`NetTransportMessageSend.hpp`).
+#[inline]
+pub fn build_net_transport_broadcast_message_flags(guaranteed: bool, urgent: bool) -> u16 {
+    let mut flags = if guaranteed { MSG_VIM_FLAG } else { 0 };
+    if urgent {
+        flags |= MSG_URGENT_FLAG;
+    }
+    flags
+}
+
+/// Mirrors the `maxGuaranteedPayload` clamp in `TrySendNetTransportGuaranteedBuffer`
+/// (`NetTransportMessageSend.hpp`).
+#[inline]
+pub fn net_transport_max_guaranteed_payload(max_message: i32) -> i32 {
+    if max_message > NET_TRANSPORT_RELIABLE_FRAGMENT_PAYLOAD {
+        NET_TRANSPORT_RELIABLE_FRAGMENT_PAYLOAD
+    } else {
+        max_message
+    }
+}
+
+/// Mirrors `SendNetTransportMessageFragments` (`NetTransportMessageSend.hpp`).
+///
+/// Guards against `buffer_size <= 0 || max_message <= 0` by returning `false`
+/// without invoking `send_chunk`.
+pub fn send_net_transport_message_fragments(
+    buffer_size: i32,
+    max_message: i32,
+    base_flags: u16,
+    mut send_chunk: impl FnMut(i32, u16) -> bool,
+) -> bool {
+    if buffer_size <= 0 || max_message <= 0 {
+        return false;
+    }
+    let mut remaining = buffer_size;
+    let fragment_flags = base_flags | MSG_PART_FLAG;
+    loop {
+        let packet_size = if remaining > max_message { max_message } else { remaining };
+        remaining -= packet_size;
+        let closing = if remaining != 0 { 0 } else { MSG_CLOSING_FLAG };
+        if !send_chunk(packet_size, fragment_flags | closing) {
+            return false;
+        }
+        if remaining == 0 {
+            break;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2385,5 +2458,79 @@ mod tests {
         assert_eq!(w.throughput_loss_mode, i32::MAX.wrapping_add(b'c' as i32) as u8);
         assert_eq!(w.ack_wait_avg_sec, 0.0);
         assert_eq!(w.ack_wait_max_sec, 1.0e-6_f32 * (u32::MAX as f32));
+    }
+
+    #[test]
+    fn net_transport_message_send_helpers() {
+        assert_eq!(build_net_transport_guaranteed_message_flags(false), MSG_VIM_FLAG);
+        assert_eq!(
+            build_net_transport_guaranteed_message_flags(true),
+            MSG_VIM_FLAG | MSG_URGENT_FLAG
+        );
+
+        assert_eq!(build_net_transport_broadcast_message_flags(false, false), 0);
+        assert_eq!(build_net_transport_broadcast_message_flags(true, false), MSG_VIM_FLAG);
+        assert_eq!(build_net_transport_broadcast_message_flags(false, true), MSG_URGENT_FLAG);
+        assert_eq!(
+            build_net_transport_broadcast_message_flags(true, true),
+            MSG_VIM_FLAG | MSG_URGENT_FLAG
+        );
+
+        assert_eq!(net_transport_max_guaranteed_payload(1024), 512);
+        assert_eq!(net_transport_max_guaranteed_payload(512), 512);
+        assert_eq!(net_transport_max_guaranteed_payload(256), 256);
+        assert_eq!(net_transport_max_guaranteed_payload(0), 0);
+        assert_eq!(net_transport_max_guaranteed_payload(-10), -10);
+
+        // Single fragment (exact fit).
+        let mut chunks = Vec::new();
+        assert!(send_net_transport_message_fragments(512, 512, MSG_VIM_FLAG, |sz, fl| {
+            chunks.push((sz, fl));
+            true
+        }));
+        assert_eq!(chunks, vec![(512, MSG_VIM_FLAG | MSG_PART_FLAG | MSG_CLOSING_FLAG)]);
+
+        // Multi-fragment with remainder.
+        chunks.clear();
+        assert!(send_net_transport_message_fragments(1200, 512, MSG_VIM_FLAG, |sz, fl| {
+            chunks.push((sz, fl));
+            true
+        }));
+        assert_eq!(
+            chunks,
+            vec![
+                (512, MSG_VIM_FLAG | MSG_PART_FLAG),
+                (512, MSG_VIM_FLAG | MSG_PART_FLAG),
+                (176, MSG_VIM_FLAG | MSG_PART_FLAG | MSG_CLOSING_FLAG),
+            ]
+        );
+
+        // Callback failure stops immediately.
+        chunks.clear();
+        assert!(!send_net_transport_message_fragments(1200, 512, MSG_URGENT_FLAG, |sz, fl| {
+            chunks.push((sz, fl));
+            chunks.len() < 2
+        }));
+        assert_eq!(chunks.len(), 2);
+
+        // Non-positive buffer_size or max_message guarded safely.
+        let mut called = false;
+        assert!(!send_net_transport_message_fragments(0, 512, 0, |_, _| {
+            called = true;
+            true
+        }));
+        assert!(!send_net_transport_message_fragments(100, 0, 0, |_, _| {
+            called = true;
+            true
+        }));
+        assert!(!send_net_transport_message_fragments(-5, 512, 0, |_, _| {
+            called = true;
+            true
+        }));
+        assert!(!send_net_transport_message_fragments(100, -1, 0, |_, _| {
+            called = true;
+            true
+        }));
+        assert!(!called);
     }
 }

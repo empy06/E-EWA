@@ -267,6 +267,11 @@ extern "C"
     size_t prs_format_group_unit_label(char* output, size_t output_size, int32_t id, int32_t leader,
                                        bool show_debug_leader_suffix);
 
+    int32_t prs_ui_parse_codepage(const char* s, size_t len, int32_t fallback);
+    size_t prs_ui_ensure_trailing_slash(const char* root, size_t root_len, char* out, size_t out_cap);
+    bool prs_ui_is_mission_relative_asset_path(const char* rel_path, size_t len);
+    size_t prs_ui_normalize_mission_relative_path(const char* path, size_t path_len, char* out, size_t out_cap);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

@@ -7,6 +7,9 @@
 #endif
 #include <utility>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 namespace CfgLib
 {
@@ -103,6 +106,11 @@ const LanguageInfo* LanguageRegistry::Find(const std::string& name) const
 
 static Poseidon::Codepage ParseCodepage(const char* s, Poseidon::Codepage fallback)
 {
+#if POSEIDON_USE_RUST
+    if (!s || !*s)
+        return fallback;
+    return static_cast<Poseidon::Codepage>(prs_ui_parse_codepage(s, std::strlen(s), static_cast<int32_t>(fallback)));
+#else
     if (!s || !*s)
         return fallback;
     if (_stricmp(s, "CP1250") == 0)
@@ -114,6 +122,7 @@ static Poseidon::Codepage ParseCodepage(const char* s, Poseidon::Codepage fallba
     if (_stricmp(s, "UTF8") == 0 || _stricmp(s, "UTF-8") == 0)
         return Poseidon::Codepage::Utf8;
     return fallback;
+#endif
 }
 
 void LanguageRegistry::LoadFromConfig(const Poseidon::ParamEntry& cfgLanguages)

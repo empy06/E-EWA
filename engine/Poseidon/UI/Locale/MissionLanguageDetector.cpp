@@ -11,6 +11,9 @@
 #include <vector>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/UiLeaf.h>
+#endif
 
 using Poseidon::LSOK;
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
@@ -32,6 +35,22 @@ namespace
 
 RString EnsureTrailingSlash(RString root)
 {
+#if POSEIDON_USE_RUST
+    const size_t len = static_cast<size_t>(root.GetLength());
+    if (len == 0)
+        return root;
+    const size_t need = len + 2;
+    char stackBuf[512];
+    std::vector<char> heapBuf;
+    char* buf = stackBuf;
+    if (need > sizeof(stackBuf))
+    {
+        heapBuf.resize(need);
+        buf = heapBuf.data();
+    }
+    const size_t n = prs_ui_ensure_trailing_slash((const char*)root, len, buf, need);
+    return RString(buf, static_cast<int>(n));
+#else
     if (root.GetLength() == 0)
         return root;
 
@@ -40,6 +59,7 @@ RString EnsureTrailingSlash(RString root)
         return root;
 
     return root + RString("/");
+#endif
 }
 
 bool HasLanguageHtml(RString root, const char* stem, const char* language)
@@ -94,13 +114,25 @@ bool HasGenericHtml(const QFBank& bank, const char* stem)
 
 bool IsMissionRelativeAssetPath(RString relPath)
 {
+#if POSEIDON_USE_RUST
+    return prs_ui_is_mission_relative_asset_path((const char*)relPath, static_cast<size_t>(relPath.GetLength()));
+#else
     const char* path = relPath;
     return relPath.GetLength() > 0 && relPath[0] != '\\' && relPath[0] != '/' && !strchr(path, '/') &&
            !strchr(path, '\\');
+#endif
 }
 
 std::string NormalizeMissionRelativePath(const std::string& path)
 {
+#if POSEIDON_USE_RUST
+    std::string normalized(path.size(), '\0');
+    if (path.empty())
+        return normalized;
+    const size_t n = prs_ui_normalize_mission_relative_path(path.data(), path.size(), normalized.data(), path.size() + 1);
+    normalized.resize(n);
+    return normalized;
+#else
     std::string normalized;
     normalized.reserve(path.size());
     for (char ch : path)
@@ -112,6 +144,7 @@ std::string NormalizeMissionRelativePath(const std::string& path)
     while (!normalized.empty() && normalized.front() == '/')
         normalized.erase(normalized.begin());
     return normalized;
+#endif
 }
 
 class LooseMissionFileIndex

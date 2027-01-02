@@ -54,9 +54,11 @@ pub use scroll_list::{
 };
 pub use text::{
     autocomplete_is_part_of_word, autocomplete_typed_word_start, autocomplete_word_filter,
-    compute_wrap_breaks, count_printf_conversions, format_group_unit_label,
-    format_starts_with_placeholder, get_directory_path_len, is_stringtable_token_char,
-    is_wrap_whitespace, trailing_slash_byte, utf8_codepoint_bytes,
+    compute_wrap_breaks, count_printf_conversions, ensure_trailing_slash,
+    format_group_unit_label, format_starts_with_placeholder, get_directory_path_len,
+    is_mission_relative_asset_path, is_stringtable_token_char, is_wrap_whitespace,
+    normalize_mission_relative_path, parse_codepage, trailing_slash_byte, utf8_codepoint_bytes,
+    CODEPAGE_CP1250, CODEPAGE_CP1251, CODEPAGE_CP1252, CODEPAGE_UTF8,
 };
 pub use widgets::{
     advance_meter_bar, cpp_clamp, meter_bar_geom, progress_fill_rect, progress_percent,
