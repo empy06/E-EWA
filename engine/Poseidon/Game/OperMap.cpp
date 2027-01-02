@@ -1659,6 +1659,20 @@ void OperMap::CreateMap(EntityAI* veh, int xMin, int zMin, int xMax, int zMax)
 {
     int mask = MASK_AVOID_OBJECTS | MASK_PREFER_ROADS | MASK_USE_BUFFER;
 
+#if POSEIDON_USE_RUST
+    PrsOperMapCellRange range;
+    if (!prs_oper_map_clamp_create_range(xMin, zMin, xMax, zMax, LandRange, &range))
+    {
+        return;
+    }
+    for (int i = range.x_min; i <= range.x_max; i++)
+    {
+        for (int j = range.z_min; j <= range.z_max; j++)
+        {
+            CreateField(i, j, mask, veh);
+        }
+    }
+#else
     int i, j;
     for (i = xMin; i <= xMax; i++)
     {
@@ -1671,6 +1685,7 @@ void OperMap::CreateMap(EntityAI* veh, int xMin, int zMin, int xMax, int zMax)
             CreateField(i, j, mask, veh);
         }
     }
+#endif
 }
 
 bool OperMap::IsSimplePath(AIUnit* unit, int xs, int zs, int xe, int ze)
@@ -1683,12 +1698,20 @@ bool OperMap::IsSimplePath(AIUnit* unit, int xs, int zs, int xe, int ze)
 
 bool operator<(OperItem& a, OperItem& b)
 {
+#if POSEIDON_USE_RUST
+    return prs_oper_item_less(a._cost, a._heur, b._cost, b._heur);
+#else
     return a._cost + a._heur < b._cost + b._heur;
+#endif
 }
 
 bool operator<=(OperItem& a, OperItem& b)
 {
+#if POSEIDON_USE_RUST
+    return prs_oper_item_less_or_equal(a._cost, a._heur, b._cost, b._heur);
+#else
     return a._cost + a._heur <= b._cost + b._heur;
+#endif
 }
 
 typedef HeapArray<OperItem*, MemAllocSS> OperOpenList;

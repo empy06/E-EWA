@@ -772,6 +772,18 @@ void OperField::CreateField(int mask)
             if (mask & MASK_USE_BUFFER)
             {
                 // sample center of the grid squares
+#if POSEIDON_USE_RUST
+                float xt = 0.0f;
+                float zt = 0.0f;
+                prs_oper_field_sample_center(_x, _z, ix, iz, LandGrid, OperItemGrid, &xt, &zt);
+                float yt = GLandscape->SurfaceY(xt, zt);
+                OperItemType cellType = static_cast<OperItemType>(prs_oper_field_classify_water(yt));
+                if (cellType == OITWater)
+                {
+                    item->_typeSoldier = OITWater;
+                    item->_type = OITWater;
+                }
+#else
                 float xt = _x * LandGrid + ix * OperItemGrid + OperItemGrid * 0.5f;
                 float zt = _z * LandGrid + iz * OperItemGrid + OperItemGrid * 0.5f;
                 // note: all samples are in the same grid
@@ -782,6 +794,7 @@ void OperField::CreateField(int mask)
                     item->_typeSoldier = OITWater;
                     item->_type = OITWater;
                 }
+#endif
             }
         }
     }

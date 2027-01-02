@@ -158,6 +158,22 @@ extern "C"
     size_t prs_oper_result_path_clamp_costs(const float* positions, float* costs, size_t count, float min_cost_per_m,
                                             void* ctx, PrsHighCostCallback on_high_cost);
 
+    typedef struct PrsOperMapCellRange
+    {
+        int32_t x_min;
+        int32_t z_min;
+        int32_t x_max;
+        int32_t z_max;
+    } PrsOperMapCellRange;
+
+    bool prs_oper_map_clamp_create_range(int32_t x_min, int32_t z_min, int32_t x_max, int32_t z_max, int32_t land_range,
+                                         PrsOperMapCellRange* out);
+    bool prs_oper_item_less(float a_cost, float a_heur, float b_cost, float b_heur);
+    bool prs_oper_item_less_or_equal(float a_cost, float a_heur, float b_cost, float b_heur);
+    void prs_oper_field_sample_center(int32_t field_x, int32_t field_z, int32_t ix, int32_t iz, float land_grid,
+                                      float oper_item_grid, float* out_xt, float* out_zt);
+    int32_t prs_oper_field_classify_water(float yt);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
