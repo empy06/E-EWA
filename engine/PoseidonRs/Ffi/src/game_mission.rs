@@ -1,6 +1,8 @@
 //! C interface to `poseidon_game::mission`.
 
-use poseidon_game::mission::{self, OperDoor, OperPathStep, TitleEffectTimed};
+use poseidon_game::mission::{
+    self, AsoDoor, AsoIterField, AsoIteratorState, OperDoor, OperPathStep, TitleEffectTimed,
+};
 
 /// Matches `OperHeuristic(float dx, float dz)`.
 #[no_mangle]
@@ -492,4 +494,94 @@ pub extern "C" fn prs_aso_door_step_cost(
     min_cost: f32,
 ) -> f32 {
     mission::aso_door_step_cost(dx, dz, coef, oper_item_grid, min_cost)
+}
+
+/// Initializes an [`AsoIteratorState`], matching `ASOIterator::ASOIterator`.
+///
+/// # Safety
+/// `doors` must be readable for `door_count` entries when `door_count > 0`;
+/// `out_state` must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_aso_iterator_init(
+    x: i32,
+    z: i32,
+    doors: *const AsoDoor,
+    door_count: usize,
+    has_map: bool,
+    out_state: *mut AsoIteratorState,
+) {
+    if out_state.is_null() {
+        return;
+    }
+    let slice = if door_count == 0 || doors.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `doors` holds `door_count` readable entries.
+        unsafe { std::slice::from_raw_parts(doors, door_count) }
+    };
+    // SAFETY: caller promises `out_state` is valid and writable.
+    unsafe { out_state.write(AsoIteratorState::new(x, z, slice, has_map)) };
+}
+
+/// Matches `ASOIterator::operator bool() const`.
+///
+/// # Safety
+/// `state` must be valid and readable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_aso_iterator_valid(state: *const AsoIteratorState) -> bool {
+    if state.is_null() {
+        return false;
+    }
+    // SAFETY: caller promises `state` is valid and readable.
+    unsafe { (*state).is_valid() }
+}
+
+/// Matches `ASOIterator::operator++()`.
+///
+/// # Safety
+/// `state` must be valid and writable; `doors` must be readable for `door_count` entries
+/// when `door_count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_aso_iterator_advance(
+    state: *mut AsoIteratorState,
+    doors: *const AsoDoor,
+    door_count: usize,
+) {
+    if state.is_null() {
+        return;
+    }
+    let slice = if door_count == 0 || doors.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `doors` holds `door_count` readable entries.
+        unsafe { std::slice::from_raw_parts(doors, door_count) }
+    };
+    // SAFETY: caller promises `state` is valid and writable.
+    unsafe { (*state).advance(slice) };
+}
+
+/// Matches `ASOIterator::operator ASOField()`.
+///
+/// # Safety
+/// `state` must be valid and readable; `doors` must be readable for `door_count` entries
+/// when `door_count > 0`; `out_field` must be valid and writable.
+#[no_mangle]
+pub unsafe extern "C" fn prs_aso_iterator_current(
+    state: *const AsoIteratorState,
+    doors: *const AsoDoor,
+    door_count: usize,
+    out_field: *mut AsoIterField,
+) {
+    if state.is_null() || out_field.is_null() {
+        return;
+    }
+    let slice = if door_count == 0 || doors.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `doors` holds `door_count` readable entries.
+        unsafe { std::slice::from_raw_parts(doors, door_count) }
+    };
+    // SAFETY: caller promises `state` is readable and `out_field` is writable.
+    let field = unsafe { (*state).current(slice) };
+    unsafe { out_field.write(field) };
 }

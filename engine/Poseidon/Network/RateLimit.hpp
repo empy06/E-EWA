@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 
 namespace Poseidon
 {
@@ -28,15 +31,35 @@ struct TokenBucket
 
     void configure(double rate, double burstCap)
     {
+#if POSEIDON_USE_RUST
+        PoseidonNetTokenBucket b{};
+        poseidon_net_world_token_bucket_configure(&b, rate, burstCap);
+        ratePerSec = b.rate_per_sec;
+        burst = b.burst;
+        tokens = b.tokens;
+        lastMs = b.last_ms;
+        initialized = b.initialized;
+#else
         ratePerSec = rate;
         burst = burstCap;
         tokens = burstCap;
         lastMs = 0;
         initialized = false;
+#endif
     }
 
     bool tryConsume(uint32_t nowMs)
     {
+#if POSEIDON_USE_RUST
+        PoseidonNetTokenBucket b{tokens, ratePerSec, burst, lastMs, initialized};
+        const bool ok = poseidon_net_world_token_bucket_try_consume(&b, nowMs);
+        tokens = b.tokens;
+        ratePerSec = b.rate_per_sec;
+        burst = b.burst;
+        lastMs = b.last_ms;
+        initialized = b.initialized;
+        return ok;
+#else
         if (!initialized)
         {
             initialized = true;
@@ -56,6 +79,7 @@ struct TokenBucket
             return true;
         }
         return false;
+#endif
     }
 };
 

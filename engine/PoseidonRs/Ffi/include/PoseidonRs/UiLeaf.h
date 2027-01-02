@@ -213,6 +213,37 @@ extern "C"
     bool prs_ui_display_normalize_refresh_and_aspect(int32_t* refresh_rate, const int32_t* rates, size_t rate_count,
                                                      int32_t* display_style, int32_t* ultrawide_clamp);
 
+    typedef struct PoseidonDisplayStartupOverrides
+    {
+        bool has_window_mode;
+        int32_t window_mode;
+        bool has_resolution_width;
+        int32_t resolution_width;
+        bool has_resolution_height;
+        int32_t resolution_height;
+    } PoseidonDisplayStartupOverrides;
+
+    typedef struct PoseidonDisplayStartupOverrideRequest
+    {
+        bool window_flag_explicit;
+        bool has_window_mode;
+        int32_t window_mode;
+        bool has_resolution_width;
+        int32_t resolution_width;
+        bool has_resolution_height;
+        int32_t resolution_height;
+        int32_t default_window_width;
+        int32_t default_window_height;
+    } PoseidonDisplayStartupOverrideRequest;
+
+    PoseidonDisplayStartupOverrides
+    prs_ui_display_build_startup_overrides(const PoseidonDisplayStartupOverrideRequest* request);
+    bool prs_ui_display_apply_startup_overrides(int32_t* window_mode, int32_t* resolution_width,
+                                                int32_t* resolution_height,
+                                                const PoseidonDisplayStartupOverrides* overrides);
+
+    float prs_ui_game_settings_clamp_preferred_view_distance(float distance);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

@@ -553,6 +553,59 @@ pub fn path_planner_find_best_index(positions: &[[f32; 3]], pos: [f32; 3]) -> i3
     plan_index.clamp(0, (n - 1) as i32)
 }
 
+/// Matches `RankToSkill(int rank)` in `engine/Poseidon/AI/ArcadeTemplate.cpp`.
+///
+/// Constants match C++ verbatim:
+/// - `MinAbility = 0.2f`
+/// - `MinRank = RankPrivate` (`0.0f`)
+/// - `MaxAbility = 1.0f`
+/// - `MaxRank = RankColonel` (`6.0f`)
+pub fn rank_to_skill(rank: i32) -> f32 {
+    const MIN_ABILITY: f32 = 0.2_f64 as f32;
+    const MIN_RANK: f32 = RANK_PRIVATE as f32;
+    const MAX_ABILITY: f32 = 1.0_f32;
+    const MAX_RANK: f32 = RANK_COLONEL as f32;
+    let factor = (MAX_ABILITY - MIN_ABILITY) / (MAX_RANK - MIN_RANK);
+    ((rank as f32) - MIN_RANK) * factor + MIN_ABILITY
+}
+
+/// Result of [`rotate_arcade_xz`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArcadeRotateResult {
+    pub x: f32,
+    pub z: f32,
+    pub angle_deg: f32,
+}
+
+/// Matches the shared XZ position and degree-angle rotation in
+/// `ArcadeUnitInfo::Rotate`, `ArcadeSensorInfo::Rotate`, and `ArcadeMarkerInfo::Rotate`
+/// (`engine/Poseidon/AI/ArcadeTemplate.cpp`).
+///
+/// In C++, `(180.0 / H_PI) * alpha` is evaluated in `f64` (with `H_PI` promoted from `f32`)
+/// before adding to `angle_deg` and narrowing back to `f32`.
+/// `Matrix3(MRotationY, -alpha)` uses `s = sin(-alpha)`, `c = cos(-alpha)` with
+/// `m[0][0] = +c, m[0][2] = -s, m[2][0] = +s, m[2][2] = +c`.
+pub fn rotate_arcade_xz(
+    pos_x: f32,
+    pos_z: f32,
+    angle_deg: f32,
+    center_x: f32,
+    center_z: f32,
+    alpha: f32,
+) -> ArcadeRotateResult {
+    let h_pi = f64::from(crate::mission::H_PI);
+    let new_angle = (f64::from(angle_deg) + (180.0_f64 / h_pi) * f64::from(alpha)) as f32;
+    let dx = pos_x - center_x;
+    let dz = pos_z - center_z;
+    let rot_angle = -alpha;
+    let s = rot_angle.sin();
+    let c = rot_angle.cos();
+    let rx = c * dx + (-s) * dz;
+    let rz = s * dx + c * dz;
+    ArcadeRotateResult { x: center_x + rx, z: center_z + rz, angle_deg: new_angle }
+}
+
 /// Matches the campaign score calculation in `AIStatsCampaign::Update`.
 pub fn campaign_score_points(score: f32, min_score: f32, avg_score: f32, max_score: f32) -> i32 {
     if score >= avg_score {
@@ -949,5 +1002,52 @@ mod tests {
         // All-NaN distances leave plan_index = -1 + 2 = 1.
         let degen = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
         assert_eq!(path_planner_find_best_index(&degen, [0.0, 0.0, 0.0]), 1);
+    }
+
+    #[test]
+    fn rank_to_skill_cases() {
+        let factor = (1.0_f32 - 0.2_f32) / 6.0_f32;
+        assert_eq!(rank_to_skill(RANK_PRIVATE).to_bits(), 0.2_f32.to_bits());
+        assert_eq!(rank_to_skill(RANK_COLONEL).to_bits(), (6.0_f32 * factor + 0.2_f32).to_bits());
+        assert_eq!(rank_to_skill(3).to_bits(), (3.0_f32 * factor + 0.2_f32).to_bits());
+        // Negative and above-colonel ranks are NOT clamped in C++.
+        assert_eq!(rank_to_skill(-1).to_bits(), (-1.0_f32 * factor + 0.2_f32).to_bits());
+        assert_eq!(rank_to_skill(-5).to_bits(), (-5.0_f32 * factor + 0.2_f32).to_bits());
+        assert_eq!(rank_to_skill(10).to_bits(), (10.0_f32 * factor + 0.2_f32).to_bits());
+    }
+
+    #[test]
+    fn rotate_arcade_xz_cases() {
+        // Zero rotation preserves position and heading.
+        let r0 = rotate_arcade_xz(10.0, 20.0, 45.0, 5.0, 5.0, 0.0);
+        assert_eq!(r0.x, 10.0);
+        assert_eq!(r0.z, 20.0);
+        assert_eq!(r0.angle_deg, 45.0);
+
+        // At center, only angle changes.
+        let r_center = rotate_arcade_xz(3.0, -4.0, 10.0, 3.0, -4.0, crate::mission::H_PI);
+        assert_eq!(r_center.x, 3.0);
+        assert_eq!(r_center.z, -4.0);
+        assert_eq!(
+            r_center.angle_deg.to_bits(),
+            ((10.0_f64
+                + (180.0_f64 / f64::from(crate::mission::H_PI)) * f64::from(crate::mission::H_PI))
+                as f32)
+                .to_bits()
+        );
+
+        // +90 degree rotation (alpha = H_PI / 2):
+        // rot_angle = -pi/2 -> s = -1, c = 0
+        // rx = c*dx + (-s)*dz = +dz, rz = s*dx + c*dz = -dx
+        let r90 = rotate_arcade_xz(10.0, 0.0, 0.0, 0.0, 0.0, std::f32::consts::FRAC_PI_2);
+        assert!(r90.x.abs() < 1e-5);
+        assert!((r90.z - (-10.0)).abs() < 1e-5);
+        assert!((r90.angle_deg - 90.0).abs() < 1e-4);
+
+        // Out-of-range angle (e.g., > 2*pi and negative) works without clamping.
+        let r_big = rotate_arcade_xz(2.0, 3.0, 350.0, 1.0, 1.0, 3.5 * std::f32::consts::PI);
+        assert!(r_big.angle_deg > 900.0);
+        let r_neg = rotate_arcade_xz(2.0, 3.0, -10.0, 1.0, 1.0, -2.5 * std::f32::consts::PI);
+        assert!(r_neg.angle_deg < -400.0);
     }
 }

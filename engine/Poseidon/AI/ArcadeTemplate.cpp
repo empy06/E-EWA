@@ -24,6 +24,9 @@
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/Game/Chat.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameAi.h>
+#endif
 
 using namespace Poseidon;
 namespace Poseidon
@@ -217,8 +220,12 @@ const float MaxRank = RankColonel;
 
 float RankToSkill(int rank)
 {
+#if POSEIDON_USE_RUST
+    return prs_ai_rank_to_skill(rank);
+#else
     float factor = (MaxAbility - MinAbility) / (MaxRank - MinRank);
     return (rank - MinRank) * factor + MinAbility;
+#endif
 }
 
 ArcadeUnitInfo::ArcadeUnitInfo()
@@ -296,6 +303,10 @@ void ArcadeUnitInfo::Rotate(Vector3Par center, float angle, bool sel)
         return;
     }
 
+#if POSEIDON_USE_RUST
+    prs_ai_rotate_arcade_xz(position[0], position[2], azimut, center[0], center[2], angle, &position[0], &position[2],
+                            &azimut);
+#else
     // rotation
     azimut += (180.0 / H_PI) * angle;
 
@@ -304,6 +315,7 @@ void ArcadeUnitInfo::Rotate(Vector3Par center, float angle, bool sel)
     dir = rot * dir;
 
     position = center + dir;
+#endif
     position[1] = GLandscape->RoadSurfaceYAboveWater(position[0], position[2]);
 }
 
@@ -485,6 +497,10 @@ void ArcadeSensorInfo::Rotate(Vector3Par center, float alpha, bool sel)
         return;
     }
 
+#if POSEIDON_USE_RUST
+    prs_ai_rotate_arcade_xz(position[0], position[2], angle, center[0], center[2], alpha, &position[0], &position[2],
+                            &angle);
+#else
     // rotation
     angle += (180.0 / H_PI) * alpha;
 
@@ -493,6 +509,7 @@ void ArcadeSensorInfo::Rotate(Vector3Par center, float alpha, bool sel)
     dir = rot * dir;
 
     position = center + dir;
+#endif
     position[1] = GLandscape->RoadSurfaceYAboveWater(position[0], position[2]);
 }
 
@@ -617,6 +634,10 @@ void ArcadeMarkerInfo::Rotate(Vector3Par center, float alpha, bool sel)
         return;
     }
 
+#if POSEIDON_USE_RUST
+    prs_ai_rotate_arcade_xz(position[0], position[2], angle, center[0], center[2], alpha, &position[0], &position[2],
+                            &angle);
+#else
     // rotation
     angle += (180.0 / H_PI) * alpha;
 
@@ -625,6 +646,7 @@ void ArcadeMarkerInfo::Rotate(Vector3Par center, float alpha, bool sel)
     dir = rot * dir;
 
     position = center + dir;
+#endif
     position[1] = GLandscape->RoadSurfaceYAboveWater(position[0], position[2]);
 }
 

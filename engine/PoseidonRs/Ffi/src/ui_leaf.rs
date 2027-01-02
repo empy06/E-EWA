@@ -3,9 +3,10 @@
 use std::ffi::{c_char, c_void, CStr};
 
 use poseidon_ui::{
-    advance_meter_bar, apply_centered_ui_band, apply_graphics_preset_to_tiers,
-    build_settings_for_ratio, calculate_main_menu_mods_placement, can_row_adjust_value,
-    can_row_invoke_action, can_row_open_binding, can_row_receive_focus, center_ratio_rect,
+    advance_meter_bar, apply_centered_ui_band, apply_display_startup_overrides,
+    apply_graphics_preset_to_tiers, build_display_startup_overrides, build_settings_for_ratio,
+    calculate_main_menu_mods_placement, can_row_adjust_value, can_row_invoke_action,
+    can_row_open_binding, can_row_receive_focus, center_ratio_rect, clamp_preferred_view_distance,
     compute_wrap_breaks, derive_graphics_preset_from_tiers, derive_view_distances, effective_view,
     format_cell, format_marquee, format_truncated, graphics_fps_cap_for_refresh_rate,
     infer_preset_from_settings, is_display_windowed_size, is_gamepad_code, is_wrap_whitespace,
@@ -17,10 +18,10 @@ use poseidon_ui::{
     pick_graphics_preset_from_ram, progress_fill_rect, progress_percent, ratio_for_clamp,
     ratio_from_dimensions, rect_kind_name, resolve_live, resolve_policy, resolve_rect,
     resolve_settings, resolve_view_distances, sanitize_ratio, slot_for_control_idc,
-    suggest_dimensions, utf8_codepoint_bytes, utf8_length, AspectSettings, DisplayStyle,
-    GraphicsConfigFields, LiveControls, MainMenuControlRect, MouseConfigTuning, PolicyInput,
-    PolicyResult, PresentationRect, Preset, RectKind, RowKind, UltrawideClamp, ViewDistanceLimits,
-    ViewDistances,
+    suggest_dimensions, utf8_codepoint_bytes, utf8_length, AspectSettings,
+    DisplayStartupOverrideRequest, DisplayStartupOverrides, DisplayStyle, GraphicsConfigFields,
+    LiveControls, MainMenuControlRect, MouseConfigTuning, PolicyInput, PolicyResult,
+    PresentationRect, Preset, RectKind, RowKind, UltrawideClamp, ViewDistanceLimits, ViewDistances,
 };
 
 #[repr(C)]
@@ -1008,4 +1009,103 @@ pub unsafe extern "C" fn prs_ui_display_normalize_refresh_and_aspect(
         *ultrawide_clamp = uw;
     }
     changed
+}
+
+// --- DisplayStartupOverrides ---
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoseidonDisplayStartupOverrides {
+    pub has_window_mode: bool,
+    pub window_mode: i32,
+    pub has_resolution_width: bool,
+    pub resolution_width: i32,
+    pub has_resolution_height: bool,
+    pub resolution_height: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoseidonDisplayStartupOverrideRequest {
+    pub window_flag_explicit: bool,
+    pub has_window_mode: bool,
+    pub window_mode: i32,
+    pub has_resolution_width: bool,
+    pub resolution_width: i32,
+    pub has_resolution_height: bool,
+    pub resolution_height: i32,
+    pub default_window_width: i32,
+    pub default_window_height: i32,
+}
+
+/// # Safety
+/// `request` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_display_build_startup_overrides(
+    request: *const PoseidonDisplayStartupOverrideRequest,
+) -> PoseidonDisplayStartupOverrides {
+    if request.is_null() {
+        return PoseidonDisplayStartupOverrides::default();
+    }
+    // SAFETY: caller promises `request` is valid when non-null.
+    let r = unsafe { *request };
+    let req = DisplayStartupOverrideRequest {
+        window_flag_explicit: r.window_flag_explicit,
+        window_mode: r.has_window_mode.then_some(r.window_mode),
+        resolution_width: r.has_resolution_width.then_some(r.resolution_width),
+        resolution_height: r.has_resolution_height.then_some(r.resolution_height),
+        default_window_width: r.default_window_width,
+        default_window_height: r.default_window_height,
+    };
+    let o = build_display_startup_overrides(&req);
+    PoseidonDisplayStartupOverrides {
+        has_window_mode: o.window_mode.is_some(),
+        window_mode: o.window_mode.unwrap_or(0),
+        has_resolution_width: o.resolution_width.is_some(),
+        resolution_width: o.resolution_width.unwrap_or(0),
+        has_resolution_height: o.resolution_height.is_some(),
+        resolution_height: o.resolution_height.unwrap_or(0),
+    }
+}
+
+/// # Safety
+/// `window_mode`, `resolution_width`, `resolution_height` must be valid for read/write (or null).
+/// `overrides` must be readable (or null).
+#[no_mangle]
+pub unsafe extern "C" fn prs_ui_display_apply_startup_overrides(
+    window_mode: *mut i32,
+    resolution_width: *mut i32,
+    resolution_height: *mut i32,
+    overrides: *const PoseidonDisplayStartupOverrides,
+) -> bool {
+    if window_mode.is_null()
+        || resolution_width.is_null()
+        || resolution_height.is_null()
+        || overrides.is_null()
+    {
+        return false;
+    }
+    // SAFETY: caller promises `overrides` is valid when non-null.
+    let o_raw = unsafe { *overrides };
+    let o = DisplayStartupOverrides {
+        window_mode: o_raw.has_window_mode.then_some(o_raw.window_mode),
+        resolution_width: o_raw.has_resolution_width.then_some(o_raw.resolution_width),
+        resolution_height: o_raw.has_resolution_height.then_some(o_raw.resolution_height),
+    };
+    // SAFETY: caller promises all three output pointers are valid for read/write.
+    unsafe {
+        apply_display_startup_overrides(
+            &mut *window_mode,
+            &mut *resolution_width,
+            &mut *resolution_height,
+            &o,
+        )
+    }
+}
+
+// --- GameSettingsConfig ---
+
+#[no_mangle]
+pub extern "C" fn prs_ui_game_settings_clamp_preferred_view_distance(distance: f32) -> f32 {
+    clamp_preferred_view_distance(distance)
 }

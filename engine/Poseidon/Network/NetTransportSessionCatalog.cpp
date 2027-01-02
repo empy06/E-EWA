@@ -3,6 +3,9 @@
 #include <cstdio>
 #include <cstring>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/NetWorld.h>
+#endif
 
 namespace Poseidon
 {
@@ -33,6 +36,16 @@ void NetTransportSessionCatalog::Clear()
 
 int NetTransportSessionCatalog::FindByEndpoint(unsigned32 ip, unsigned16 port) const
 {
+#if POSEIDON_USE_RUST
+    uint32_t ips[MaxNetTransportSessions];
+    uint16_t ports[MaxNetTransportSessions];
+    for (int i = 0; i < _size; ++i)
+    {
+        ips[i] = _data[i].ip;
+        ports[i] = _data[i].port;
+    }
+    return poseidon_net_world_session_catalog_find_by_endpoint(ips, ports, static_cast<size_t>(_size), ip, port);
+#else
     for (int i = 0; i < _size; ++i)
     {
         if (_data[i].ip == ip && _data[i].port == port)
@@ -42,12 +55,27 @@ int NetTransportSessionCatalog::FindByEndpoint(unsigned32 ip, unsigned16 port) c
     }
 
     return -1;
+#endif
 }
 
 bool NetTransportSessionCatalog::HasRecentPortCandidate(unsigned32 ip, unsigned16 port, unsigned16 portInterval,
                                                         int portsToTry, unsigned32 nowSeconds,
                                                         unsigned32 minRetrySeconds) const
 {
+#if POSEIDON_USE_RUST
+    uint32_t ips[MaxNetTransportSessions];
+    uint16_t ports[MaxNetTransportSessions];
+    uint32_t lastTimes[MaxNetTransportSessions];
+    for (int i = 0; i < _size; ++i)
+    {
+        ips[i] = _data[i].ip;
+        ports[i] = _data[i].port;
+        lastTimes[i] = _data[i].lastTime;
+    }
+    return poseidon_net_world_session_catalog_has_recent_port_candidate(
+        ips, ports, lastTimes, static_cast<size_t>(_size), ip, port, portInterval, portsToTry, nowSeconds,
+        minRetrySeconds);
+#else
     for (int i = 0; i < _size; ++i)
     {
         const NetSessionDescription& session = _data[i];
@@ -59,14 +87,19 @@ bool NetTransportSessionCatalog::HasRecentPortCandidate(unsigned32 ip, unsigned1
     }
 
     return false;
+#endif
 }
 
 void NetTransportSessionCatalog::RemoveExpired(unsigned32 nowSeconds, unsigned32 maxAgeSeconds)
 {
     for (int i = 0; i < _size;)
     {
+#if POSEIDON_USE_RUST
+        if (poseidon_net_world_session_catalog_is_expired(_data[i].lastTime, nowSeconds, maxAgeSeconds))
+#else
         const unsigned32 age = nowSeconds - _data[i].lastTime;
         if (age > maxAgeSeconds)
+#endif
         {
             Delete(i);
         }
@@ -142,7 +175,11 @@ int NetTransportSessionCatalog::UpsertFromResponse(unsigned32 ip, unsigned16 por
     session.numPlayers = packet.numPlayers;
     session.password = packet.password;
     session.lastTime = nowSeconds;
+#if POSEIDON_USE_RUST
+    session.pingTime = poseidon_net_world_session_catalog_update_ping_ema(session.pingTime, pingTime);
+#else
     session.pingTime = (3 * session.pingTime + pingTime + 2) >> 2;
+#endif
     return index;
 }
 
