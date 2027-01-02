@@ -1368,3 +1368,46 @@ pub unsafe extern "C" fn prs_net_try_handle_client_control_message(
         )
     }
 }
+
+// --- NetTransportPlayerAckResponse ---
+
+#[no_mangle]
+pub extern "C" fn prs_net_build_player_ack_response_meta(
+    success: bool,
+    msg_magic_flag: u16,
+    msg_vim_flag: u16,
+    msg_from_bcast_flag: u16,
+) -> world::PlayerAckResponseMeta {
+    world::build_player_ack_response_meta(
+        success,
+        msg_magic_flag,
+        msg_vim_flag,
+        msg_from_bcast_flag,
+    )
+}
+
+// --- NetTransportChannelInfo ---
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn prs_net_convert_channel_metrics(
+    latency_avg_us: u32,
+    latency_act_us: u32,
+    latency_min_us: u32,
+    grow_mode: i32,
+    grow_mode_ping: i32,
+    grow_mode_lost: i32,
+    revisited_ave_age: u32,
+    revisited_max_age: u32,
+) -> world::ChannelMetricsConverted {
+    world::convert_channel_metrics(
+        latency_avg_us,
+        latency_act_us,
+        latency_min_us,
+        grow_mode,
+        grow_mode_ping,
+        grow_mode_lost,
+        revisited_ave_age,
+        revisited_max_age,
+    )
+}

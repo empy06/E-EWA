@@ -259,6 +259,14 @@ extern "C"
     bool prs_ui_autocomplete_word_filter(uint8_t first_byte);
     size_t prs_ui_autocomplete_typed_word_start(const char* bytes, size_t len, int32_t caret);
 
+    int32_t prs_count_printf_conversions(const char* format, size_t len);
+    bool prs_format_starts_with_placeholder(const char* format, size_t len);
+    size_t prs_get_directory_path_len(const char* filename, size_t len);
+    uint8_t prs_trailing_slash_byte(const char* path, size_t len);
+    bool prs_is_stringtable_token_char(uint8_t ch);
+    size_t prs_format_group_unit_label(char* output, size_t output_size, int32_t id, int32_t leader,
+                                       bool show_debug_leader_suffix);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

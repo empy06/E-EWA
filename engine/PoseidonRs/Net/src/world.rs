@@ -1273,6 +1273,78 @@ pub fn try_handle_net_transport_client_control_message(
     }
 }
 
+// --- NetTransportPlayerAckResponse ---
+
+/// Metadata produced by `BuildNetTransportPlayerAckResponseSetup`
+/// (`NetTransportPlayerAckResponse.hpp`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerAckResponseMeta {
+    pub flags: u16,
+    pub set_distant: bool,
+    pub check_connectivity: bool,
+}
+
+/// Mirrors the flag/policy fields of `BuildNetTransportPlayerAckResponseSetup`
+/// (`NetTransportPlayerAckResponse.hpp`).
+#[inline]
+pub fn build_player_ack_response_meta(
+    success: bool,
+    msg_magic_flag: u16,
+    msg_vim_flag: u16,
+    msg_from_bcast_flag: u16,
+) -> PlayerAckResponseMeta {
+    let flag = if success { msg_vim_flag } else { msg_from_bcast_flag };
+    PlayerAckResponseMeta {
+        flags: msg_magic_flag | flag,
+        set_distant: !success,
+        check_connectivity: success,
+    }
+}
+
+// --- NetTransportChannelInfo ---
+
+/// Converted numeric and mode fields produced by `CollectNetTransportChannelMetrics`
+/// (`NetTransportChannelInfo.hpp`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ChannelMetricsConverted {
+    pub latency_avg_ms: i32,
+    pub latency_act_ms: u32,
+    pub latency_min_ms: u32,
+    pub throughput_grow_mode: u8,
+    pub throughput_ping_mode: u8,
+    pub throughput_loss_mode: u8,
+    pub ack_wait_avg_sec: f32,
+    pub ack_wait_max_sec: f32,
+}
+
+/// Mirrors the numeric and char conversions in `CollectNetTransportChannelMetrics`
+/// (`NetTransportChannelInfo.hpp`).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn convert_channel_metrics(
+    latency_avg_us: u32,
+    latency_act_us: u32,
+    latency_min_us: u32,
+    grow_mode: i32,
+    grow_mode_ping: i32,
+    grow_mode_lost: i32,
+    revisited_ave_age: u32,
+    revisited_max_age: u32,
+) -> ChannelMetricsConverted {
+    ChannelMetricsConverted {
+        latency_avg_ms: (latency_avg_us / 1000) as i32,
+        latency_act_ms: latency_act_us / 1000,
+        latency_min_ms: latency_min_us / 1000,
+        throughput_grow_mode: grow_mode.wrapping_add(b'c' as i32) as u8,
+        throughput_ping_mode: grow_mode_ping.wrapping_add(b'c' as i32) as u8,
+        throughput_loss_mode: grow_mode_lost.wrapping_add(b'c' as i32) as u8,
+        ack_wait_avg_sec: 1.0e-6_f32 * (revisited_ave_age as f32),
+        ack_wait_max_sec: 1.0e-6_f32 * (revisited_max_age as f32),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2268,5 +2340,46 @@ mod tests {
         ));
         assert!(!term3);
         assert_eq!(why3, NTR_TIMEOUT as i32);
+    }
+
+    #[test]
+    fn player_ack_response_meta_flags() {
+        let ok = build_player_ack_response_meta(true, 0x1000, 0x0001, 0x0002);
+        assert_eq!(ok, PlayerAckResponseMeta { flags: 0x1001, set_distant: false, check_connectivity: true });
+
+        let fail = build_player_ack_response_meta(false, 0x1000, 0x0001, 0x0002);
+        assert_eq!(
+            fail,
+            PlayerAckResponseMeta { flags: 0x1002, set_distant: true, check_connectivity: false }
+        );
+
+        let overlap = build_player_ack_response_meta(true, 0xFFFF, 0x0000, 0x0000);
+        assert_eq!(overlap.flags, 0xFFFF);
+        assert!(!overlap.set_distant);
+        assert!(overlap.check_connectivity);
+    }
+
+    #[test]
+    fn channel_metrics_conversions_and_wrapping() {
+        let m = convert_channel_metrics(12_345, 9_999, 500, 0, -1, 2, 1_500_000, 2_000_000);
+        assert_eq!(m.latency_avg_ms, 12);
+        assert_eq!(m.latency_act_ms, 9);
+        assert_eq!(m.latency_min_ms, 0);
+        assert_eq!(m.throughput_grow_mode, b'c');
+        assert_eq!(m.throughput_ping_mode, b'b');
+        assert_eq!(m.throughput_loss_mode, b'e');
+        assert_eq!(m.ack_wait_avg_sec, 1.0e-6_f32 * 1_500_000.0_f32);
+        assert_eq!(m.ack_wait_max_sec, 1.0e-6_f32 * 2_000_000.0_f32);
+
+        // Wrapping grow modes including extreme i32 values.
+        let w = convert_channel_metrics(u32::MAX, u32::MAX, 0, -100, i32::MIN, i32::MAX, 0, u32::MAX);
+        assert_eq!(w.latency_avg_ms, (u32::MAX / 1000) as i32);
+        assert_eq!(w.latency_act_ms, u32::MAX / 1000);
+        assert_eq!(w.latency_min_ms, 0);
+        assert_eq!(w.throughput_grow_mode, (-100_i32).wrapping_add(b'c' as i32) as u8);
+        assert_eq!(w.throughput_ping_mode, i32::MIN.wrapping_add(b'c' as i32) as u8);
+        assert_eq!(w.throughput_loss_mode, i32::MAX.wrapping_add(b'c' as i32) as u8);
+        assert_eq!(w.ack_wait_avg_sec, 0.0);
+        assert_eq!(w.ack_wait_max_sec, 1.0e-6_f32 * (u32::MAX as f32));
     }
 }
