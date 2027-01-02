@@ -44,6 +44,7 @@ mod voice_net;
 mod wave;
 mod weapons_leaf;
 mod world_r5;
+mod world_r6;
 mod wrp;
 
 pub struct Op {
@@ -138,6 +139,7 @@ pub fn all() -> impl Iterator<Item = &'static Op> {
         voice_net::OPS,
         net_world_leaf::OPS,
         world_r5::OPS,
+        world_r6::OPS,
     ]
     .into_iter()
     .flatten()

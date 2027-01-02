@@ -204,3 +204,23 @@ pub unsafe extern "C" fn prs_surround_tracker_density(
 pub extern "C" fn prs_surround_tracker_should_update(dist2: f32, radius: f32) -> bool {
     sim::surround_tracker_should_update(dist2, radius)
 }
+
+/// # Safety
+/// `accel`, `friction`, and `out` must point to valid, properly aligned `Vector3` values.
+#[no_mangle]
+pub unsafe extern "C" fn prs_add_friction(
+    accel: *const Vector3,
+    friction: *const Vector3,
+    out: *mut Vector3,
+) {
+    // SAFETY: caller promises all pointers are valid and properly aligned.
+    let (a, f) = unsafe { (*accel, *friction) };
+    let r = sim::add_friction([a.x, a.y, a.z], [f.x, f.y, f.z]);
+    // SAFETY: caller promises `out` is valid and writable.
+    unsafe { out.write(Vector3::new(r[0], r[1], r[2])) };
+}
+
+#[no_mangle]
+pub extern "C" fn prs_advance_anim_texture_phase(phase: f32, delta_t: f32, anim_speed: f32) -> f32 {
+    sim::advance_anim_texture_phase(phase, delta_t, anim_speed)
+}

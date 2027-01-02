@@ -428,3 +428,31 @@ pub extern "C" fn prs_max_gradient(grad_x: f32, grad_z: f32) -> f32 {
 pub extern "C" fn prs_sensor_set_visibility(vis: f32) -> u8 {
     terrain::sensor_set_visibility(vis)
 }
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn prs_calculate_bump(
+    bump00: f32,
+    bump01: f32,
+    bump10: f32,
+    bump11: f32,
+    x_frac: f32,
+    z_frac: f32,
+    roughness: f32,
+    bumpy: f32,
+) -> f32 {
+    terrain::calculate_bump(bump00, bump01, bump10, bump11, x_frac, z_frac, roughness, bumpy)
+}
+
+#[no_mangle]
+pub extern "C" fn prs_surface_y_cell(
+    y00: f32,
+    y01: f32,
+    y10: f32,
+    y11: f32,
+    x_in: f32,
+    z_in: f32,
+    inv_terrain_grid: f32,
+) -> terrain::SurfaceYResult {
+    terrain::surface_y_cell(y00, y01, y10, y11, x_in, z_in, inv_terrain_grid)
+}

@@ -38,6 +38,9 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/RemoveLinks.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldTerrain.h>
+#endif
 
 using namespace Poseidon;
 void MemoryCleanUp();
@@ -1409,14 +1412,24 @@ float Landscape::CalculateBump(float xC, float zC, Texture* texture, float bumpy
 #if 1
     bumpX -= iBumpX; // relative in-bump coordinates
     bumpZ -= iBumpZ;
+    float tr = 0.05;
+    // Note: check where does nullptr texture come from
+    if (texture)
+    {
+        tr = texture->Roughness();
+    }
+#if POSEIDON_USE_RUST
+    return prs_calculate_bump(bump00, bump01, bump10, bump11, bumpX, bumpZ, tr, bumpy);
+#else
     // bilinear interpolation of bumpY
     float bump0 = bump00 + (bump01 - bump00) * bumpX;
     float bump1 = bump10 + (bump11 - bump10) * bumpX;
     float bump = bump0 + (bump1 - bump0) * bumpZ; // result in range 0 .. 1
     bump -= 0.5;
+    return bump * tr * bumpy;
+#endif
 #else
     const float bump = 0;
-#endif
     float tr = 0.05;
     // Note: check where does nullptr texture come from
     if (texture)
@@ -1424,6 +1437,7 @@ float Landscape::CalculateBump(float xC, float zC, Texture* texture, float bumpy
         tr = texture->Roughness();
     }
     return bump * tr * bumpy;
+#endif
 }
 
 float Landscape::BumpySurfaceY(float xC, float zC, float& rdX, float& rdY, Texture*& texture, float bumpy,
@@ -1571,6 +1585,9 @@ float Landscape::SurfaceY(float x, float z) const
     float y11 = RawToHeight(y4[1][1]);
 #endif
 
+#if POSEIDON_USE_RUST
+    return prs_surface_y_cell(y00, y01, y10, y11, xIn, zIn, _invTerrainGrid).y;
+#else
     // each face is divided to two triangles
     // determine which triangle contains point
     if (xIn <= 1 - zIn)
@@ -1586,6 +1603,7 @@ float Landscape::SurfaceY(float x, float z) const
         float d0111 = y01 - y11;
         return y10 + d0111 - d1011 * xIn - d0111 * zIn;
     }
+#endif
 }
 
 float Landscape::SurfaceY(float x, float z, float* rdX, float* rdY, Texture** texture) const
@@ -1625,6 +1643,15 @@ float Landscape::SurfaceY(float x, float z, float* rdX, float* rdY, Texture** te
     float y11 = RawToHeight(y4[1][1]);
 #endif
 
+#if POSEIDON_USE_RUST
+    PrsSurfaceYResult res = prs_surface_y_cell(y00, y01, y10, y11, xIn, zIn, _invTerrainGrid);
+    if (rdX)
+    {
+        *rdX = res.dx;
+        *rdY = res.dy;
+    }
+    return res.y;
+#else
     // each face is divided to two triangles
     // determine which triangle contains point
     if (xIn <= 1 - zIn)
@@ -1650,6 +1677,7 @@ float Landscape::SurfaceY(float x, float z, float* rdX, float* rdY, Texture** te
         }
         return y10 + d0111 - d1011 * xIn - d0111 * zIn;
     }
+#endif
 }
 
 float Landscape::RoadSurfaceY(float xC, float zC, float* dX, float* dZ, Texture** texture) const

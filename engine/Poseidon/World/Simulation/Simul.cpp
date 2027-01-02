@@ -35,6 +35,9 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldSim.h>
+#endif
 
 #if _ENABLE_CHEATS
 #define ARROWS 1
@@ -57,11 +60,15 @@ void Entity::Simulate(float deltaT, SimulationImportance prec)
     for (int i = 0; i < _animateTexturesTimes.Size(); i++)
     {
         float& phase = _animateTexturesTimes[i];
+#if POSEIDON_USE_RUST
+        phase = prs_advance_anim_texture_phase(phase, deltaT, type->_animateTextures[i].animSpeed);
+#else
         phase += deltaT * type->_animateTextures[i].animSpeed;
         while (phase >= 1.0f)
         {
             phase -= 1.0f;
         }
+#endif
     }
 }
 
@@ -120,6 +127,13 @@ void Entity::ApplyRemoteState(float deltaT)
 
 static Vector3 AddFriction(Vector3Val accel, Vector3Val friction)
 {
+#if POSEIDON_USE_RUST
+    const PrsVec3 a{accel[0], accel[1], accel[2]};
+    const PrsVec3 f{friction[0], friction[1], friction[2]};
+    PrsVec3 out{};
+    prs_add_friction(&a, &f, &out);
+    return Vector3(out.x, out.y, out.z);
+#else
     Vector3 res = accel + friction;
     if (res[0] * accel[0] < 0)
     {
@@ -134,6 +148,7 @@ static Vector3 AddFriction(Vector3Val accel, Vector3Val friction)
         res[2] = 0;
     }
     return res;
+#endif
 }
 
 FFEffects::FFEffects()

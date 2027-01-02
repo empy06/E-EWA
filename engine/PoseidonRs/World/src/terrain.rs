@@ -847,6 +847,77 @@ pub fn sensor_set_visibility(vis: f32) -> u8 {
     i_vis.clamp(0, 255) as u8
 }
 
+/// Result of [`surface_y_cell`], matching `Landscape::SurfaceY` height and partial derivatives.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SurfaceYResult {
+    pub y: f32,
+    pub dx: f32,
+    pub dy: f32,
+}
+
+/// Bilinear bump interpolation core matching `Landscape::CalculateBump` in
+/// `engine/Poseidon/World/Terrain/Landscape.cpp`.
+///
+/// Exact C++ evaluation order and promotion:
+/// - `bump0`, `bump1`, `bump` computed in `f32` without FMA.
+/// - `bump -= 0.5` promotes `bump` to `f64`, subtracts `0.5_f64`, and converts back to `f32`.
+/// - Returns `(bump * roughness) * bumpy` in `f32`.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn calculate_bump(
+    bump00: f32,
+    bump01: f32,
+    bump10: f32,
+    bump11: f32,
+    x_frac: f32,
+    z_frac: f32,
+    roughness: f32,
+    bumpy: f32,
+) -> f32 {
+    let bump0 = bump00 + (bump01 - bump00) * x_frac;
+    let bump1 = bump10 + (bump11 - bump10) * x_frac;
+    let mut bump = bump0 + (bump1 - bump0) * z_frac;
+    bump = (f64::from(bump) - 0.5_f64) as f32;
+    (bump * roughness) * bumpy
+}
+
+/// Triangle height and gradient interpolation within a single terrain cell, matching both
+/// overloads of `Landscape::SurfaceY` in `engine/Poseidon/World/Terrain/Landscape.cpp`.
+///
+/// Exact C++ branch and formula order (`1 - zIn` is `1.0_f32 - z_in`):
+/// - If `x_in <= 1.0_f32 - z_in`: triangle `(00, 01, 10)`.
+/// - Else: triangle `(01, 10, 11)`.
+#[inline]
+pub fn surface_y_cell(
+    y00: f32,
+    y01: f32,
+    y10: f32,
+    y11: f32,
+    x_in: f32,
+    z_in: f32,
+    inv_terrain_grid: f32,
+) -> SurfaceYResult {
+    if x_in <= 1.0_f32 - z_in {
+        let d1000 = y10 - y00;
+        let d0100 = y01 - y00;
+        SurfaceYResult {
+            y: (y00 + d1000 * z_in) + d0100 * x_in,
+            dx: d0100 * inv_terrain_grid,
+            dy: d1000 * inv_terrain_grid,
+        }
+    } else {
+        let d1011 = y10 - y11;
+        let d0111 = y01 - y11;
+        let neg_inv = -inv_terrain_grid;
+        SurfaceYResult {
+            y: ((y10 + d0111) - d1011 * x_in) - d0111 * z_in,
+            dx: d1011 * neg_inv,
+            dy: d0111 * neg_inv,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1031,5 +1102,58 @@ mod tests {
         assert_eq!(sensor_set_visibility(2.0), 255);
         assert_eq!(sensor_set_visibility(f32::INFINITY), 255);
         assert_eq!(sensor_set_visibility(0.5), 127);
+    }
+
+    #[test]
+    fn calculate_bump_exact_and_edge_cases() {
+        // Uniform 0.5 height gives zero bump.
+        assert_eq!(calculate_bump(0.5, 0.5, 0.5, 0.5, 0.3, 0.7, 0.05, 1.0), 0.0);
+        // Zero roughness or bumpy yields 0.
+        assert_eq!(calculate_bump(0.0, 1.0, 1.0, 0.0, 0.25, 0.75, 0.0, 2.0), 0.0);
+        assert_eq!(calculate_bump(0.0, 1.0, 1.0, 0.0, 0.25, 0.75, 0.2, 0.0), 0.0);
+        // Corners match exact values.
+        assert_eq!(calculate_bump(0.0, 1.0, 0.25, 0.75, 0.0, 0.0, 1.0, 1.0), -0.5);
+        assert_eq!(calculate_bump(0.0, 1.0, 0.25, 0.75, 1.0, 0.0, 1.0, 1.0), 0.5);
+        assert_eq!(calculate_bump(0.0, 1.0, 0.25, 0.75, 0.0, 1.0, 1.0, 1.0), -0.25);
+        assert_eq!(calculate_bump(0.0, 1.0, 0.25, 0.75, 1.0, 1.0, 1.0, 1.0), 0.25);
+        // Negative / out-of-range inputs and NaN propagate cleanly.
+        assert_eq!(calculate_bump(-0.5, -0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 2.0), -1.0);
+        assert!(calculate_bump(f32::NAN, 0.0, 0.0, 0.0, 0.5, 0.5, 0.05, 1.0).is_nan());
+    }
+
+    #[test]
+    fn surface_y_cell_both_triangles_and_boundary() {
+        let inv = 0.25_f32;
+        // Flat cell returns constant height and zero gradient on both sides.
+        let flat0 = surface_y_cell(5.0, 5.0, 5.0, 5.0, 0.2, 0.2, inv);
+        assert_eq!(flat0, SurfaceYResult { y: 5.0, dx: 0.0, dy: 0.0 });
+        let flat1 = surface_y_cell(5.0, 5.0, 5.0, 5.0, 0.8, 0.8, inv);
+        assert_eq!(flat1, SurfaceYResult { y: 5.0, dx: 0.0, dy: 0.0 });
+
+        // First triangle: (0,0)=0, (1,0)=4, (0,1)=8, (1,1)=100.
+        let r0 = surface_y_cell(0.0, 4.0, 8.0, 100.0, 0.25, 0.5, inv);
+        assert_eq!(r0.y, 5.0);
+        assert_eq!(r0.dx, 1.0);
+        assert_eq!(r0.dy, 2.0);
+
+        // Exact diagonal boundary x_in == 1.0 - z_in uses first triangle.
+        let rb = surface_y_cell(0.0, 4.0, 8.0, 100.0, 0.5, 0.5, inv);
+        assert_eq!(rb.y, 6.0);
+        assert_eq!(rb.dx, 1.0);
+        assert_eq!(rb.dy, 2.0);
+
+        // Second triangle: x_in > 1.0 - z_in.
+        let r1 = surface_y_cell(0.0, 4.0, 8.0, 20.0, 0.75, 0.75, inv);
+        // d1011 = 8 - 20 = -12, d0111 = 4 - 20 = -16
+        // y = (8 + -16) - (-12)*0.75 - (-16)*0.75 = -8 + 9 + 12 = 13
+        assert_eq!(r1.y, 13.0);
+        assert_eq!(r1.dx, 3.0);
+        assert_eq!(r1.dy, 4.0);
+
+        // Negative heights and NaN (NaN fails `<=` and enters second branch).
+        let rneg = surface_y_cell(-10.0, -6.0, -2.0, -10.0, 0.0, 0.0, 1.0);
+        assert_eq!(rneg, SurfaceYResult { y: -10.0, dx: 4.0, dy: 8.0 });
+        let rnan = surface_y_cell(0.0, 1.0, 2.0, 3.0, f32::NAN, 0.5, 1.0);
+        assert!(rnan.y.is_nan());
     }
 }

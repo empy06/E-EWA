@@ -655,6 +655,30 @@ pub fn surround_tracker_should_update(dist2: f32, radius: f32) -> bool {
     f64::from(dist2) > thresh * thresh
 }
 
+/// Apply friction to acceleration vector without reversing sign on any axis, matching
+/// `AddFriction` in `engine/Poseidon/World/Simulation/Simul.cpp`.
+#[inline]
+pub fn add_friction(accel: [f32; 3], friction: [f32; 3]) -> [f32; 3] {
+    let mut res = [accel[0] + friction[0], accel[1] + friction[1], accel[2] + friction[2]];
+    for i in 0..3 {
+        if res[i] * accel[i] < 0.0_f32 {
+            res[i] = 0.0_f32;
+        }
+    }
+    res
+}
+
+/// Advance animated texture phase and wrap `[1.0, inf)` back into `[0.0, 1.0)`, matching the
+/// loop in `Entity::Simulate` (`engine/Poseidon/World/Simulation/Simul.cpp`).
+#[inline]
+pub fn advance_anim_texture_phase(mut phase: f32, delta_t: f32, anim_speed: f32) -> f32 {
+    phase += delta_t * anim_speed;
+    while phase >= 1.0_f32 {
+        phase -= 1.0_f32;
+    }
+    phase
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -852,5 +876,38 @@ mod tests {
         assert!(surround_tracker_should_update(1.0001, 10.0));
         assert!(!surround_tracker_should_update(f32::NAN, 10.0));
         assert!(!surround_tracker_should_update(1.0, f32::NAN));
+    }
+
+    #[test]
+    fn add_friction_clamps_sign_reversal() {
+        // Zero accel passes friction through (0 * friction == 0, not < 0).
+        assert_eq!(add_friction([0.0, 0.0, 0.0], [1.0, -2.0, 0.0]), [1.0, -2.0, 0.0]);
+        // Friction partially reduces accel without flipping sign.
+        assert_eq!(add_friction([5.0, -5.0, 3.0], [-2.0, 2.0, -3.0]), [3.0, -3.0, 0.0]);
+        // Friction exceeding accel clamps to 0.0.
+        assert_eq!(add_friction([2.0, -2.0, 0.5], [-5.0, 5.0, -1.0]), [0.0, 0.0, 0.0]);
+        // Same-sign friction adds normally.
+        assert_eq!(add_friction([2.0, -2.0, 0.0], [3.0, -3.0, 0.0]), [5.0, -5.0, 0.0]);
+        // NaN does not trigger `< 0.0` clamp.
+        let r = add_friction([f32::NAN, 1.0, -1.0], [1.0, f32::NAN, 0.0]);
+        assert!(r[0].is_nan());
+        assert!(r[1].is_nan());
+        assert_eq!(r[2], -1.0);
+    }
+
+    #[test]
+    fn advance_anim_texture_phase_wraps_and_handles_edge_cases() {
+        assert_eq!(advance_anim_texture_phase(0.0, 0.0, 1.0), 0.0);
+        assert_eq!(advance_anim_texture_phase(0.25, 0.5, 1.0), 0.75);
+        // Exact boundary 1.0 wraps to 0.0.
+        assert_eq!(advance_anim_texture_phase(0.5, 0.5, 1.0), 0.0);
+        // Multiple wraps.
+        assert_eq!(advance_anim_texture_phase(0.25, 3.5, 1.0), 0.75);
+        // Negative delta_t / speed does not wrap upward (matches C++ while loop).
+        assert_eq!(advance_anim_texture_phase(0.25, -0.5, 1.0), -0.25);
+        // Zero anim_speed with phase already >= 1.0 still wraps down.
+        assert_eq!(advance_anim_texture_phase(2.5, 1.0, 0.0), 0.5);
+        // NaN exits the while loop immediately.
+        assert!(advance_anim_texture_phase(f32::NAN, 0.5, 1.0).is_nan());
     }
 }
