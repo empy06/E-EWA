@@ -64,6 +64,10 @@ extern "C"
     float prs_experience_for_destroyed_cost(float cost, const PrsExperienceDestroyInfo* table, int32_t count);
     float prs_ass_step_cost(int32_t dx, int32_t dz, float c_from, float c_to, float c_mid1, float c_mid2);
 
+    float prs_path_planner_heuristic(float dx, float dz);
+    float prs_path_planner_segment_dist2(const float beg[3], const float end[3], const float pos[3]);
+    int32_t prs_path_planner_find_best_index(const float* positions, int32_t count, const float pos[3]);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

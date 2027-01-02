@@ -503,6 +503,56 @@ pub fn ass_step_cost(dx: i32, dz: i32, c_from: f32, c_to: f32, c_mid1: f32, c_mi
     result
 }
 
+/// Matches `Heuristic(float dx, float dz)` in `engine/Poseidon/AI/Path/PathPlanner.cpp`.
+///
+/// In C++, `0.5` is a `double` literal, so `minD` and `maxD` are evaluated in `f64`
+/// before narrowing back to `f32`.
+pub fn path_planner_heuristic(dx: f32, dz: f32) -> f32 {
+    const H_SQRT2: f32 = std::f32::consts::SQRT_2;
+    let dx = dx.abs();
+    let dz = dz.abs();
+    let diff = (dx - dz).abs();
+    let min_d = (f64::from((dx + dz) - diff) * 0.5_f64) as f32;
+    let max_d = (f64::from((dx + dz) + diff) * 0.5_f64) as f32;
+    (max_d - min_d) + H_SQRT2 * min_d
+}
+
+/// Matches `AIPathPlanner::Distance(int index, Vector3Par pos)` in
+/// `engine/Poseidon/AI/Path/PathPlanner.cpp`.
+///
+/// Computes the XZ squared distance from `pos` to the segment `[beg, end]`, using the
+/// 3D dot product `e * p` in the numerator and `e.SquareSizeXZ()` in the denominator
+/// (matching C++ verbatim).
+pub fn path_planner_segment_dist2(beg: [f32; 3], end: [f32; 3], pos: [f32; 3]) -> f32 {
+    let e = vec(end) - vec(beg);
+    let p = vec(pos) - vec(beg);
+    let denom = e.x * e.x + e.z * e.z;
+    let t_next = saturate(e.dot(p) / denom, 0.0_f32, 1.0_f32);
+    let nearest = vec(beg) + e * t_next;
+    let d = nearest - vec(pos);
+    d.x * d.x + d.z * d.z
+}
+
+/// Matches `AIPathPlanner::FindBestIndex(Vector3Par pos)` in
+/// `engine/Poseidon/AI/Path/PathPlanner.cpp`.
+pub fn path_planner_find_best_index(positions: &[[f32; 3]], pos: [f32; 3]) -> i32 {
+    let n = positions.len();
+    if n == 0 {
+        return -1;
+    }
+    let mut plan_index = -1_i32;
+    let mut dist2_min = f32::MAX;
+    for i in 0..n - 1 {
+        let dist2 = path_planner_segment_dist2(positions[i], positions[i + 1], pos);
+        if dist2 < dist2_min {
+            dist2_min = dist2;
+            plan_index = i as i32;
+        }
+    }
+    plan_index += 2;
+    plan_index.clamp(0, (n - 1) as i32)
+}
+
 /// Matches the campaign score calculation in `AIStatsCampaign::Update`.
 pub fn campaign_score_points(score: f32, min_score: f32, avg_score: f32, max_score: f32) -> i32 {
     if score >= avg_score {
@@ -842,5 +892,62 @@ mod tests {
         for (dx, dz) in [(0, 0), (-2, -2), (-2, 2), (2, -2), (2, 2), (5, 5)] {
             assert_eq!(ass_step_cost(dx, dz, cf, ct, m1, m2).to_bits(), (cf + ct).to_bits());
         }
+    }
+
+    #[test]
+    fn path_planner_heuristic_cases() {
+        assert_eq!(path_planner_heuristic(0.0, 0.0).to_bits(), 0.0_f32.to_bits());
+        assert_eq!(path_planner_heuristic(3.0, 0.0).to_bits(), 3.0_f32.to_bits());
+        assert_eq!(path_planner_heuristic(-3.0, 0.0).to_bits(), 3.0_f32.to_bits());
+        assert_eq!(path_planner_heuristic(0.0, -4.5).to_bits(), 4.5_f32.to_bits());
+        let diag = path_planner_heuristic(2.0, 2.0);
+        let expected_diag = std::f32::consts::SQRT_2 * 2.0_f32;
+        assert_eq!(diag.to_bits(), expected_diag.to_bits());
+        assert_eq!(
+            path_planner_heuristic(1.0, 4.0).to_bits(),
+            path_planner_heuristic(-4.0, 1.0).to_bits()
+        );
+    }
+
+    #[test]
+    fn path_planner_segment_dist2_cases() {
+        // Point projecting to interior of horizontal segment.
+        assert_eq!(
+            path_planner_segment_dist2([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [4.0, 5.0, 3.0]),
+            9.0
+        );
+        // Point clamped before start.
+        assert_eq!(
+            path_planner_segment_dist2([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [-3.0, 0.0, 4.0]),
+            25.0
+        );
+        // Point clamped past end.
+        assert_eq!(
+            path_planner_segment_dist2([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [13.0, 0.0, 4.0]),
+            25.0
+        );
+        // 3D Y component participates in numerator dot product (matches C++).
+        let d = path_planner_segment_dist2([0.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 5.0, 0.0]);
+        // e=(10,10,0), p=(0,5,0), e*p=50, e.SquareSizeXZ=100, t=0.5, nearest=(5,5,0), d=(5,0,0)
+        assert_eq!(d, 25.0);
+        // Degenerate zero-XZ segment produces NaN.
+        let nan_d = path_planner_segment_dist2([1.0, 0.0, 2.0], [1.0, 5.0, 2.0], [1.0, 0.0, 2.0]);
+        assert!(nan_d.is_nan());
+    }
+
+    #[test]
+    fn path_planner_find_best_index_cases() {
+        assert_eq!(path_planner_find_best_index(&[], [0.0, 0.0, 0.0]), -1);
+        assert_eq!(path_planner_find_best_index(&[[1.0, 0.0, 2.0]], [0.0, 0.0, 0.0]), 0);
+        let plan = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [20.0, 0.0, 0.0], [30.0, 0.0, 0.0]];
+        // Closest to segment 0 -> plan_index = 0 + 2 = 2.
+        assert_eq!(path_planner_find_best_index(&plan, [2.0, 0.0, 1.0]), 2);
+        // Closest to segment 1 -> plan_index = 1 + 2 = 3.
+        assert_eq!(path_planner_find_best_index(&plan, [15.0, 0.0, 1.0]), 3);
+        // Closest to segment 2 -> plan_index = 2 + 2 = 4 -> clamped to 3.
+        assert_eq!(path_planner_find_best_index(&plan, [29.0, 0.0, 1.0]), 3);
+        // All-NaN distances leave plan_index = -1 + 2 = 1.
+        let degen = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+        assert_eq!(path_planner_find_best_index(&degen, [0.0, 0.0, 0.0]), 1);
     }
 }

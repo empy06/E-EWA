@@ -461,3 +461,35 @@ pub extern "C" fn prs_chat_browse_up(offset: i32, size: i32) -> i32 {
 pub extern "C" fn prs_chat_browse_down(offset: i32) -> i32 {
     mission::chat_browse_down(offset)
 }
+
+/// Matches the direction-delta wrap in `ASOCostFunction::operator()`.
+#[no_mangle]
+pub extern "C" fn prs_aso_turn_dir_delta(dir_from: i32, dir_to: i32) -> i32 {
+    mission::aso_turn_dir_delta(dir_from, dir_to)
+}
+
+/// Matches the step-cost switch and turn-cost addition in `ASOCostFunction::operator()`.
+#[no_mangle]
+pub extern "C" fn prs_aso_step_cost(
+    dx: i32,
+    dz: i32,
+    c_from: f32,
+    c_to: f32,
+    c_mid1: f32,
+    c_mid2: f32,
+    turn_cost: f32,
+) -> f32 {
+    mission::aso_step_cost(dx, dz, c_from, c_to, c_mid1, c_mid2, turn_cost)
+}
+
+/// Matches the door / inside-house step cost in `ASOCostFunction::operator()`.
+#[no_mangle]
+pub extern "C" fn prs_aso_door_step_cost(
+    dx: i32,
+    dz: i32,
+    coef: f32,
+    oper_item_grid: f32,
+    min_cost: f32,
+) -> f32 {
+    mission::aso_door_step_cost(dx, dz, coef, oper_item_grid, min_cost)
+}
