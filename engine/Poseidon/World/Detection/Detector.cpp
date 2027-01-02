@@ -24,6 +24,9 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/WorldScene.h>
+#endif
 
 using namespace Poseidon;
 namespace Poseidon
@@ -477,6 +480,16 @@ float Detector::CalculateError(NetworkMessageContext& ctx)
 
 void Detector::SetArea(float a, float b, float angle, bool rectangular)
 {
+#if POSEIDON_USE_RUST
+    PrsDetectorArea area = {};
+    prs_detector_set_area(a, b, angle, rectangular, &area);
+    _a = area.a;
+    _b = area.b;
+    _e = area.e;
+    _sinAngle = area.sin_angle;
+    _cosAngle = area.cos_angle;
+    _rectangular = area.rectangular;
+#else
     _a = a;
     _b = b;
     float radAngle = HDegree(angle);
@@ -489,6 +502,7 @@ void Detector::SetArea(float a, float b, float angle, bool rectangular)
     _sinAngle = sin(radAngle);
     _cosAngle = cos(radAngle);
     _rectangular = rectangular;
+#endif
 }
 
 void Detector::SetTriggerType(ArcadeSensorType type)
@@ -791,6 +805,14 @@ AICenter* Detector::GetCenter() const
 
 bool Detector::IsInside(Vector3Par pos, Vector3Par f1, Vector3Par f2)
 {
+#if POSEIDON_USE_RUST
+    Vector3 origin = Position();
+    PrsVec3 cOrigin = {origin.X(), origin.Y(), origin.Z()};
+    PrsVec3 cPos = {pos.X(), pos.Y(), pos.Z()};
+    PrsVec3 cF1 = {f1.X(), f1.Y(), f1.Z()};
+    PrsVec3 cF2 = {f2.X(), f2.Y(), f2.Z()};
+    return prs_detector_is_inside(&cOrigin, _a, _rectangular, &cPos, &cF1, &cF2);
+#else
     if (_rectangular)
     {
         Vector3 b = Position();
@@ -811,6 +833,7 @@ bool Detector::IsInside(Vector3Par pos, Vector3Par f1, Vector3Par f2)
         float p = (pos - f1).SizeXZ() + (pos - f2).SizeXZ();
         return p <= 2.0 * _a;
     }
+#endif
 }
 
 bool Detector::TestVehicle(Vehicle* veh, Vector3Par f1, Vector3Par f2)

@@ -26,6 +26,7 @@ mod random;
 mod render;
 mod rtm;
 mod rules;
+mod scene_detection;
 mod script;
 mod script_gen;
 mod service;
@@ -103,6 +104,7 @@ const FORMATS: &[Op] = &[
     script::SAVE,
     script::LOAD,
     random::RANDOM,
+    scene_detection::SCENE_DETECTION,
     terrain_occlusion::TERRAIN_OCCLUSION,
     addon_fs::ADDON_FS,
 ];
