@@ -21,6 +21,9 @@
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Memory/MemAlloc.hpp>
 #include <Poseidon/Foundation/Types/LLinks.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameAi.h>
+#endif
 
 #include <Poseidon/AI/Path/AStar.hpp>
 
@@ -218,6 +221,107 @@ float ASSCostFunction::operator()(const ASSField& field1, const ASSField& field2
             break;
     }
 #else
+#if POSEIDON_USE_RUST
+    const float cFrom = GetFieldCost(xf, zf);
+    const float cTo = GetFieldCost(xt, zt);
+    float cMid1 = 0.0F;
+    float cMid2 = 0.0F;
+    switch (dx)
+    {
+        case -2:
+            switch (dz)
+            {
+                case -1:
+                    cMid1 = GetFieldCost(xf - 1, zf - 1);
+                    cMid2 = GetFieldCost(xf - 1, zf);
+                    break;
+                case 0:
+                    cMid1 = GetFieldCost(xf - 1, zf);
+                    break;
+                case 1:
+                    cMid1 = GetFieldCost(xf - 1, zf);
+                    cMid2 = GetFieldCost(xf - 1, zf + 1);
+                    break;
+                case -2:
+                case 2:
+                    Fail("Unused");
+                    break;
+            }
+            break;
+        case -1:
+            switch (dz)
+            {
+                case -2:
+                    cMid1 = GetFieldCost(xf - 1, zf - 1);
+                    cMid2 = GetFieldCost(xf, zf - 1);
+                    break;
+                case -1:
+                case 0:
+                case 1:
+                    break;
+                case 2:
+                    cMid1 = GetFieldCost(xf - 1, zf + 1);
+                    cMid2 = GetFieldCost(xf, zf + 1);
+                    break;
+            }
+            break;
+        case 0:
+            switch (dz)
+            {
+                case -2:
+                    cMid1 = GetFieldCost(xf, zf - 1);
+                    break;
+                case -1:
+                case 1:
+                    break;
+                case 2:
+                    cMid1 = GetFieldCost(xf, zf + 1);
+                    break;
+                case 0:
+                    Fail("Unused");
+                    break;
+            }
+            break;
+        case 1:
+            switch (dz)
+            {
+                case -2:
+                    cMid1 = GetFieldCost(xf, zf - 1);
+                    cMid2 = GetFieldCost(xf + 1, zf - 1);
+                    break;
+                case -1:
+                case 0:
+                case 1:
+                    break;
+                case 2:
+                    cMid1 = GetFieldCost(xf, zf + 1);
+                    cMid2 = GetFieldCost(xf + 1, zf + 1);
+                    break;
+            }
+            break;
+        case 2:
+            switch (dz)
+            {
+                case -1:
+                    cMid1 = GetFieldCost(xf + 1, zf - 1);
+                    cMid2 = GetFieldCost(xf + 1, zf);
+                    break;
+                case 0:
+                    cMid1 = GetFieldCost(xf + 1, zf);
+                    break;
+                case 1:
+                    cMid1 = GetFieldCost(xf + 1, zf);
+                    cMid2 = GetFieldCost(xf + 1, zf + 1);
+                    break;
+                case -2:
+                case 2:
+                    Fail("Unused");
+                    break;
+            }
+            break;
+    }
+    result = prs_ass_step_cost(dx, dz, cFrom, cTo, cMid1, cMid2);
+#else
     switch (dx)
     {
         case -2:
@@ -337,6 +441,7 @@ float ASSCostFunction::operator()(const ASSField& field1, const ASSField& field2
             }
             break;
     }
+#endif
 #endif
 
     EntityAI* veh = _vehicle;

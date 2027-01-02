@@ -1,6 +1,8 @@
 //! C interface to `poseidon_game::ai`.
 
-use poseidon_game::ai::{self, LicensePlateTextFrame, LicensePlateTextTuning, PathNode};
+use poseidon_game::ai::{
+    self, ExperienceDestroyInfo, LicensePlateTextFrame, LicensePlateTextTuning, PathNode,
+};
 
 /// # Safety
 /// `nodes` must be readable for `count` elements when `count > 0`.
@@ -244,4 +246,89 @@ pub unsafe extern "C" fn prs_join_unit_numbers(
         unsafe { std::ptr::copy_nonoverlapping(joined.as_ptr(), out_buf, to_copy) };
     }
     joined.len()
+}
+
+/// Matches `AITimeRelative::AITimeRelative(AITime delta, int owner)`.
+#[no_mangle]
+pub extern "C" fn prs_ai_time_relative_encode(delta: i32, owner: i32) -> u16 {
+    ai::ai_time_relative_encode(delta, owner)
+}
+
+/// Matches `AITimeRelative::operator AITime() const`.
+#[no_mangle]
+pub extern "C" fn prs_ai_time_relative_decode(packed: u16) -> i32 {
+    ai::ai_time_relative_decode(packed)
+}
+
+/// Matches `AI::ExpForRank(Rank rank, bool ingame)`.
+///
+/// # Safety
+/// `table` must be readable for `count` floats when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_exp_for_rank(
+    rank: i32,
+    ingame: bool,
+    table: *const f32,
+    count: i32,
+) -> f32 {
+    let slice = if count <= 0 || table.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `table` holds `count` readable floats.
+        unsafe { std::slice::from_raw_parts(table, count as usize) }
+    };
+    ai::exp_for_rank(rank, ingame, slice)
+}
+
+/// Matches `AI::RankFromExp(float exp, bool ingame)`.
+///
+/// # Safety
+/// `table` must be readable for `count` floats when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_ai_rank_from_exp(
+    exp: f32,
+    ingame: bool,
+    table: *const f32,
+    count: i32,
+) -> i32 {
+    let slice = if count <= 0 || table.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `table` holds `count` readable floats.
+        unsafe { std::slice::from_raw_parts(table, count as usize) }
+    };
+    ai::rank_from_exp(exp, ingame, slice)
+}
+
+/// Matches `Poseidon::ExperienceForDestroyedCost(float cost)`.
+///
+/// # Safety
+/// `table` must be readable for `count` entries when `count > 0`.
+#[no_mangle]
+pub unsafe extern "C" fn prs_experience_for_destroyed_cost(
+    cost: f32,
+    table: *const ExperienceDestroyInfo,
+    count: i32,
+) -> f32 {
+    let slice = if count <= 0 || table.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller promises `table` holds `count` readable entries.
+        unsafe { std::slice::from_raw_parts(table, count as usize) }
+    };
+    ai::experience_for_destroyed_cost(cost, slice)
+}
+
+/// Matches the active `#else` (`USE_BAD_COST_FUNCTION == 0`) step-cost combination math
+/// in `ASSCostFunction::operator()`.
+#[no_mangle]
+pub extern "C" fn prs_ass_step_cost(
+    dx: i32,
+    dz: i32,
+    c_from: f32,
+    c_to: f32,
+    c_mid1: f32,
+    c_mid2: f32,
+) -> f32 {
+    ai::ass_step_cost(dx, dz, c_from, c_to, c_mid1, c_mid2)
 }

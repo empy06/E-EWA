@@ -51,6 +51,19 @@ extern "C"
 
     size_t prs_join_unit_numbers(const uint8_t* bits, size_t count, uint8_t* out_buf, size_t out_cap);
 
+    typedef struct PrsExperienceDestroyInfo
+    {
+        float max_cost;
+        float exp;
+    } PrsExperienceDestroyInfo;
+
+    uint16_t prs_ai_time_relative_encode(int32_t delta, int32_t owner);
+    int32_t prs_ai_time_relative_decode(uint16_t packed);
+    float prs_ai_exp_for_rank(int32_t rank, bool ingame, const float* table, int32_t count);
+    int32_t prs_ai_rank_from_exp(float exp, bool ingame, const float* table, int32_t count);
+    float prs_experience_for_destroyed_cost(float cost, const PrsExperienceDestroyInfo* table, int32_t count);
+    float prs_ass_step_cost(int32_t dx, int32_t dz, float c_from, float c_to, float c_mid1, float c_mid2);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

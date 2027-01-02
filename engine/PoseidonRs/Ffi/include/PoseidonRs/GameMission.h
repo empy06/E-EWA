@@ -79,6 +79,10 @@ extern "C"
 
     bool prs_describe_mission_file(const uint8_t* path, size_t len, PrsMissionSelectionSpans* out);
 
+    int32_t prs_von_chat_channel_to_chat_channel(int32_t channel);
+    int32_t prs_chat_browse_up(int32_t offset, int32_t size);
+    int32_t prs_chat_browse_down(int32_t offset);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

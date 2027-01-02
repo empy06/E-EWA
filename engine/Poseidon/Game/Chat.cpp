@@ -28,6 +28,9 @@
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#if POSEIDON_USE_RUST
+#include <PoseidonRs/GameMission.h>
+#endif
 
 #include <algorithm>
 #define CHAT_ITEMS 100
@@ -72,6 +75,9 @@ RString GetFullPlayerName(Person* person)
 
 static ChatChannel VoNChatChannelToChatChannel(int channel)
 {
+#if POSEIDON_USE_RUST
+    return static_cast<ChatChannel>(prs_von_chat_channel_to_chat_channel(channel));
+#else
     switch (static_cast<VoNChatChannel>(channel))
     {
         case VoNChatChannel::Direct:
@@ -86,6 +92,7 @@ static ChatChannel VoNChatChannelToChatChannel(int channel)
         default:
             return CCGlobal;
     }
+#endif
 }
 
 static AutoArray<SpeakingIndication>& TestSpeakingIndications()
@@ -125,18 +132,26 @@ ChatList::ChatList()
 
 void ChatList::BrowseUp()
 {
+#if POSEIDON_USE_RUST
+    _offset = prs_chat_browse_up(_offset, Size());
+#else
     if (_offset < Size() - 1)
     {
         _offset++;
     }
+#endif
 }
 
 void ChatList::BrowseDown()
 {
+#if POSEIDON_USE_RUST
+    _offset = prs_chat_browse_down(_offset);
+#else
     if (_offset > 0)
     {
         _offset--;
     }
+#endif
 }
 
 void ChatList::BrowseReset()

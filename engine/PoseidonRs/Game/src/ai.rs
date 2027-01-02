@@ -294,6 +294,217 @@ pub fn join_unit_numbers(bits: &[u8], count: usize) -> String {
     result
 }
 
+/// Matches `RankPrivate` in `engine/Poseidon/AI/VehicleAI.hpp`.
+pub const RANK_PRIVATE: i32 = 0;
+
+/// Matches `RankColonel` in `engine/Poseidon/AI/VehicleAI.hpp`.
+pub const RANK_COLONEL: i32 = 6;
+
+/// Mirrors `Poseidon::ExperienceDestroyInfo` in `engine/Poseidon/AI/AICore.hpp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExperienceDestroyInfo {
+    pub max_cost: f32,
+    pub exp: f32,
+}
+
+/// Matches `AITimeRelative::AITimeRelative(AITime delta, int owner)` in
+/// `engine/Poseidon/AI/AICenter.cpp`.
+///
+/// Bit layout (little-endian `u16`):
+/// - bits `0..=6`: signed 7-bit mantissa (`-0x3f..=0x3f`)
+/// - bits `7..=9`: unsigned 3-bit exponent
+/// - bits `10..=15`: unsigned 6-bit owner
+pub fn ai_time_relative_encode(delta: i32, owner: i32) -> u16 {
+    let negative = delta < 0;
+    let mut d = if negative { delta.wrapping_neg() } else { delta };
+    let mut exponent: u32 = 0;
+    while d >= 0x40 {
+        d >>= 4;
+        exponent += 1;
+    }
+    if negative {
+        d = d.wrapping_neg();
+    }
+    let mantisa = (d as u16) & 0x7f;
+    let exp = (exponent as u16 & 0x7) << 7;
+    let own = (owner as u16 & 0x3f) << 10;
+    mantisa | exp | own
+}
+
+/// Matches `AITimeRelative::operator AITime() const` in
+/// `engine/Poseidon/AI/AICenter.cpp`.
+pub fn ai_time_relative_decode(packed: u16) -> i32 {
+    let raw = (packed & 0x7f) as i8;
+    let mantisa = ((raw << 1) >> 1) as i32;
+    let exponent = ((packed >> 7) & 0x7) as u32;
+    mantisa.wrapping_shl(exponent * 4)
+}
+
+/// Matches `AI::ExpForRank(Rank rank, bool ingame)` in `engine/Poseidon/AI/AICenter.cpp`.
+///
+/// In C++, `0.8` is a `double` literal, so the multiplication is evaluated in `f64`
+/// before narrowing back to `f32`.
+pub fn exp_for_rank(rank: i32, ingame: bool, table: &[f32]) -> f32 {
+    if rank < RANK_PRIVATE {
+        return 0.0_f32;
+    }
+    if rank > RANK_COLONEL {
+        return f32::MAX;
+    }
+    let Some(&base) = table.get(rank as usize) else {
+        return 0.0_f32;
+    };
+    if ingame {
+        (0.8_f64 * f64::from(base)) as f32
+    } else {
+        base
+    }
+}
+
+/// Matches `AI::RankFromExp(float exp, bool ingame)` in `engine/Poseidon/AI/AICenter.cpp`.
+pub fn rank_from_exp(exp: f32, ingame: bool, table: &[f32]) -> i32 {
+    for i in (RANK_PRIVATE + 1)..=RANK_COLONEL {
+        if exp < exp_for_rank(i, ingame, table) {
+            return i - 1;
+        }
+    }
+    RANK_COLONEL
+}
+
+/// Matches `Poseidon::ExperienceForDestroyedCost(float cost)` in
+/// `engine/Poseidon/AI/AICenter.cpp`.
+pub fn experience_for_destroyed_cost(cost: f32, table: &[ExperienceDestroyInfo]) -> f32 {
+    let n = table.len();
+    if n == 0 {
+        return 0.0_f32;
+    }
+    if n < 2 || cost > table[n - 2].max_cost {
+        return table[n - 1].exp;
+    }
+    for entry in &table[..n - 1] {
+        if cost <= entry.max_cost {
+            return entry.exp;
+        }
+    }
+    table[n - 1].exp
+}
+
+/// Matches the active `#else` (`USE_BAD_COST_FUNCTION == 0`) step-cost combination math
+/// in `ASSCostFunction::operator()` (`engine/Poseidon/AI/Path/PathPlanner.cpp`).
+///
+/// Constants match C++ verbatim:
+/// - `H_SQRT5 = 2.2360679775` (narrowed to `f32`)
+/// - `H_SQRT5_4 = (float)(0.25 * H_SQRT5)`
+/// - `H_SQRT2_2 = (float)(0.5 * H_SQRT2)`
+pub fn ass_step_cost(dx: i32, dz: i32, c_from: f32, c_to: f32, c_mid1: f32, c_mid2: f32) -> f32 {
+    const H_SQRT5: f32 = 2.236_067_977_5_f64 as f32;
+    const H_SQRT5_4: f32 = (0.25_f64 * H_SQRT5 as f64) as f32;
+    const H_SQRT2: f32 = std::f32::consts::SQRT_2;
+    const H_SQRT2_2: f32 = (0.5_f64 * H_SQRT2 as f64) as f32;
+
+    let mut result = c_from + c_to;
+    match dx {
+        -2 => match dz {
+            -1 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            0 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+                result += c_mid1;
+            }
+            1 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            _ => {}
+        },
+        -1 => match dz {
+            -2 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            -1 => {
+                result *= H_SQRT2_2;
+            }
+            0 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+            }
+            1 => {
+                result *= H_SQRT2_2;
+            }
+            2 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            _ => {}
+        },
+        0 => match dz {
+            -2 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+                result += c_mid1;
+            }
+            -1 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+            }
+            1 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+            }
+            2 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+                result += c_mid1;
+            }
+            _ => {}
+        },
+        1 => match dz {
+            -2 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            -1 => {
+                result *= H_SQRT2_2;
+            }
+            0 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+            }
+            1 => {
+                result *= H_SQRT2_2;
+            }
+            2 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            _ => {}
+        },
+        2 => match dz {
+            -1 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            0 => {
+                result = (f64::from(result) * 0.5_f64) as f32;
+                result += c_mid1;
+            }
+            1 => {
+                result += c_mid1;
+                result += c_mid2;
+                result *= H_SQRT5_4;
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+    result
+}
+
 /// Matches the campaign score calculation in `AIStatsCampaign::Update`.
 pub fn campaign_score_points(score: f32, min_score: f32, avg_score: f32, max_score: f32) -> i32 {
     if score >= avg_score {
@@ -507,5 +718,129 @@ mod tests {
         assert!(joined.starts_with("1, 2, 3, "));
         assert!(joined.ends_with(", 30, 31, 32"));
         assert_eq!(joined.split(", ").count(), 32);
+    }
+
+    #[test]
+    fn ai_time_relative_roundtrip_and_edges() {
+        let p0 = ai_time_relative_encode(0, 0);
+        assert_eq!(p0, 0);
+        assert_eq!(ai_time_relative_decode(p0), 0);
+
+        // Positive and negative small deltas preserve exact value and owner.
+        for &(delta, owner) in &[
+            (1, 5),
+            (-1, 63),
+            (63, 12),
+            (-63, 0),
+            (0x40, 3),
+            (-0x40, 7),
+            (31_536_000, 15),
+            (-31_536_000, 42),
+            (12345, 64), // owner masked to 6 bits
+            (-12345, -1),
+        ] {
+            let enc = ai_time_relative_encode(delta, owner);
+            assert_eq!((enc >> 10) & 0x3f, (owner as u16) & 0x3f);
+            let dec = ai_time_relative_decode(enc);
+            if (-0x3f..=0x3f).contains(&delta) {
+                assert_eq!(dec, delta);
+            } else {
+                assert_eq!(dec.signum(), delta.signum());
+            }
+        }
+        // Negative full-range mantissa (-64) decodes properly.
+        assert_eq!(ai_time_relative_decode(0x40), -64);
+        assert_eq!(ai_time_relative_decode(0x40 | (1 << 7)), -64 << 4);
+        // i32::MIN wraps cleanly without panicking.
+        assert_eq!(ai_time_relative_decode(ai_time_relative_encode(i32::MIN, 0)), 0);
+    }
+
+    #[test]
+    fn exp_and_rank_cases() {
+        let table = [0.0_f32, 500.0, 1500.0, 2500.0, 3500.0, 5000.0, 7500.0];
+        assert_eq!(exp_for_rank(-1, false, &table), 0.0);
+        assert_eq!(exp_for_rank(-10, true, &table), 0.0);
+        assert_eq!(exp_for_rank(7, false, &table), f32::MAX);
+        assert_eq!(exp_for_rank(99, true, &table), f32::MAX);
+        assert_eq!(exp_for_rank(0, false, &table), 0.0);
+        assert_eq!(exp_for_rank(2, false, &table), 1500.0);
+        assert_eq!(
+            exp_for_rank(2, true, &table).to_bits(),
+            ((0.8_f64 * 1500.0_f64) as f32).to_bits()
+        );
+        assert_eq!(exp_for_rank(3, true, &[]), 0.0);
+
+        assert_eq!(rank_from_exp(-100.0, false, &table), 0);
+        assert_eq!(rank_from_exp(0.0, false, &table), 0);
+        assert_eq!(rank_from_exp(499.9, false, &table), 0);
+        assert_eq!(rank_from_exp(500.0, false, &table), 1);
+        assert_eq!(rank_from_exp(400.0, true, &table), 1);
+        assert_eq!(rank_from_exp(399.9, true, &table), 0);
+        assert_eq!(rank_from_exp(7500.0, false, &table), 6);
+        assert_eq!(rank_from_exp(100_000.0, true, &table), 6);
+        assert_eq!(rank_from_exp(-1.0, false, &[]), 0);
+        assert_eq!(rank_from_exp(0.0, false, &[]), 6);
+    }
+
+    #[test]
+    fn experience_for_destroyed_cost_cases() {
+        assert_eq!(experience_for_destroyed_cost(100.0, &[]), 0.0);
+        let single = [ExperienceDestroyInfo { max_cost: 100.0, exp: 42.0 }];
+        assert_eq!(experience_for_destroyed_cost(0.0, &single), 42.0);
+        assert_eq!(experience_for_destroyed_cost(9999.0, &single), 42.0);
+
+        let table = [
+            ExperienceDestroyInfo { max_cost: 1000.0, exp: 1.0 },
+            ExperienceDestroyInfo { max_cost: 5000.0, exp: 2.0 },
+            ExperienceDestroyInfo { max_cost: 20000.0, exp: 3.0 },
+            ExperienceDestroyInfo { max_cost: 100000.0, exp: 5.0 },
+        ];
+        assert_eq!(experience_for_destroyed_cost(-1.0, &table), 1.0);
+        assert_eq!(experience_for_destroyed_cost(1000.0, &table), 1.0);
+        assert_eq!(experience_for_destroyed_cost(1000.1, &table), 2.0);
+        assert_eq!(experience_for_destroyed_cost(5000.0, &table), 2.0);
+        assert_eq!(experience_for_destroyed_cost(20000.0, &table), 3.0);
+        assert_eq!(experience_for_destroyed_cost(20000.1, &table), 5.0);
+        assert_eq!(experience_for_destroyed_cost(999_999.0, &table), 5.0);
+    }
+
+    #[test]
+    fn ass_step_cost_all_20_directions() {
+        const H_SQRT5: f32 = 2.236_067_977_5_f64 as f32;
+        const H_SQRT5_4: f32 = (0.25_f64 * H_SQRT5 as f64) as f32;
+        const H_SQRT2_2: f32 = (0.5_f64 * std::f32::consts::SQRT_2 as f64) as f32;
+
+        let (cf, ct, m1, m2) = (1.25_f32, 2.5_f32, 3.75_f32, 5.125_f32);
+        let knight_expected = (((cf + ct) + m1) + m2) * H_SQRT5_4;
+        let straight2_expected = ((f64::from(cf + ct) * 0.5_f64) as f32) + m1;
+        let diag_expected = (cf + ct) * H_SQRT2_2;
+        let straight1_expected = (f64::from(cf + ct) * 0.5_f64) as f32;
+
+        let knights = [(-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)];
+        for (dx, dz) in knights {
+            assert_eq!(ass_step_cost(dx, dz, cf, ct, m1, m2).to_bits(), knight_expected.to_bits());
+        }
+        let straight2 = [(-2, 0), (0, -2), (0, 2), (2, 0)];
+        for (dx, dz) in straight2 {
+            assert_eq!(
+                ass_step_cost(dx, dz, cf, ct, m1, m2).to_bits(),
+                straight2_expected.to_bits()
+            );
+        }
+        let diags = [(-1, -1), (-1, 1), (1, -1), (1, 1)];
+        for (dx, dz) in diags {
+            assert_eq!(ass_step_cost(dx, dz, cf, ct, m1, m2).to_bits(), diag_expected.to_bits());
+        }
+        let straight1 = [(-1, 0), (0, -1), (0, 1), (1, 0)];
+        for (dx, dz) in straight1 {
+            assert_eq!(
+                ass_step_cost(dx, dz, cf, ct, m1, m2).to_bits(),
+                straight1_expected.to_bits()
+            );
+        }
+        // Unused steps leave result as c_from + c_to.
+        for (dx, dz) in [(0, 0), (-2, -2), (-2, 2), (2, -2), (2, 2), (5, 5)] {
+            assert_eq!(ass_step_cost(dx, dz, cf, ct, m1, m2).to_bits(), (cf + ct).to_bits());
+        }
     }
 }
