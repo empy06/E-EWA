@@ -21,6 +21,7 @@ mod paa;
 mod paramfile;
 mod pbo;
 mod preproc;
+mod random;
 mod render;
 mod rtm;
 mod rules;
@@ -98,6 +99,7 @@ const FORMATS: &[Op] = &[
     script::TOOL,
     script::SAVE,
     script::LOAD,
+    random::RANDOM,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Op> {

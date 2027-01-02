@@ -1,6 +1,6 @@
 # Status of the Rust port
 
-Updated 2027-01-01. Work happens on the branch `claude/kind-heisenberg-ti7pxa`; `main` is the
+Updated 2027-01-02. Work happens on the branch `claude/kind-heisenberg-ti7pxa`; `main` is the
 unchanged original. How the port is done, and the state of each module, is in
 [engine/PoseidonRs/PORTING.md](engine/PoseidonRs/PORTING.md).
 
@@ -16,7 +16,7 @@ next to it.
 | 2. Script language | 6,000 | Ported. Not connected: it waits for the script commands |
 | 3. Sound, input and graphics | 65,000 | Ported and connected; the test with the real game is due. The window, the start-up and a few parts that belong to later steps stay C++, see [STEP3.md](engine/PoseidonRs/STEP3.md) |
 | 4. Networking | 58,000 | Rounds 0, 1 and 2 ported and merged, see [STEP4.md](engine/PoseidonRs/STEP4.md): messages, packets, services, sessions, voice chat and network rules are in Rust; ready for real-game multiplayer testing. 24,000 lines are ported in this step; 27,500 belong to objects of the world and go with step 5; 7,900 are not used by the game |
-| 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | Not started; needs a design first |
+| 5. World, AI, menus, missions, about 1,000 script commands | 283,000, and 27,500 of networking | In progress — design in [STEP5.md](engine/PoseidonRs/STEP5.md), Round 0 (`Random`) ported and connected |
 | 6. Start-up, main loop, settings, mods, and what is left | 53,000 | Not started; most of it is replaced or dropped rather than ported, see below |
 
 Step 1 leaves these in C++ until the code that calls them is ported: saved games
@@ -39,7 +39,7 @@ Step 6 is made of the parts every other step uses, so each goes when its last us
 | `Asset/Cache` | 400 | Step 3, with shapes and textures (G3, G4) |
 | `IO/FileServer`, `LockCache`, `MapFile`: reading ahead, field locks, symbols for diagnostics | 1,400 | Step 5; `MapFile` with `Dev` |
 | `PoseidonFormats`: C interface for other programs | 900 | Replaced by the Rust modules once nothing else uses it |
-| `Random` | 600 | Step 5. Must give the same numbers as now |
+| `Random` | 600 | Done (Step 5 Round 0): `Core::random` |
 | `Security` | 200 | `XOR1024` is done; `Serial`, a check of old CD keys, is not used and not ported |
 
 ## What has been checked

@@ -163,3 +163,4 @@ The last column is about a game built with `POSEIDON_USE_RUST`.
 | Pictures, textures, text | `Graphics/Textures`, `Rendering/Font`, `Rendering/Draw/Font*` | `Render` | yes, but not FreeType, `stb_image` and the banks |
 | The rest of graphics | see [STEP3.md](STEP3.md) | `Render` | not yet |
 | Script language | `engine/Evaluator` | `Script` | no, waits for the commands of the game |
+| Random | `engine/Random` | `Core::random` | yes |

@@ -23,6 +23,9 @@ class RandomTable
     int Seed(int x, int z) const;
     //! seed combiner - reference (slow, unoptimized C source) version
     int SeedRef(int x, int z) const;
+#if POSEIDON_USE_RUST
+    const short int* RawTable() const { return _table; }
+#endif
 };
 
 class RandomGenerator

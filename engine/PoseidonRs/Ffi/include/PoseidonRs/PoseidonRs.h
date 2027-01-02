@@ -204,6 +204,16 @@ extern "C"
        keeps the name if the file has none. */
     int32_t prs_config_load(prs_stream* stream, const char* name, int32_t access, prs_write_fn write, void* context);
 
+    /* Deterministic RNG matching engine/Random/{isaac.hpp, randomGen.*}. Tables hold 32768 int16_t entries. */
+    void prs_random_table_fill(int32_t seed, int16_t* out, size_t len);
+    int32_t prs_random_table_seed2(const int16_t* table, int32_t x, int32_t z);
+    int32_t prs_random_table_seed2_ref(const int16_t* table, int32_t x, int32_t z);
+    int32_t prs_random_table_seed3(const int16_t* table, int32_t x, int32_t z, int32_t y);
+    float prs_random_value_seeded(const int16_t* seed_table, const int16_t* value_table, int32_t seed);
+    float prs_random_value_next(const int16_t* value_table, int32_t* seed);
+    float prs_random_gauss(const int16_t* value_table, int32_t* seed, float min, float mid, float max);
+    float prs_random_plus_minus(const int16_t* value_table, int32_t* seed, float a, float b);
+
 #ifdef __cplusplus
 }
 #endif
